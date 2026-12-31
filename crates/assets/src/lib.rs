@@ -1,7 +1,7 @@
 //! Read-only access to a GameMaker `data.win`. Nothing is written back.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 pub use image::RgbaImage;
@@ -51,6 +51,15 @@ fn icon_names(item: &str) -> Vec<String> {
     }
 
     names
+}
+
+/// One character of a bitmap font.
+pub struct Glyph {
+    pub image: RgbaImage,
+    /// How far the next character starts from this one.
+    pub advance: i32,
+    /// How far right of the pen the image is drawn.
+    pub offset: i32,
 }
 
 pub struct Assets {
@@ -132,6 +141,36 @@ impl Assets {
             .by_ref(sprite.name)
             .ok()
             .map(String::as_str)
+    }
+
+    /// The characters of one of the game's bitmap fonts.
+    pub fn font(&mut self, name: &str) -> Result<BTreeMap<char, Glyph>> {
+        let font = self.data.fonts.by_name(name, &self.data.strings)?;
+        let atlas = crop(&self.data, &mut self.pages, font.texture)?;
+
+        Ok(font
+            .glyphs
+            .iter()
+            .filter_map(|glyph| {
+                let image = imageops::crop_imm(
+                    &atlas,
+                    glyph.x.into(),
+                    glyph.y.into(),
+                    glyph.width.into(),
+                    glyph.height.into(),
+                )
+                .to_image();
+
+                Some((
+                    glyph.character?,
+                    Glyph {
+                        image,
+                        advance: glyph.shift_modifier.into(),
+                        offset: glyph.offset.into(),
+                    },
+                ))
+            })
+            .collect())
     }
 
     /// The tiles of a tileset in index order. Tile 0 is the empty one.
