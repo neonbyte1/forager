@@ -179,3 +179,13 @@ fn finds_a_value_by_its_key_name() {
     );
     assert_eq!(save.value(fields, "Missing"), None);
 }
+
+#[test]
+fn builds_a_field_only_for_a_known_name_and_type() {
+    let save = SaveFile::parse(&sample()).unwrap();
+    let coins = save.field("Coins", Value::Text(b"1".to_vec())).unwrap();
+
+    assert_eq!(coins.key, 0);
+    assert_eq!(save.field("Coins", Value::I32(1)), None);
+    assert_eq!(save.field("Missing", Value::I32(1)), None);
+}

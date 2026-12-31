@@ -37,6 +37,7 @@ const DIRECTORY_ENTRY: usize = NAME_LEN + 2 * size_of::<u32>();
 /// Far above any real chunk; stops a crafted file from filling the memory.
 const MAX_CHUNK: u64 = 64 << 20;
 
+#[derive(Clone)]
 pub struct Chunk {
     name: [u8; NAME_LEN],
     compressed: bool,
@@ -62,6 +63,7 @@ impl Chunk {
     }
 }
 
+#[derive(Clone)]
 pub struct SaveFile {
     keys: Vec<Key>,
     keys_position: usize,
@@ -125,6 +127,22 @@ impl SaveFile {
                     .is_some_and(|key| key.name == name.as_bytes())
             })
             .map(|field| &field.value)
+    }
+
+    /// The index of the key with this name and type.
+    pub fn key(&self, name: &str, kind: u8) -> Option<u16> {
+        self.keys
+            .iter()
+            .position(|key| key.name == name.as_bytes() && key.kind == kind)
+            .and_then(|index| u16::try_from(index).ok())
+    }
+
+    /// A new field of this file, if its key table has the name with that type.
+    pub fn field(&self, name: &str, value: Value) -> Option<Field> {
+        Some(Field {
+            key: self.key(name, value.kind())?,
+            value,
+        })
     }
 
     pub fn chunk_mut(&mut self, name: [u8; NAME_LEN]) -> Option<&mut Chunk> {
