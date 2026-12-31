@@ -13,9 +13,11 @@ publish = false
 forager-assets = { path = "crates/assets" }
 
 anyhow = "1.0.105"
+flate2 = "1"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 libgm = "0.8.2"
 macroquad = "0.4.16"
+thiserror = "2.0.27"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
