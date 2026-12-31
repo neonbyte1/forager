@@ -18,6 +18,13 @@ const TICKS_PER_SECOND: f32 = 60.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PlayerId(u32);
 
+impl PlayerId {
+    /// What stands for this player in messages.
+    pub const fn number(self) -> u32 {
+        self.0
+    }
+}
+
 pub struct World {
     map: Map,
     players: BTreeMap<PlayerId, Player>,
@@ -58,6 +65,14 @@ impl World {
 
     pub fn players(&self) -> impl Iterator<Item = (PlayerId, &Player)> {
         self.players.iter().map(|(&id, player)| (id, player))
+    }
+
+    /// Moves a player without regard to the ground, as when a guest is told where
+    /// the server has them.
+    pub fn place(&mut self, id: PlayerId, position: Vec2) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.position = position.clamp(Vec2::ZERO, self.map.size());
+        }
     }
 
     /// Players without an entry in `inputs` stand still.

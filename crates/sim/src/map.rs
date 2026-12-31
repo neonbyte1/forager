@@ -108,6 +108,11 @@ impl Map {
         &self.objects
     }
 
+    /// Column by column, empty for open ground.
+    pub fn tiles(&self) -> &[Tile] {
+        &self.tiles
+    }
+
     /// Cells holding a bridge.
     pub fn bridges(&self) -> impl Iterator<Item = IVec2> {
         self.bridges.iter().map(|&at| at.into())
