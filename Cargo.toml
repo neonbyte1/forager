@@ -21,6 +21,7 @@ forager-sim = { path = "crates/sim" }
 anyhow = "1.0.105"
 blake3 = "1.8"
 clap = { version = "4.6.10", features = ["derive"] }
+ctrlc = { version = "3.5", features = ["termination"] }
 flate2 = "1"
 glam = "0.27"
 iroh = "1.7"

@@ -3,12 +3,13 @@
 //! The game loop is synchronous, so everything here returns at once except starting
 //! and joining. The work happens on a runtime of its own.
 
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddrV4, SocketAddrV6};
 use std::sync::Arc;
 use std::time::Duration;
 
 use forager_protocol::{ClientMessage, ServerMessage, decode, encode};
-use iroh::endpoint::{Connection, Incoming, RecvStream, RelayMode, SendStream, presets};
-use iroh::{Endpoint, EndpointAddr};
+use iroh::endpoint::{BindOpts, Connection, Incoming, RecvStream, RelayMode, SendStream, presets};
+use iroh::{Endpoint, EndpointAddr, SecretKey};
 use iroh_tickets::endpoint::EndpointTicket;
 use tokio::runtime::Runtime;
 use tokio::sync::{Semaphore, mpsc};
@@ -56,6 +57,20 @@ pub enum Error {
     NoAnswer,
 }
 
+/// What a host is reached by. The default is new on every start.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Identity {
+    /// The secret behind the join code; the same key gives the same code.
+    pub key: Option<[u8; 32]>,
+    /// The UDP port to listen on; a free one without it.
+    pub port: Option<u16>,
+}
+
+/// A fresh secret for [`Identity::key`].
+pub fn new_key() -> [u8; 32] {
+    SecretKey::generate().to_bytes()
+}
+
 /// The way to one guest. Dropping it disconnects them after what was sent.
 pub struct Outbox(mpsc::Sender<Arc<[u8]>>);
 
@@ -92,9 +107,9 @@ pub struct Host {
 }
 
 impl Host {
-    pub fn start(reach: Reach) -> Result<Self, Error> {
+    pub fn start(reach: Reach, identity: Identity) -> Result<Self, Error> {
         let runtime = runtime()?;
-        let endpoint = runtime.block_on(bind(reach))?;
+        let endpoint = runtime.block_on(bind(reach, identity))?;
         let code = EndpointTicket::new(endpoint.addr()).to_string();
         let (sender, events) = mpsc::channel(QUEUE);
 
@@ -145,7 +160,7 @@ impl Link {
             .map_err(|_| Error::Code)?
             .into();
         let runtime = runtime()?;
-        let endpoint = runtime.block_on(bind(reach))?;
+        let endpoint = runtime.block_on(bind(reach, Identity::default()))?;
         let connection = runtime.block_on(async {
             timeout(PATIENCE, endpoint.connect(address, ALPN))
                 .await
@@ -212,11 +227,29 @@ fn runtime() -> Result<Runtime, Error> {
         .map_err(|error| Error::Start(error.to_string()))
 }
 
-async fn bind(reach: Reach) -> Result<Endpoint, Error> {
-    let builder = match reach {
+async fn bind(reach: Reach, identity: Identity) -> Result<Endpoint, Error> {
+    let mut builder = match reach {
         Reach::Internet => Endpoint::builder(presets::N0),
         Reach::Local => Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Disabled),
     };
+
+    if let Some(key) = identity.key {
+        builder = builder.secret_key(SecretKey::from_bytes(&key));
+    }
+
+    if let Some(port) = identity.port {
+        builder = builder
+            .bind_addr(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port))
+            // The join code holds both addresses. Not every machine has IPv6.
+            .and_then(|builder| {
+                builder.bind_addr_with_opts(
+                    SocketAddrV6::new(Ipv6Addr::UNSPECIFIED, port, 0, 0),
+                    BindOpts::default().set_is_required(false),
+                )
+            })
+            .map_err(|error| Error::Start(error.to_string()))?;
+    }
+
     let endpoint = builder
         .alpns(vec![ALPN.to_vec()])
         .bind()

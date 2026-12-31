@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Result, anyhow, bail};
 use forager_assets::Assets;
-use forager_net::{Link, Reach};
+use forager_net::{Identity, Link, Reach};
 use forager_protocol::{
     ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange,
 };
@@ -116,7 +116,7 @@ impl Session {
                 let (world, start) = load(slot, assets);
                 let mut server = Server::of(world);
                 let local = vec![server.join(start)];
-                let hosting = Hosting::start(reach, game, start)?;
+                let hosting = Hosting::start(reach, Identity::default(), game, start, MAX_GUESTS)?;
 
                 println!(
                     "Join code, for up to {MAX_GUESTS} guests:\n{}",

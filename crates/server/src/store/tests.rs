@@ -11,7 +11,7 @@ use super::{KEPT_BACKUPS, StoreError, check_slot, open_slot};
 use crate::furnish::stocked;
 use crate::slot::{CHARACTER, GAME_FILE, GLOBALS, OVERWORLD_FILE, Slot, ZONE_DATA};
 
-const START: Vec2 = vec2(100.0, 100.0);
+pub(crate) const START: Vec2 = vec2(100.0, 100.0);
 const MOVED: Vec2 = vec2(120.0, 90.0);
 const MAP_TILES: usize = 84 * 84;
 const ARRAY: u8 = 0x10;
@@ -93,7 +93,7 @@ fn fill(save: &mut SaveFile, chunk: [u8; 4], values: Vec<(&str, Value)>) {
 }
 
 /// Writes the slot into a new folder below the system's temporary one.
-fn slot_folder(name: &str) -> PathBuf {
+pub(crate) fn slot_folder(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("forager-store-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
     let mut game = blank(&[GLOBALS, CHARACTER]);

@@ -5,11 +5,13 @@ use std::collections::BTreeMap;
 
 use forager_sim::{Change, Command, Map, PlayerId, TICK, Vec2, World};
 
+pub use crate::dedicated::{Dedicated, MAX_PLAYERS, server_key};
 pub use crate::furnish::{furnish, open_world, player_body, world_of};
 pub use crate::session::{Hosting, MAX_GUESTS};
 pub use crate::slot::{Slot, SlotError, load_slot, read_slot};
 pub use crate::store::{Store, StoreError, check_slot, open_slot};
 
+mod dedicated;
 mod furnish;
 mod session;
 mod slot;

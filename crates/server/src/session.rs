@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use forager_net::{Error, Event, Host, Outbox, Reach};
+use forager_net::{Error, Event, Host, Identity, Outbox, Reach};
 use forager_protocol::{
     ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange, WorldData,
     encode,
@@ -11,7 +11,7 @@ use forager_sim::{Change, Command, PlayerId, Vec2, vec2};
 
 use crate::Server;
 
-/// Players besides the host.
+/// Players besides a host who plays.
 pub const MAX_GUESTS: usize = 3;
 
 struct Guest {
@@ -25,12 +25,20 @@ pub struct Hosting {
     /// Where guests appear.
     spawn: Vec2,
     guests: BTreeMap<u64, Guest>,
+    max_guests: usize,
 }
 
 impl Hosting {
-    pub fn start(reach: Reach, game: GameId, spawn: Vec2) -> Result<Self, Error> {
+    pub fn start(
+        reach: Reach,
+        identity: Identity,
+        game: GameId,
+        spawn: Vec2,
+        max_guests: usize,
+    ) -> Result<Self, Error> {
         Ok(Self {
-            host: Host::start(reach)?,
+            max_guests,
+            host: Host::start(reach, identity)?,
             game,
             spawn,
             guests: BTreeMap::new(),
@@ -140,7 +148,7 @@ impl Hosting {
             Some(Refusal::Version)
         } else if game != self.game {
             Some(Refusal::GameFiles)
-        } else if self.guests.len() >= MAX_GUESTS {
+        } else if self.guests.len() >= self.max_guests {
             Some(Refusal::Full)
         } else {
             None

@@ -3,7 +3,7 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use forager_net::{Link, Reach};
+use forager_net::{Identity, Link, Reach};
 use forager_protocol::{ClientMessage, GameId, Refusal, ServerMessage, VERSION, WireChange};
 use forager_sim::{Map, TICK, Vec2, vec2};
 
@@ -18,7 +18,8 @@ const PAUSE: Duration = Duration::from_millis(2);
 
 fn hosted() -> (Server, Hosting) {
     let server = Server::new(Map::open(vec2(100.0, 100.0)));
-    let hosting = Hosting::start(Reach::Local, GAME, SPAWN).unwrap();
+    let hosting =
+        Hosting::start(Reach::Local, Identity::default(), GAME, SPAWN, MAX_GUESTS).unwrap();
 
     (server, hosting)
 }

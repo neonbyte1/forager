@@ -1,6 +1,8 @@
 //! The one binary. What it does is chosen by the subcommand.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io};
 
 use anyhow::{Context, Result, ensure};
@@ -8,9 +10,11 @@ use clap::{Parser, Subcommand};
 use forager_assets::Assets;
 #[cfg(feature = "client")]
 use forager_client::Game;
-#[cfg(feature = "client")]
-use forager_net::Reach;
+use forager_net::{Identity, Reach};
+use forager_server::{Dedicated, Hosting, MAX_PLAYERS};
 
+/// Fixed, so that a server keeps its join code on a local network.
+const SERVER_PORT: u16 = 7790;
 const SAVE_EXTENSION: &str = "cin";
 const GAME_FILE: &str = "Data.cin";
 
@@ -44,6 +48,23 @@ enum Role {
         #[arg(long)]
         lan: bool,
     },
+    /// Serve a world without opening a window.
+    Server {
+        /// The `data.win` of your copy of the game.
+        data: PathBuf,
+        /// The save slot folder to start from. It is only read.
+        #[arg(long)]
+        slot: PathBuf,
+        /// Where the served world is saved, and continued from.
+        #[arg(long, value_name = "FOLDER")]
+        save_to: PathBuf,
+        /// Stay on the local network, without public relays. Guests must agree.
+        #[arg(long)]
+        lan: bool,
+        /// The UDP port to listen on.
+        #[arg(long, default_value_t = SERVER_PORT)]
+        port: u16,
+    },
     /// List the sprites in `data.win`.
     Sprites {
         data: PathBuf,
@@ -69,6 +90,13 @@ fn main() -> Result<()> {
 
             play(&data, slot, host, join, lan)
         }
+        Role::Server {
+            data,
+            slot,
+            save_to,
+            lan,
+            port,
+        } => serve(&data, &slot, &save_to, lan, port),
         Role::Sprites { data, filter } => list_sprites(&mut Assets::load(&data)?, &filter),
         Role::SaveCheck { folder } => check_saves(&folder),
     }
@@ -110,6 +138,38 @@ fn play(
     };
 
     forager_client::play(Assets::load(data)?, game)
+}
+
+fn serve(data: &Path, slot: &Path, save_to: &Path, lan: bool, port: u16) -> Result<()> {
+    let reach = if lan { Reach::Local } else { Reach::Internet };
+    let mut slot = forager_server::open_slot(slot, Some(save_to))
+        .with_context(|| format!("loading slot {}", slot.display()))?;
+    let store = slot.store.take().context("the slot has nowhere to save")?;
+    let identity = Identity {
+        key: Some(forager_server::server_key(save_to).context("reading the server key")?),
+        port: Some(port),
+    };
+    let game = forager_assets::fingerprint(data)?;
+    let (world, home) = forager_server::world_of(slot, &Assets::load(data)?);
+    let hosting = Hosting::start(reach, identity, game, home, MAX_PLAYERS)?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = Arc::clone(&stop);
+
+    ctrlc::set_handler(move || stopped.store(true, Ordering::Relaxed))
+        .context("cannot listen for the signal to stop")?;
+
+    let mut server = Dedicated::new(world, home, store, hosting);
+
+    println!("Saving to {}", save_to.display());
+    println!(
+        "Join code, for up to {MAX_PLAYERS} players:\n{}",
+        server.code()
+    );
+
+    server.run(&stop)?;
+    println!("Saved and stopped");
+
+    Ok(())
 }
 
 fn list_sprites(assets: &mut Assets, filter: &str) -> Result<()> {
