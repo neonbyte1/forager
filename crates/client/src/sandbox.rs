@@ -1,16 +1,24 @@
 //! Two players on one screen, drawn with the sprites from `data.win`.
-//! Movement and animation speeds are our own guesses: the originals are compiled
-//! into `Forager.exe`, not stored in the data file.
+//! The animation speed is our own guess: the original is compiled into
+//! `Forager.exe`, not stored in the data file.
 
 use anyhow::{Result, ensure};
 use macroquad::prelude::*;
 
 use forager_assets::Assets;
-
-use crate::player::Player;
+use forager_server::Server;
+use forager_sim::{Player, PlayerId};
 
 const SCALE: f32 = 4.0;
 const FRAMES_PER_SECOND: f32 = 10.0;
+const IDLE_SPRITE: &str = "sprPlayerIdle";
+const WALK_SPRITE: &str = "sprPlayerWalk";
+/// How far left and right of the middle the two players start, in world pixels.
+const SPAWN_OFFSET: Vec2 = vec2(20.0, 0.0);
+const GRASS: Color = Color::from_rgba(72, 140, 80, 255);
+const HELP_TEXT: &str = "Player 1: WASD    Player 2: arrows    Esc: quit";
+const HELP_POSITION: Vec2 = vec2(12.0, 24.0);
+const HELP_FONT_SIZE: f32 = 24.0;
 
 struct Animation {
     frames: Vec<Texture2D>,
@@ -47,29 +55,27 @@ type Keys = [KeyCode; 4];
 
 /// A player as controlled and shown on this machine.
 struct Seat {
-    player: Player,
+    id: PlayerId,
     keys: Keys,
     tint: Color,
 }
 
 impl Seat {
-    fn new(position: Vec2, keys: Keys, tint: Color) -> Self {
+    fn new(server: &mut Server, position: Vec2, keys: Keys, tint: Color) -> Self {
         Self {
-            player: Player::new(position),
+            id: server.join(position),
             keys,
             tint,
         }
     }
 
-    fn update(&mut self, dt: f32, bounds: Vec2) {
+    fn input(&self) -> Vec2 {
         let [up, left, down, right] = self.keys.map(|key| f32::from(u8::from(is_key_down(key))));
 
-        self.player
-            .update(vec2(right - left, down - up), dt, bounds);
+        vec2(right - left, down - up)
     }
 
-    fn draw(&self, idle: &Animation, walk: &Animation, time: f32) {
-        let player = &self.player;
+    fn draw(&self, player: &Player, idle: &Animation, walk: &Animation, time: f32) {
         let animation = if player.walking { walk } else { idle };
         let frame = &animation.frames[(time * FRAMES_PER_SECOND) as usize % animation.frames.len()];
         let size = frame.size();
@@ -96,53 +102,56 @@ impl Seat {
 }
 
 pub async fn run(mut assets: Assets) -> Result<()> {
-    let idle = Animation::load(&mut assets, "sprPlayerIdle")?;
-    let walk = Animation::load(&mut assets, "sprPlayerWalk")?;
-    let center = vec2(screen_width(), screen_height()) / SCALE / 2.0;
-    let mut seats = [
+    let idle = Animation::load(&mut assets, IDLE_SPRITE)?;
+    let walk = Animation::load(&mut assets, WALK_SPRITE)?;
+    let world_size = vec2(screen_width(), screen_height()) / SCALE;
+    let center = world_size * 0.5;
+    // One window's worth of world until islands are loaded from the game.
+    let mut server = Server::new(world_size);
+    let seats = [
         Seat::new(
-            center - vec2(20.0, 0.0),
+            &mut server,
+            center - SPAWN_OFFSET,
             [KeyCode::W, KeyCode::A, KeyCode::S, KeyCode::D],
             WHITE,
         ),
         Seat::new(
-            center + vec2(20.0, 0.0),
+            &mut server,
+            center + SPAWN_OFFSET,
             [KeyCode::Up, KeyCode::Left, KeyCode::Down, KeyCode::Right],
             PINK,
         ),
     ];
 
     while !is_key_pressed(KeyCode::Escape) {
-        let bounds = vec2(screen_width(), screen_height()) / SCALE;
-
-        for seat in &mut seats {
-            seat.update(get_frame_time(), bounds);
+        for seat in &seats {
+            server.set_input(seat.id, seat.input());
         }
 
-        clear_background(Color::from_rgba(72, 140, 80, 255));
+        server.advance(get_frame_time());
+
+        clear_background(GRASS);
+
+        let mut shown: Vec<(&Seat, &Player)> = seats
+            .iter()
+            .filter_map(|seat| Some((seat, server.world().player(seat.id)?)))
+            .collect();
 
         // Lower on screen is nearer the camera, so draw it last.
-        let mut order = [0, 1];
+        shown.sort_by(|a, b| a.1.position.y.total_cmp(&b.1.position.y));
 
-        order.sort_by(|&a, &b| {
-            seats[a]
-                .player
-                .position
-                .y
-                .total_cmp(&seats[b].player.position.y)
-        });
-
-        for index in order {
-            seats[index].draw(&idle, &walk, get_time() as f32);
+        for (seat, player) in shown {
+            seat.draw(player, &idle, &walk, get_time() as f32);
         }
 
         draw_text(
-            "Player 1: WASD    Player 2: arrows    Esc: quit",
-            12.0,
-            24.0,
-            24.0,
+            HELP_TEXT,
+            HELP_POSITION.x,
+            HELP_POSITION.y,
+            HELP_FONT_SIZE,
             WHITE,
         );
+
         next_frame().await;
     }
 

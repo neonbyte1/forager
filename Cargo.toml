@@ -11,9 +11,15 @@ publish = false
 
 [workspace.dependencies]
 forager-assets = { path = "crates/assets" }
+forager-client = { path = "crates/client" }
+forager-save = { path = "crates/save" }
+forager-server = { path = "crates/server" }
+forager-sim = { path = "crates/sim" }
 
 anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
 flate2 = "1"
+glam = "0.27"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 libgm = "0.8.2"
 macroquad = "0.4.16"

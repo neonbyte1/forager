@@ -1,6 +1,6 @@
 [package]
-name = "forager-game"
-description = "The two-player sandbox"
+name = "forager-client"
+description = "Window, input and rendering"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,8 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 forager-assets.workspace = true
+forager-server.workspace = true
+forager-sim.workspace = true
 macroquad.workspace = true
 
 [lints]

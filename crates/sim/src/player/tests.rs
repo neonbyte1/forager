@@ -1,4 +1,4 @@
-use macroquad::math::{Vec2, vec2};
+use glam::{Vec2, vec2};
 
 use super::{Player, SPEED};
 

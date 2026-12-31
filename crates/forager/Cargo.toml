@@ -1,0 +1,23 @@
+[package]
+name = "forager"
+description = "The game and its command line"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+forager-assets.workspace = true
+forager-client = { workspace = true, optional = true }
+forager-save.workspace = true
+
+[features]
+default = ["client"]
+# The window, graphics and input. The headless server image is built without it.
+client = ["dep:forager-client"]
+
+[lints]
+workspace = true

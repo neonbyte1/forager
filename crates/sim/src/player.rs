@@ -1,6 +1,6 @@
 //! State of one player, independent of the window and of where input comes from.
 
-use macroquad::math::Vec2;
+use glam::Vec2;
 
 /// World pixels per second.
 pub const SPEED: f32 = 60.0;
