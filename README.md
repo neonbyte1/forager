@@ -6,9 +6,15 @@ assets are read from its `data.win` at runtime. Do not commit game files.
 ```sh
 cargo run --release -p forager -- play ../Forager/data.win              # two-player sandbox
 cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveData0
+cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveData0 --host
+cargo run --release -p forager -- play ../Forager/data.win --join <CODE>    # on the other computer
 cargo run --release -p forager -- sprites ../Forager/data.win player    # list sprites
 cargo run --release -p forager -- save-check ../saves                   # test saves, writes nothing
 ```
+
+`--host` prints a join code; the guest needs the same `data.win` and receives the host's
+world. It works across the internet through iroh's public relays; add `--lan` on both
+sides to stay on the local network. Nothing is saved yet.
 
 A server build without window or graphics code:
 `cargo build --release -p forager --no-default-features`.
@@ -32,7 +38,9 @@ cargo install --locked --index sparse+https://git.neonbyte.me/api/packages/neonb
 | `assets` | Reading the game's `data.win` |
 | `save` | Lossless codec for the original `.cin` save files |
 | `sim` | World state and rules on a fixed tick |
-| `server` | Owns the world and steps it for its players |
+| `server` | Owns the world, steps it and admits guests |
+| `protocol` | Messages between the server and guests |
+| `net` | Peer to peer connections over iroh |
 | `client` | Window, input and rendering |
 | `forager` | The one binary and its subcommands |
 
