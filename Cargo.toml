@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["xtask"]
+
+[workspace.package]
+license = "GPL-3.0-or-later"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1.0.105"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"

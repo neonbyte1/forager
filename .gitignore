@@ -1,0 +1,8 @@
+/target/
+_*.md
+
+# Files of the game must never be committed.
+*.win
+*.dat
+*.exe
+*.dll
