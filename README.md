@@ -7,6 +7,7 @@ assets are read from its `data.win` at runtime. Do not commit game files.
 cargo run --release -p forager -- play ../Forager/data.win              # two-player sandbox
 cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveData0
 cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveData0 --host
+cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveData0 --save-to ../played
 cargo run --release -p forager -- play ../Forager/data.win --join <CODE>    # on the other computer
 cargo run --release -p forager -- sprites ../Forager/data.win player    # list sprites
 cargo run --release -p forager -- save-check ../saves                   # test saves, writes nothing
@@ -14,7 +15,11 @@ cargo run --release -p forager -- save-check ../saves                   # test s
 
 `--host` prints a join code; the guest needs the same `data.win` and receives the host's
 world. Swing the pickaxe with Space or the left mouse button. It works across the internet through iroh's public relays; add `--lan` on both
-sides to stay on the local network. Nothing is saved yet.
+sides to stay on the local network.
+
+Nothing is saved without `--save-to`. It writes into its own folder, every minute and on
+quit, keeps five backups there, and continues from it on the next run. `--slot` is only
+read. Guests save nothing.
 
 A server build without window or graphics code:
 `cargo build --release -p forager --no-default-features`.
