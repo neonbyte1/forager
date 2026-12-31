@@ -4,7 +4,7 @@ Experimental Rust reimplementation of Forager. Requires your own copy of the gam
 assets are read from its `data.win` at runtime. Do not commit game files.
 
 ```sh
-cargo run --release -p forager -- play ../Forager/data.win              # two-player sandbox
+cargo run --release -p forager                                          # the main menu
 cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveData0
 cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveData0 --host
 cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveData0 --save-to ../played
@@ -14,7 +14,13 @@ cargo run --release -p forager -- sprites ../Forager/data.win player    # list s
 cargo run --release -p forager -- save-check ../saves                   # test saves, writes nothing
 ```
 
-`--host` prints a join code; the guest needs the same `data.win` and receives the host's
+With no arguments the game looks for `data.win` next to the program, in the current
+folder and in Steam's library, and for the original saves where the game keeps them or in
+`saves` next to the game folder (`--saves <folder>` otherwise). What you play from the
+menu is saved below your system's data folder, in `forager-rs/saves`; the original saves
+are only read. Join codes are copied and pasted through the clipboard.
+
+The `play` flags skip the menu. `--host` prints a join code; the guest needs the same `data.win` and receives the host's
 world. Swing the pickaxe with Space or the left mouse button. It works across the internet through iroh's public relays; add `--lan` on both
 sides to stay on the local network.
 
