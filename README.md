@@ -9,6 +9,7 @@ cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveD
 cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveData0 --host
 cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveData0 --save-to ../played
 cargo run --release -p forager -- play ../Forager/data.win --join <CODE>    # on the other computer
+cargo run --release -p forager -- server ../Forager/data.win --slot ../saves/saveData0 --save-to ../served
 cargo run --release -p forager -- sprites ../Forager/data.win player    # list sprites
 cargo run --release -p forager -- save-check ../saves                   # test saves, writes nothing
 ```
@@ -20,6 +21,10 @@ sides to stay on the local network.
 Nothing is saved without `--save-to`. It writes into its own folder, every minute and on
 quit, keeps five backups there, and continues from it on the next run. `--slot` is only
 read. Guests save nothing.
+
+`server` serves a world to up to four players without a window. It keeps its join code
+across restarts (`server.key` in the save folder; anyone with the code can join), saves
+every minute, when the last player leaves and when stopped with Ctrl+C or `SIGTERM`.
 
 A server build without window or graphics code:
 `cargo build --release -p forager --no-default-features`.
