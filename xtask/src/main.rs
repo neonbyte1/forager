@@ -27,7 +27,9 @@ const TEST_FOLDER: &str = "tests";
 const TEST_MARKERS: [&str; 2] = ["#[test]", "mod tests {"];
 
 /// Crates that run on a server without a display, with the features they run with.
-const HEADLESS: [(&str, &[&str]); 5] = [
+const HEADLESS: [(&str, &[&str]); 7] = [
+    ("forager-net", &[]),
+    ("forager-protocol", &[]),
     ("forager-assets", &[]),
     ("forager-save", &[]),
     ("forager-sim", &[]),
