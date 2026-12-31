@@ -911,6 +911,7 @@ dependencies = [
 name = "forager-server"
 version = "0.1.0"
 dependencies = [
+ "forager-assets",
  "forager-net",
  "forager-protocol",
  "forager-save",

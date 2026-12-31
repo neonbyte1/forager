@@ -1,4 +1,4 @@
-use forager_sim::{Map, SPEED, TICK, vec2};
+use forager_sim::{Command, Map, SPEED, TICK, vec2};
 
 use super::{MAX_CATCH_UP, Server};
 
@@ -7,7 +7,7 @@ fn only_whole_ticks_are_simulated() {
     let mut server = Server::new(Map::open(vec2(100.0, 100.0)));
     let id = server.join(vec2(10.0, 10.0));
 
-    server.set_input(id, vec2(1.0, 0.0));
+    server.set_input(id, walk(1.0, 0.0));
     server.advance(TICK * 0.6);
     assert_eq!(server.world().player(id).unwrap().position.x, 10.0);
 
@@ -20,7 +20,7 @@ fn a_long_stall_is_capped() {
     let mut server = Server::new(Map::open(vec2(1000.0, 100.0)));
     let id = server.join(vec2(10.0, 10.0));
 
-    server.set_input(id, vec2(1.0, 0.0));
+    server.set_input(id, walk(1.0, 0.0));
     server.advance(60.0);
 
     assert!(server.world().player(id).unwrap().position.x <= 10.0 + SPEED * MAX_CATCH_UP + 1e-3);
@@ -31,7 +31,7 @@ fn input_that_is_not_finite_is_ignored() {
     let mut server = Server::new(Map::open(vec2(100.0, 100.0)));
     let id = server.join(vec2(10.0, 10.0));
 
-    server.set_input(id, vec2(f32::NAN, 1.0));
+    server.set_input(id, walk(f32::NAN, 1.0));
     server.advance(TICK);
 
     assert_eq!(
@@ -46,7 +46,7 @@ fn a_screen_faster_than_the_ticks_sees_even_steps() {
     let id = server.join(vec2(10.0, 10.0));
     let half_step = SPEED * TICK * 0.5;
 
-    server.set_input(id, vec2(1.0, 0.0));
+    server.set_input(id, walk(1.0, 0.0));
     server.advance(TICK);
 
     let mut before = server.shown_position(id).unwrap().x;
@@ -62,5 +62,12 @@ fn a_screen_faster_than_the_ticks_sees_even_steps() {
             shown - before
         );
         before = shown;
+    }
+}
+
+fn walk(x: f32, y: f32) -> Command {
+    Command {
+        direction: vec2(x, y),
+        swing: None,
     }
 }

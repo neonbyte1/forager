@@ -27,7 +27,7 @@ const MAX_FROM_HOST: usize = 4 << 20;
 /// Connections a host serves at once, also those that have not said hello.
 const MAX_CONNECTIONS: usize = 8;
 /// Messages waiting in either direction.
-const QUEUE: usize = 64;
+const QUEUE: usize = 256;
 /// How long connecting, the first message or a relay may take.
 const PATIENCE: Duration = Duration::from_secs(15);
 /// How long a closing connection may take to deliver what was sent.
@@ -60,10 +60,10 @@ pub enum Error {
 pub struct Outbox(mpsc::Sender<Arc<[u8]>>);
 
 impl Outbox {
-    /// Never waits: a guest too slow to keep up misses messages.
-    pub fn send(&self, message: Arc<[u8]>) {
-        // Full means slow and closed means gone, which arrives as `Event::Left`.
-        let _ = self.0.try_send(message);
+    /// Never waits. `false` if the guest is too slow to keep up or already gone.
+    #[must_use]
+    pub fn send(&self, message: Arc<[u8]>) -> bool {
+        self.0.try_send(message).is_ok()
     }
 }
 

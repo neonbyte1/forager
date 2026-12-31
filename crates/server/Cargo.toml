@@ -8,6 +8,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+forager-assets.workspace = true
 forager-net.workspace = true
 forager-protocol.workspace = true
 forager-save.workspace = true

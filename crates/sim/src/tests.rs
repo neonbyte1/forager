@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use super::{MAP_TILES, Map, TILE, Tile, Vec2, World, vec2};
+use super::{Command, MAP_TILES, Map, TILE, Tile, Vec2, World, vec2};
 
 #[test]
 fn input_moves_only_its_own_player() {
@@ -8,7 +8,7 @@ fn input_moves_only_its_own_player() {
     let first = world.join(vec2(50.0, 50.0));
     let second = world.join(vec2(20.0, 20.0));
 
-    world.step(&BTreeMap::from([(first, vec2(1.0, 0.0))]));
+    world.step(&BTreeMap::from([(first, walk(1.0, 0.0))]));
 
     assert!(world.player(first).unwrap().position.x > 50.0);
     assert_eq!(world.player(second).unwrap().position, vec2(20.0, 20.0));
@@ -50,7 +50,7 @@ fn water_stops_a_player_who_slides_along_the_shore() {
     let start = vec2(TILE - 0.1, TILE * 3.0);
     let id = world.join(start);
 
-    world.step(&BTreeMap::from([(id, vec2(1.0, 1.0))]));
+    world.step(&BTreeMap::from([(id, walk(1.0, 1.0))]));
 
     let position = world.player(id).unwrap().position;
 
@@ -63,7 +63,7 @@ fn a_bridge_carries_a_player_over_water() {
     let mut world = World::new(shore());
     let id = world.join(vec2(TILE - 0.1, TILE * 0.5));
 
-    world.step(&BTreeMap::from([(id, vec2(1.0, 0.0))]));
+    world.step(&BTreeMap::from([(id, walk(1.0, 0.0))]));
 
     assert!(world.player(id).unwrap().position.x > TILE);
 }
@@ -74,7 +74,7 @@ fn a_player_on_water_can_still_get_out() {
     let start = vec2(TILE * 5.0, TILE * 5.0);
     let id = world.join(start);
 
-    world.step(&BTreeMap::from([(id, vec2(-1.0, 0.0))]));
+    world.step(&BTreeMap::from([(id, walk(-1.0, 0.0))]));
 
     assert!(world.player(id).unwrap().position.x < start.x);
 }
@@ -85,3 +85,12 @@ fn refuses_an_overworld_of_the_wrong_size() {
 
     assert!(Map::overworld(tiles, &[], Vec::new()).is_none());
 }
+
+fn walk(x: f32, y: f32) -> Command {
+    Command {
+        direction: vec2(x, y),
+        swing: None,
+    }
+}
+
+mod gathering;

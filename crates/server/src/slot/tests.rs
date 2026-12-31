@@ -2,7 +2,7 @@ use std::path::Path;
 
 use forager_save::{Field, SaveFile, Value};
 
-use super::{SlotError, load_slot, object, read_slot};
+use super::{SlotError, load_slot, object, read_slot, stack};
 
 /// A save with an empty key table and no other chunk.
 const EMPTY_SAVE: &[u8] =
@@ -56,4 +56,24 @@ fn an_unset_sprite_is_left_to_the_object() {
             .as_deref(),
         Some("sprTree")
     );
+}
+
+#[test]
+fn only_filled_slots_hold_something() {
+    let id = |id: &[u8]| Value::Id(id.to_vec());
+    let count = |count: &[u8]| Value::Text(count.to_vec());
+
+    assert_eq!(
+        stack(&id(b"Forager.wood"), &count(b"23")),
+        Some(("Forager.wood".to_owned(), 23))
+    );
+
+    for (item, amount) in [
+        (&b"."[..], &b"3"[..]),
+        (b"Forager.wood", b"0"),
+        (b"Forager.wood", b"lots"),
+        (b"Forager.wood", b"inf"),
+    ] {
+        assert_eq!(stack(&id(item), &count(amount)), None);
+    }
 }

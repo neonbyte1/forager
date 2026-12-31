@@ -23,6 +23,36 @@ pub fn fingerprint(path: &Path) -> Result<[u8; 32]> {
     Ok(*hasher.finalize().as_bytes())
 }
 
+/// What `data.win` says about an object.
+pub struct ObjectInfo<'a> {
+    pub sprite: Option<&'a str>,
+    /// The sprite used for collisions, where it is not the shown one.
+    pub mask: Option<&'a str>,
+    /// Nearest first.
+    pub ancestors: Vec<&'a str>,
+}
+
+/// The sprite names an item's icon may have, best first, ignoring case. `Item` marks
+/// the icon where the plain name is something else; seeds and floors are named the
+/// other way round.
+fn icon_names(item: &str) -> Vec<String> {
+    let name = item.rsplit('.').next().unwrap_or(item);
+    let mut names = vec![format!("spr{name}Item"), format!("spr{name}")];
+
+    if let Some(plant) = name
+        .strip_suffix("seeds")
+        .or_else(|| name.strip_suffix("sapling"))
+    {
+        names.push(format!("sprSeed{plant}"));
+    }
+
+    if let Some(material) = name.strip_suffix("floor") {
+        names.push(format!("sprFloor{material}Item"));
+    }
+
+    names
+}
+
 pub struct Assets {
     data: GMData,
     /// Decoded atlas pages, keyed by page index. Pages are large, so decode each once.
@@ -48,14 +78,54 @@ impl Assets {
         })
     }
 
-    /// The sprite an object shows unless an instance says otherwise.
-    pub fn object_sprite(&self, object: &str) -> Option<&str> {
+    pub fn object(&self, name: &str) -> Option<ObjectInfo<'_>> {
         let object = self
             .data
             .game_objects
-            .by_name(object, &self.data.strings)
+            .by_name(name, &self.data.strings)
             .ok()?;
-        let sprite = self.data.sprites.by_ref(object.sprite).ok()?;
+        let mut ancestors = Vec::new();
+        let mut parent = object.parent;
+
+        while let Ok(found) = self.data.game_objects.by_ref(parent) {
+            // A cycle would never end.
+            if ancestors.len() >= self.data.game_objects.len() {
+                break;
+            }
+
+            ancestors.push(self.data.strings.by_ref(found.name).ok()?.as_str());
+            parent = found.parent;
+        }
+
+        Some(ObjectInfo {
+            sprite: self.sprite_name(object.sprite),
+            mask: self.sprite_name(object.texture_mask),
+            ancestors,
+        })
+    }
+
+    /// The corners of a sprite's collision box, relative to its origin.
+    pub fn collision_box(&self, sprite: &str) -> Option<([f32; 2], [f32; 2])> {
+        let sprite = self.data.sprites.by_name(sprite, &self.data.strings).ok()?;
+        let (x, y) = (sprite.origin_x, sprite.origin_y);
+        // The margins name the outermost pixels, which the box includes.
+        let min = [sprite.margin_left - x, sprite.margin_top - y];
+        let max = [sprite.margin_right + 1 - x, sprite.margin_bottom + 1 - y];
+
+        Some((min.map(|v| v as f32), max.map(|v| v as f32)))
+    }
+
+    /// The icon of an item such as `Forager.ironore`.
+    pub fn item_sprite(&self, item: &str) -> Option<&str> {
+        icon_names(item).iter().find_map(|wanted| {
+            self.sprite_names()
+                .map(|(name, _)| name)
+                .find(|name| name.eq_ignore_ascii_case(wanted))
+        })
+    }
+
+    fn sprite_name(&self, sprite: GMRef<Sprite>) -> Option<&str> {
+        let sprite = self.data.sprites.by_ref(sprite).ok()?;
 
         self.data
             .strings

@@ -4,7 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use forager_net::{Link, Reach};
-use forager_protocol::{ClientMessage, GameId, Refusal, ServerMessage, VERSION};
+use forager_protocol::{ClientMessage, GameId, Refusal, ServerMessage, VERSION, WireChange};
 use forager_sim::{Map, TICK, Vec2, vec2};
 
 use super::{Hosting, MAX_GUESTS};
@@ -69,9 +69,13 @@ fn a_guest_moves_sees_it_and_leaves() {
         panic!("not welcomed: {answer:?}");
     };
 
-    assert_eq!(world.into_map().unwrap().size(), vec2(100.0, 100.0));
+    assert_eq!(world.into_world().unwrap().map().size(), vec2(100.0, 100.0));
 
-    link.send(&ClientMessage::Input { x: 1.0, y: 0.0 });
+    link.send(&ClientMessage::Input {
+        x: 1.0,
+        y: 0.0,
+        swing: None,
+    });
 
     let mut seen = SPAWN.x;
 
@@ -116,4 +120,31 @@ fn refuses_a_guest_too_many() {
 
     assert_eq!(answer, ServerMessage::Refused(Refusal::Full));
     assert_eq!(hosting.guests(), guests.len());
+}
+
+#[test]
+fn a_guest_learns_of_dropped_items() {
+    let (mut server, mut hosting) = hosted();
+    let (mut link, _) = join(&mut server, &mut hosting, VERSION, GAME);
+
+    server
+        .world_mut()
+        .drop_item("Forager.wood".to_owned(), 2, vec2(1.0, 1.0));
+
+    let changes = server.take_changes();
+
+    hosting.send_changes(&mut server, &changes);
+
+    let mut heard = false;
+
+    run_until(&mut server, &mut hosting, |_, _| {
+        while let Some(message) = link.poll() {
+            heard |= matches!(
+                &message,
+                ServerMessage::Changes(changes) if matches!(changes[..], [WireChange::Dropped(_)])
+            );
+        }
+
+        heard
+    });
 }

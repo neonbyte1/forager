@@ -3,11 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use forager_sim::{Map, PlayerId, TICK, Vec2, World};
+use forager_sim::{Change, Command, Map, PlayerId, TICK, Vec2, World};
 
+pub use crate::furnish::{furnish, open_world, player_body, world_of};
 pub use crate::session::{Hosting, MAX_GUESTS};
 pub use crate::slot::{Slot, SlotError, load_slot, read_slot};
 
+mod furnish;
 mod session;
 mod slot;
 
@@ -16,7 +18,9 @@ const MAX_CATCH_UP: f32 = 0.25;
 
 pub struct Server {
     world: World,
-    inputs: BTreeMap<PlayerId, Vec2>,
+    inputs: BTreeMap<PlayerId, Command>,
+    /// Whether this world is the real one, or a guest's copy that only moves.
+    gathers: bool,
     /// Where each player stood one tick ago.
     previous: BTreeMap<PlayerId, Vec2>,
     /// Seconds not yet simulated, always below one tick after [`Server::advance`].
@@ -25,16 +29,43 @@ pub struct Server {
 
 impl Server {
     pub const fn new(map: Map) -> Self {
+        Self::of(World::new(map))
+    }
+
+    pub const fn of(world: World) -> Self {
         Self {
-            world: World::new(map),
+            world,
+            gathers: true,
             inputs: BTreeMap::new(),
             previous: BTreeMap::new(),
             pending: 0.0,
         }
     }
 
+    /// A copy of somebody else's world, which follows what it is told.
+    pub const fn mirror(world: World) -> Self {
+        let mut server = Self::of(world);
+
+        server.gathers = false;
+
+        server
+    }
+
+    pub fn apply(&mut self, change: Change) {
+        self.world.apply(change);
+    }
+
+    pub fn take_changes(&mut self) -> Vec<Change> {
+        self.world.take_changes()
+    }
+
     pub const fn world(&self) -> &World {
         &self.world
+    }
+
+    /// For setting a world up before anyone plays in it.
+    pub const fn world_mut(&mut self) -> &mut World {
+        &mut self.world
     }
 
     pub fn join(&mut self, position: Vec2) -> PlayerId {
@@ -49,8 +80,10 @@ impl Server {
 
     /// The input stays in effect until it is replaced. Unknown players and values
     /// that are not finite are ignored: input will arrive from the network.
-    pub fn set_input(&mut self, id: PlayerId, input: Vec2) {
-        if input.is_finite() && self.world.player(id).is_some() {
+    pub fn set_input(&mut self, id: PlayerId, input: Command) {
+        let finite = input.direction.is_finite() && input.swing.is_none_or(Vec2::is_finite);
+
+        if finite && self.world.player(id).is_some() {
             self.inputs.insert(id, input);
         }
     }
@@ -84,6 +117,11 @@ impl Server {
                     .map(|(id, player)| (id, player.position)),
             );
             self.world.step(&self.inputs);
+
+            if self.gathers {
+                self.world.gather(&self.inputs);
+            }
+
             self.pending -= TICK;
             ticks += 1;
         }

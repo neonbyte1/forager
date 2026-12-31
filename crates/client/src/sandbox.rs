@@ -1,10 +1,14 @@
 //! Draws the session and reads the keyboard. The animation speed is our own guess:
 //! the original is compiled into `Forager.exe`, not stored in the data file.
 
+use std::collections::BTreeMap;
+
 use anyhow::Result;
 use forager_assets::Assets;
+use forager_sim::{Command, Drop, Object, TILE};
 use macroquad::prelude::*;
 
+use crate::hud::Icons;
 use crate::scenery::Scenery;
 use crate::session::{Session, Shown};
 use crate::sprite::Animation;
@@ -14,10 +18,16 @@ const FRAMES_PER_SECOND: f32 = 10.0;
 const IDLE_SPRITE: &str = "sprPlayerIdle";
 const WALK_SPRITE: &str = "sprPlayerWalk";
 const GRASS: Color = Color::from_rgba(72, 140, 80, 255);
-const SHARED_HELP: &str = "Player 1: WASD    Player 2: arrows    Esc: quit";
-const SINGLE_HELP: &str = "Move: WASD or arrows    Esc: quit";
+const SHARED_HELP: &str = "Player 1: WASD + Space    Player 2: arrows + Enter    Esc: quit";
+const SINGLE_HELP: &str = "Move: WASD or arrows    Swing: Space or mouse    Esc: quit";
 const HELP_POSITION: Vec2 = vec2(12.0, 24.0);
 const HELP_FONT_SIZE: f32 = 24.0;
+/// How long a struck object trembles, in seconds.
+const SHAKE_SECONDS: f64 = 0.15;
+/// How fast it trembles, in radians per second.
+const SHAKE_SPEED: f64 = 80.0;
+/// World pixels to either side.
+const SHAKE_DISTANCE: f32 = 1.5;
 /// By player number, so that everybody sees the same colours.
 const TINTS: [Color; 4] = [WHITE, PINK, SKYBLUE, GOLD];
 
@@ -29,28 +39,70 @@ const ARROWS: Keys = [KeyCode::Up, KeyCode::Left, KeyCode::Down, KeyCode::Right]
 
 /// Something drawn over the ground. Lower on screen is nearer the camera.
 enum Standing<'a> {
-    Object(usize),
+    Object(&'a Object),
+    Drop(&'a Drop),
     Player(&'a Shown),
 }
 
 pub async fn run(mut assets: Assets, mut session: Session) -> Result<()> {
     let idle = Animation::load(&mut assets, IDLE_SPRITE)?;
     let walk = Animation::load(&mut assets, WALK_SPRITE)?;
-    let scenery = Scenery::load(&mut assets, session.map())?;
+    let scenery = Scenery::load(&mut assets, session.world().map())?;
+    let mut icons = Icons::default();
+    // Which way each local player last walked, which is where keys swing.
+    let mut headings = [Vec2::X; 2];
+    // Until when each struck object trembles.
+    let mut shaking: BTreeMap<u32, f64> = BTreeMap::new();
+    let mut view = Rect::default();
 
     while !is_key_pressed(KeyCode::Escape) {
         let shared = session.local_players() > 1;
-        let inputs = if shared {
-            vec![input(&[LETTERS]), input(&[ARROWS])]
+        let mouse = is_mouse_button_down(MouseButton::Left)
+            .then(|| Vec2::from(mouse_position()) / SCALE + view.point());
+        let controls: &[(&[Keys], KeyCode)] = if shared {
+            &[(&[LETTERS], KeyCode::Space), (&[ARROWS], KeyCode::Enter)]
         } else {
-            vec![input(&[LETTERS, ARROWS])]
+            &[(&[LETTERS, ARROWS], KeyCode::Space)]
         };
+        let shown = session.players();
+        let commands: Vec<Command> = controls
+            .iter()
+            .zip(&mut headings)
+            .enumerate()
+            .map(|(index, (&(keys, button), heading))| {
+                let direction = input(keys);
 
-        session.update(get_frame_time(), &inputs);
+                if direction != Vec2::ZERO {
+                    *heading = direction.normalize();
+                }
 
-        let map = session.map();
+                let mut locals = shown.iter().filter(|player| player.local);
+                let ahead = locals
+                    .nth(index)
+                    .filter(|_| is_key_down(button))
+                    .map(|player| player.position + *heading * TILE);
+
+                Command {
+                    direction,
+                    // The mouse belongs to the first player.
+                    swing: ahead.or_else(|| mouse.filter(|_| index == 0)),
+                }
+            })
+            .collect();
+
+        session.update(get_frame_time(), &commands);
+
+        for id in session.take_struck() {
+            shaking.insert(id, get_time() + SHAKE_SECONDS);
+        }
+
+        shaking.retain(|_, until| *until > get_time());
+
+        let world = session.world();
+        let map = world.map();
         let players = session.players();
-        let view = camera(&players, map.size());
+
+        view = camera(&players, map.size());
 
         clear_background(GRASS);
         scenery.draw_ground(map, view, SCALE);
@@ -58,9 +110,14 @@ pub async fn run(mut assets: Assets, mut session: Session) -> Result<()> {
         let mut standing: Vec<(f32, Standing<'_>)> = map
             .objects()
             .iter()
-            .enumerate()
-            .filter(|&(index, object)| scenery.visible(index, object, view))
-            .map(|(index, object)| (object.position.y, Standing::Object(index)))
+            .filter(|object| scenery.visible(object, view))
+            .map(|object| (object.position.y, Standing::Object(object)))
+            .chain(
+                world
+                    .drops()
+                    .iter()
+                    .map(|drop| (drop.position.y, Standing::Drop(drop))),
+            )
             .chain(
                 players
                     .iter()
@@ -72,8 +129,19 @@ pub async fn run(mut assets: Assets, mut session: Session) -> Result<()> {
 
         for (_, thing) in standing {
             match thing {
-                Standing::Object(index) => {
-                    scenery.draw_object(index, &map.objects()[index], view, SCALE);
+                Standing::Object(object) => {
+                    let shift = if shaking.contains_key(&object.id) {
+                        let swing = (get_time() * SHAKE_SPEED).sin() as f32;
+
+                        vec2(swing * SHAKE_DISTANCE, 0.0)
+                    } else {
+                        Vec2::ZERO
+                    };
+
+                    scenery.draw_object(object, shift, view, SCALE);
+                }
+                Standing::Drop(drop) => {
+                    icons.draw(&mut assets, &drop.item, drop.position - view.point(), SCALE);
                 }
                 Standing::Player(player) => {
                     let animation = if player.walking { &walk } else { &idle };
@@ -88,6 +156,8 @@ pub async fn run(mut assets: Assets, mut session: Session) -> Result<()> {
                 }
             }
         }
+
+        icons.draw_inventory(&mut assets, world.inventory());
 
         let help = if shared { SHARED_HELP } else { SINGLE_HELP };
         let line = match session.status() {

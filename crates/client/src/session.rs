@@ -4,10 +4,15 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Result, anyhow, bail};
+use forager_assets::Assets;
 use forager_net::{Link, Reach};
-use forager_protocol::{ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION};
-use forager_server::{Hosting, MAX_GUESTS, Server, Slot};
-use forager_sim::{Map, PlayerId, Vec2, vec2};
+use forager_protocol::{
+    ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange,
+};
+use forager_server::{
+    Hosting, MAX_GUESTS, Server, Slot, furnish, open_world, player_body, world_of,
+};
+use forager_sim::{Change, Command, PlayerId, Vec2, World, vec2};
 
 /// The ground to walk on without a save.
 const OPEN_GROUND: Vec2 = vec2(200.0, 150.0);
@@ -63,7 +68,7 @@ enum Role {
         prediction: Server,
         me: PlayerId,
         number: u32,
-        sent: Vec2,
+        sent: Command,
         placed: bool,
         players: BTreeMap<u32, Remote>,
     },
@@ -71,15 +76,17 @@ enum Role {
 
 pub struct Session {
     role: Role,
+    /// Objects hit since they were last asked for.
+    struck: Vec<u32>,
 }
 
 impl Session {
     /// Starts hosting or connects, which can take a while.
-    pub fn start(game: Game) -> Result<Self> {
+    pub fn start(game: Game, assets: &Assets) -> Result<Self> {
         let role = match game {
             Game::Local(slot) => {
-                let (map, start) = world(slot);
-                let mut server = Server::new(map);
+                let (world, start) = load(slot, assets);
+                let mut server = Server::of(world);
                 let local = vec![
                     server.join(start - SPAWN_OFFSET),
                     server.join(start + SPAWN_OFFSET),
@@ -92,8 +99,8 @@ impl Session {
                 }
             }
             Game::Host { slot, reach, game } => {
-                let (map, start) = world(slot);
-                let mut server = Server::new(map);
+                let (world, start) = load(slot, assets);
+                let mut server = Server::of(world);
                 let local = vec![server.join(start)];
                 let hosting = Hosting::start(reach, game, start)?;
 
@@ -108,17 +115,24 @@ impl Session {
                     hosting: Some(hosting),
                 }
             }
-            Game::Join { code, reach, game } => join(&code, reach, game)?,
+            Game::Join { code, reach, game } => join(&code, reach, game, assets)?,
         };
 
-        Ok(Self { role })
+        Ok(Self {
+            role,
+            struck: Vec::new(),
+        })
     }
 
-    pub fn map(&self) -> &Map {
+    pub const fn world(&self) -> &World {
         match &self.role {
-            Role::Owner { server, .. } => server.world().map(),
-            Role::Guest { prediction, .. } => prediction.world().map(),
+            Role::Owner { server, .. } => server.world(),
+            Role::Guest { prediction, .. } => prediction.world(),
         }
+    }
+
+    pub fn take_struck(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.struck)
     }
 
     /// How many players are controlled from this machine.
@@ -143,7 +157,7 @@ impl Session {
     }
 
     /// Advances by `elapsed` seconds. `inputs` belong to the local players in order.
-    pub fn update(&mut self, elapsed: f32, inputs: &[Vec2]) {
+    pub fn update(&mut self, elapsed: f32, inputs: &[Command]) {
         match &mut self.role {
             Role::Owner {
                 server,
@@ -158,10 +172,17 @@ impl Session {
                     server.set_input(id, input);
                 }
 
-                if server.advance(elapsed) > 0
-                    && let Some(hosting) = hosting
-                {
-                    hosting.send_state(server);
+                let ticks = server.advance(elapsed);
+                let changes = server.take_changes();
+
+                self.struck.extend(changes.iter().filter_map(struck));
+
+                if let Some(hosting) = hosting {
+                    hosting.send_changes(server, &changes);
+
+                    if ticks > 0 {
+                        hosting.send_state(server);
+                    }
                 }
             }
             Role::Guest {
@@ -177,15 +198,25 @@ impl Session {
 
                 if input != *sent {
                     link.send(&ClientMessage::Input {
-                        x: input.x,
-                        y: input.y,
+                        x: input.direction.x,
+                        y: input.direction.y,
+                        swing: input.swing.map(Into::into),
                     });
                     *sent = input;
                 }
 
                 while let Some(message) = link.poll() {
-                    let ServerMessage::State(states) = message else {
-                        continue;
+                    let states = match message {
+                        ServerMessage::State(states) => states,
+                        ServerMessage::Changes(changes) => {
+                            for change in changes.into_iter().filter_map(WireChange::into_change) {
+                                self.struck.extend(struck(&change));
+                                prediction.apply(change);
+                            }
+
+                            continue;
+                        }
+                        ServerMessage::Welcome { .. } | ServerMessage::Refused(_) => continue,
                     };
 
                     apply(players, &states);
@@ -199,7 +230,7 @@ impl Session {
                         .player(*me)
                         .map_or(authoritative, |player| player.position);
                     let target = if *placed {
-                        corrected(predicted, authoritative, input != Vec2::ZERO)
+                        corrected(predicted, authoritative, input.direction != Vec2::ZERO)
                     } else {
                         authoritative
                     };
@@ -275,14 +306,22 @@ impl Session {
     }
 }
 
-fn world(slot: Option<Slot>) -> (Map, Vec2) {
+fn load(slot: Option<Slot>, assets: &Assets) -> (World, Vec2) {
     match slot {
-        Some(slot) => (slot.map, slot.player),
-        None => (Map::open(OPEN_GROUND), OPEN_GROUND * 0.5),
+        Some(slot) => world_of(slot, assets),
+        None => (open_world(OPEN_GROUND), OPEN_GROUND * 0.5),
     }
 }
 
-fn join(code: &str, reach: Reach, game: GameId) -> Result<Role> {
+/// The object a change says was hit.
+const fn struck(change: &Change) -> Option<u32> {
+    match *change {
+        Change::Struck(id) => Some(id),
+        _ => None,
+    }
+}
+
+fn join(code: &str, reach: Reach, game: GameId, assets: &Assets) -> Result<Role> {
     let hello = ClientMessage::Hello {
         version: VERSION,
         game,
@@ -297,12 +336,18 @@ fn join(code: &str, reach: Reach, game: GameId) -> Result<Role> {
             bail!("the host's data.win differs from yours")
         }
         ServerMessage::Refused(Refusal::Full) => bail!("the host's world is full"),
-        ServerMessage::State(_) => bail!("the host answered out of turn"),
+        ServerMessage::State(_) | ServerMessage::Changes(_) => {
+            bail!("the host answered out of turn")
+        }
     };
-    let map = world
-        .into_map()
+    let mut world = world
+        .into_world()
         .ok_or_else(|| anyhow!("the host sent a broken world"))?;
-    let mut prediction = Server::new(map);
+
+    furnish(world.map_mut(), assets);
+    world.set_body(player_body(assets));
+
+    let mut prediction = Server::mirror(world);
     let me = prediction.join(Vec2::ZERO);
 
     Ok(Role::Guest {
@@ -310,7 +355,7 @@ fn join(code: &str, reach: Reach, game: GameId) -> Result<Role> {
         prediction,
         me,
         number,
-        sent: Vec2::ZERO,
+        sent: Command::default(),
         placed: false,
         players: BTreeMap::new(),
     })

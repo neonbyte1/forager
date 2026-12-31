@@ -29,8 +29,6 @@ pub struct Scenery {
     sprites: BTreeMap<String, Animation>,
     water: Option<Animation>,
     bridge: Option<Animation>,
-    /// The sprite of each object of the map, in the map's order.
-    object_sprites: Vec<Option<String>>,
 }
 
 impl Scenery {
@@ -49,20 +47,14 @@ impl Scenery {
             bridge = Some(Animation::load(assets, BRIDGE_SPRITE)?);
         }
 
-        let object_sprites: Vec<Option<String>> = map
+        let names: BTreeSet<&String> = map
             .objects()
             .iter()
-            .map(|object| {
-                object
-                    .sprite
-                    .as_deref()
-                    .or_else(|| assets.object_sprite(&object.name))
-                    .map(str::to_owned)
-            })
+            .filter_map(|object| object.sprite.as_ref())
             .collect();
         let mut sprites = BTreeMap::new();
 
-        for name in object_sprites.iter().flatten().collect::<BTreeSet<_>>() {
+        for name in names {
             let animation =
                 Animation::load(assets, name).with_context(|| format!("loading sprite {name}"))?;
 
@@ -74,7 +66,6 @@ impl Scenery {
             sprites,
             water,
             bridge,
-            object_sprites,
         })
     }
 
@@ -137,30 +128,31 @@ impl Scenery {
 
     /// Whether any part of the object is in `view`. Its position alone would hide
     /// tall things while most of them is still on screen.
-    pub fn visible(&self, index: usize, object: &Object, view: Rect) -> bool {
-        self.animation(index)
+    pub fn visible(&self, object: &Object, view: Rect) -> bool {
+        self.animation(object)
             .is_some_and(|animation| animation.bounds(object.position).overlaps(&view))
     }
 
-    fn animation(&self, index: usize) -> Option<&Animation> {
-        self.object_sprites
-            .get(index)
-            .and_then(Option::as_ref)
-            .and_then(|name| self.sprites.get(name))
-    }
-
-    pub fn draw_object(&self, index: usize, object: &Object, view: Rect, scale: f32) {
-        let Some(animation) = self.animation(index) else {
+    /// `shift` moves the picture without moving the object.
+    pub fn draw_object(&self, object: &Object, shift: Vec2, view: Rect, scale: f32) {
+        let Some(animation) = self.animation(object) else {
             return;
         };
 
         animation.draw(
             object.frame.into(),
-            object.position - view.point(),
+            object.position + shift - view.point(),
             scale,
             false,
             WHITE,
         );
+    }
+
+    fn animation(&self, object: &Object) -> Option<&Animation> {
+        object
+            .sprite
+            .as_ref()
+            .and_then(|name| self.sprites.get(name))
     }
 }
 

@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 
 use forager_net::{Error, Event, Host, Outbox, Reach};
 use forager_protocol::{
-    ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WorldData, encode,
+    ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange, WorldData,
+    encode,
 };
-use forager_sim::{PlayerId, Vec2, vec2};
+use forager_sim::{Change, Command, PlayerId, Vec2, vec2};
 
 use crate::Server;
 
@@ -55,10 +56,15 @@ impl Hosting {
                 } => self.admit(server, peer, &hello, outbox),
                 Event::Message {
                     peer,
-                    message: ClientMessage::Input { x, y },
+                    message: ClientMessage::Input { x, y, swing },
                 } => {
                     if let Some(guest) = self.guests.get(&peer) {
-                        server.set_input(guest.id, vec2(x, y));
+                        let command = Command {
+                            direction: vec2(x, y),
+                            swing: swing.map(Vec2::from),
+                        };
+
+                        server.set_input(guest.id, command);
                     }
                 }
                 // A second hello changes nothing.
@@ -70,6 +76,30 @@ impl Hosting {
                 }
             }
         }
+    }
+
+    /// Tells every guest what happened. Unlike positions, none of it may be lost, so
+    /// a guest too far behind is disconnected.
+    pub fn send_changes(&mut self, server: &mut Server, changes: &[Change]) {
+        if self.guests.is_empty() || changes.is_empty() {
+            return;
+        }
+
+        let changes = changes.iter().map(WireChange::from).collect();
+        let Ok(bytes) = encode(&ServerMessage::Changes(changes)) else {
+            return;
+        };
+        let bytes: std::sync::Arc<[u8]> = bytes.into();
+
+        self.guests.retain(|_, guest| {
+            let sent = guest.outbox.send(bytes.clone());
+
+            if !sent {
+                server.leave(guest.id);
+            }
+
+            sent
+        });
     }
 
     /// Tells every guest where everybody is.
@@ -95,7 +125,8 @@ impl Hosting {
         let bytes: std::sync::Arc<[u8]> = bytes.into();
 
         for guest in self.guests.values() {
-            guest.outbox.send(bytes.clone());
+            // A missed position is made up for by the next one.
+            let _ = guest.outbox.send(bytes.clone());
         }
     }
 
@@ -117,7 +148,7 @@ impl Hosting {
 
         if let Some(refusal) = refusal {
             if let Ok(bytes) = encode(&ServerMessage::Refused(refusal)) {
-                outbox.send(bytes.into());
+                let _ = outbox.send(bytes.into());
             }
 
             return;
@@ -126,7 +157,7 @@ impl Hosting {
         let id = server.join(self.spawn);
         let welcome = ServerMessage::Welcome {
             you: id.number(),
-            world: WorldData::of(server.world().map()),
+            world: WorldData::of(server.world()),
         };
         let Ok(bytes) = encode(&welcome) else {
             server.leave(id);
@@ -134,7 +165,8 @@ impl Hosting {
             return;
         };
 
-        outbox.send(bytes.into());
+        let _ = outbox.send(bytes.into());
+
         self.guests.insert(peer, Guest { id, outbox });
     }
 }
