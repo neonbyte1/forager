@@ -10,18 +10,20 @@ use forager_protocol::{
     ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange,
 };
 use forager_server::{
-    Hosting, MAX_GUESTS, Server, Slot, furnish, open_world, player_body, world_of,
+    Hosting, MAX_GUESTS, Server, Slot, Store, furnish, open_world, player_body, world_of,
 };
 use forager_sim::{Change, Command, PlayerId, Vec2, World, vec2};
 
 /// The ground to walk on without a save.
 const OPEN_GROUND: Vec2 = vec2(200.0, 150.0);
-/// How far left and right of the starting point the two local players appear.
-const SPAWN_OFFSET: Vec2 = vec2(6.0, 0.0);
+/// How far from the first local player the second appears.
+const SECOND_PLAYER_OFFSET: Vec2 = vec2(12.0, 0.0);
 /// A guest further than this from where the host has them is moved there at once.
 const SNAP_DISTANCE: f32 = 32.0;
 /// Share of the remaining error a standing guest removes with each message.
 const CORRECTION: f32 = 0.2;
+/// How often a hosted or local world is written while it runs, in seconds.
+const AUTOSAVE_SECONDS: f32 = 60.0;
 /// How quickly other players, seen from a guest, close in on their last position.
 const SMOOTHING: f32 = 20.0;
 
@@ -78,19 +80,25 @@ pub struct Session {
     role: Role,
     /// Objects hit since they were last asked for.
     struck: Vec<u32>,
+    store: Option<Store>,
+    /// Seconds since the world was last written.
+    unsaved: f32,
+    save_failed: bool,
 }
 
 impl Session {
     /// Starts hosting or connects, which can take a while.
     pub fn start(game: Game, assets: &Assets) -> Result<Self> {
+        let mut store = None;
         let role = match game {
-            Game::Local(slot) => {
+            Game::Local(mut slot) => {
+                store = slot.as_mut().and_then(|slot| slot.store.take());
+
                 let (world, start) = load(slot, assets);
                 let mut server = Server::of(world);
-                let local = vec![
-                    server.join(start - SPAWN_OFFSET),
-                    server.join(start + SPAWN_OFFSET),
-                ];
+                let local = local_spawns(start)
+                    .map(|position| server.join(position))
+                    .to_vec();
 
                 Role::Owner {
                     server,
@@ -98,7 +106,13 @@ impl Session {
                     hosting: None,
                 }
             }
-            Game::Host { slot, reach, game } => {
+            Game::Host {
+                mut slot,
+                reach,
+                game,
+            } => {
+                store = slot.as_mut().and_then(|slot| slot.store.take());
+
                 let (world, start) = load(slot, assets);
                 let mut server = Server::of(world);
                 let local = vec![server.join(start)];
@@ -121,7 +135,24 @@ impl Session {
         Ok(Self {
             role,
             struck: Vec::new(),
+            store,
+            unsaved: 0.0,
+            save_failed: false,
         })
+    }
+
+    /// Writes the world's progress, if it has somewhere to go.
+    pub fn save(&mut self) -> Result<()> {
+        self.unsaved = 0.0;
+
+        if let (Some(store), Role::Owner { server, local, .. }) = (&mut self.store, &self.role)
+            && let Some(player) = local.first().and_then(|&id| server.world().player(id))
+        {
+            // The first player on this machine is the one of the save.
+            store.save(server.world(), player.position)?;
+        }
+
+        Ok(())
     }
 
     pub const fn world(&self) -> &World {
@@ -145,6 +176,10 @@ impl Session {
 
     /// A line about the connection, if there is one.
     pub fn status(&self) -> Option<String> {
+        if self.save_failed {
+            return Some("Saving failed, see the terminal".to_owned());
+        }
+
         match &self.role {
             Role::Owner { hosting, .. } => hosting
                 .as_ref()
@@ -158,6 +193,15 @@ impl Session {
 
     /// Advances by `elapsed` seconds. `inputs` belong to the local players in order.
     pub fn update(&mut self, elapsed: f32, inputs: &[Command]) {
+        self.unsaved += elapsed;
+
+        if self.unsaved >= AUTOSAVE_SECONDS
+            && let Err(error) = self.save()
+        {
+            eprintln!("Error: {error:#}");
+            self.save_failed = true;
+        }
+
         match &mut self.role {
             Role::Owner {
                 server,
@@ -311,6 +355,12 @@ fn load(slot: Option<Slot>, assets: &Assets) -> (World, Vec2) {
         Some(slot) => world_of(slot, assets),
         None => (open_world(OPEN_GROUND), OPEN_GROUND * 0.5),
     }
+}
+
+/// Where the two players of one machine appear. The first is the player of the save
+/// and starts exactly there, or saving would move them every time.
+fn local_spawns(start: Vec2) -> [Vec2; 2] {
+    [start, start + SECOND_PLAYER_OFFSET]
 }
 
 /// The object a change says was hit.

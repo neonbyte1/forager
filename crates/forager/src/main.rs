@@ -12,6 +12,7 @@ use forager_client::Game;
 use forager_net::Reach;
 
 const SAVE_EXTENSION: &str = "cin";
+const GAME_FILE: &str = "Data.cin";
 
 #[derive(Parser)]
 #[command(name = "forager", version)]
@@ -30,6 +31,9 @@ enum Role {
         /// A save slot folder, such as `saveData0`. It is only read.
         #[arg(long)]
         slot: Option<PathBuf>,
+        /// Write progress into this other folder. A save already there is continued.
+        #[arg(long, value_name = "FOLDER", requires = "slot")]
+        save_to: Option<PathBuf>,
         /// Let others join this world. Prints the code they need.
         #[arg(long)]
         host: bool,
@@ -56,10 +60,15 @@ fn main() -> Result<()> {
         Role::Play {
             data,
             slot,
+            save_to,
             host,
             join,
             lan,
-        } => play(&data, slot.as_deref(), host, join, lan),
+        } => {
+            let slot = slot.map(|folder| (folder, save_to));
+
+            play(&data, slot, host, join, lan)
+        }
         Role::Sprites { data, filter } => list_sprites(&mut Assets::load(&data)?, &filter),
         Role::SaveCheck { folder } => check_saves(&folder),
     }
@@ -68,18 +77,24 @@ fn main() -> Result<()> {
 #[cfg(feature = "client")]
 fn play(
     data: &Path,
-    slot: Option<&Path>,
+    slot: Option<(PathBuf, Option<PathBuf>)>,
     host: bool,
     join: Option<String>,
     lan: bool,
 ) -> Result<()> {
     let reach = if lan { Reach::Local } else { Reach::Internet };
     let slot = slot
-        .map(|folder| {
-            forager_server::read_slot(folder)
+        .map(|(folder, save_to)| {
+            forager_server::open_slot(&folder, save_to.as_deref())
                 .with_context(|| format!("loading slot {}", folder.display()))
         })
         .transpose()?;
+
+    match slot.as_ref().and_then(|slot| slot.store.as_ref()) {
+        Some(store) => println!("Saving to {}", store.destination().display()),
+        None => println!("Nothing will be saved; see --save-to"),
+    }
+
     let game = match join {
         Some(code) => Game::Join {
             code,
@@ -146,7 +161,22 @@ fn check_saves(folder: &Path) -> Result<()> {
         }
     }
 
-    ensure!(failed == 0, "{failed} of {} files failed", files.len());
+    // A folder with a game file is a whole slot, which can also be loaded and saved.
+    for slot in files
+        .iter()
+        .filter(|file| file.ends_with(GAME_FILE))
+        .filter_map(|file| file.parent())
+    {
+        match forager_server::check_slot(slot) {
+            Ok(()) => println!("ok    {} loads and saves unchanged", slot.display()),
+            Err(error) => {
+                println!("FAIL  {}: {:#}", slot.display(), anyhow::Error::from(error));
+                failed += 1;
+            }
+        }
+    }
+
+    ensure!(failed == 0, "{failed} checks failed");
 
     Ok(())
 }

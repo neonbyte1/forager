@@ -3,24 +3,25 @@
 use std::path::Path;
 use std::{fs, io};
 
+use crate::store::Store;
 use forager_save::{Field, SaveFile, Value};
 use forager_sim::{Area, Inventory, Kind, Map, Object, Tile, Vec2, vec2};
 
 /// The slot's progress and character, below its folder.
-const GAME_FILE: &str = "Data.cin";
+pub(crate) const GAME_FILE: &str = "Data.cin";
 /// The slot's overworld, below its folder.
-const OVERWORLD_FILE: &str = "Zones/Forager.main.cin";
+pub(crate) const OVERWORLD_FILE: &str = "Zones/Forager.main.cin";
 /// What GameMaker writes for a value that was never set.
 const UNDEFINED: &str = "<undefined>";
-const GLOBALS: [u8; 4] = *b"GLOB";
-const CHARACTER: [u8; 4] = *b"CHAR";
+pub(crate) const GLOBALS: [u8; 4] = *b"GLOB";
+pub(crate) const CHARACTER: [u8; 4] = *b"CHAR";
 /// An empty inventory slot.
-const NOTHING: &str = ".";
+pub(crate) const NOTHING: &str = ".";
 /// Plants have no health of their own.
-const PLANT_HEALTH: f32 = 1.0;
-const ZONE_DATA: [u8; 4] = *b"DATA";
+pub(crate) const PLANT_HEALTH: f32 = 1.0;
+pub(crate) const ZONE_DATA: [u8; 4] = *b"DATA";
 /// Lists of placed things that have an object name.
-const OBJECT_LISTS: [&str; 3] = ["Instances", "Herbs", "Entities"];
+pub(crate) const OBJECT_LISTS: [&str; 3] = ["Instances", "Herbs", "Entities"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum SlotError {
@@ -39,6 +40,8 @@ pub struct Slot {
     pub inventory: Inventory,
     /// Item, count and place of what lies on the ground.
     pub drops: Vec<(String, u32, Vec2)>,
+    /// Where progress goes; without one nothing is written.
+    pub store: Option<Store>,
 }
 
 pub fn read_slot(folder: &Path) -> Result<Slot, SlotError> {
@@ -60,10 +63,15 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
         .chunk(ZONE_DATA)
         .ok_or(SlotError::Missing("DATA chunk"))?
         .fields();
+    // Where the player stands. `GLOB.PlayerPosition` does not move with them.
     let player = game
-        .value(globals, "PlayerPosition")
+        .chunk(CHARACTER)
+        .ok_or(SlotError::Missing("CHAR chunk"))?
+        .fields();
+    let player = game
+        .value(player, "Position")
         .and_then(point)
-        .ok_or(SlotError::Missing("PlayerPosition"))?;
+        .ok_or(SlotError::Missing("player position"))?;
     let tiles = items(overworld, zone, "TerrainData")?
         .iter()
         .map(tile)
@@ -102,6 +110,7 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
         player,
         inventory,
         drops,
+        store: None,
     })
 }
 
@@ -134,14 +143,14 @@ fn inventory(game: &SaveFile, globals: &[Field]) -> Result<Inventory, SlotError>
 }
 
 /// The content of a slot, `None` if it is empty.
-fn stack(id: &Value, count: &Value) -> Option<(String, u32)> {
+pub(crate) fn stack(id: &Value, count: &Value) -> Option<(String, u32)> {
     let id = string(id).filter(|id| id != NOTHING)?;
     let count = number(count).filter(|&count| count >= 1.0)?;
 
     Some((id, count as u32))
 }
 
-fn string(value: &Value) -> Option<String> {
+pub(crate) fn string(value: &Value) -> Option<String> {
     match value {
         Value::Text(bytes) | Value::Id(bytes) => Some(String::from_utf8_lossy(bytes).into_owned()),
         _ => None,
@@ -149,7 +158,7 @@ fn string(value: &Value) -> Option<String> {
 }
 
 /// The game writes many numbers as text.
-fn number(value: &Value) -> Option<f64> {
+pub(crate) fn number(value: &Value) -> Option<f64> {
     string(value)?
         .parse()
         .ok()
@@ -164,7 +173,7 @@ fn dropped(save: &SaveFile, record: &[Field]) -> Option<(String, u32, Vec2)> {
     Some((item, count as u32, position))
 }
 
-fn items<'a>(
+pub(crate) fn items<'a>(
     save: &SaveFile,
     fields: &'a [Field],
     name: &'static str,
@@ -175,7 +184,7 @@ fn items<'a>(
     }
 }
 
-fn records<'a>(
+pub(crate) fn records<'a>(
     save: &SaveFile,
     fields: &'a [Field],
     name: &'static str,
@@ -186,7 +195,7 @@ fn records<'a>(
     }
 }
 
-fn point(value: &Value) -> Option<Vec2> {
+pub(crate) fn point(value: &Value) -> Option<Vec2> {
     let Value::Array { items, .. } = value else {
         return None;
     };

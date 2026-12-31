@@ -55,7 +55,10 @@ pub async fn run(mut assets: Assets, mut session: Session) -> Result<()> {
     let mut shaking: BTreeMap<u32, f64> = BTreeMap::new();
     let mut view = Rect::default();
 
-    while !is_key_pressed(KeyCode::Escape) {
+    // Closing the window must not skip the save.
+    prevent_quit();
+
+    while !is_key_pressed(KeyCode::Escape) && !is_quit_requested() {
         let shared = session.local_players() > 1;
         let mouse = is_mouse_button_down(MouseButton::Left)
             .then(|| Vec2::from(mouse_position()) / SCALE + view.point());
@@ -176,7 +179,7 @@ pub async fn run(mut assets: Assets, mut session: Session) -> Result<()> {
         next_frame().await;
     }
 
-    Ok(())
+    session.save()
 }
 
 /// The direction held on any of `keysets`.

@@ -19,19 +19,28 @@ pub fn world_of(slot: Slot, assets: &Assets) -> (World, Vec2) {
 
     furnish(&mut map, assets);
 
-    let mut world = World::new(map);
+    let mut world = stocked(map, slot.inventory, slot.drops);
 
     world.set_body(player_body(assets));
-    world.set_inventory(slot.inventory);
 
-    for (item, count, position) in slot.drops {
+    (world, slot.player)
+}
+
+/// A world holding what a save holds. Drops are numbered in the save's order, which
+/// writing back relies on.
+pub(crate) fn stocked(map: Map, inventory: Inventory, drops: Vec<(String, u32, Vec2)>) -> World {
+    let mut world = World::new(map);
+
+    world.set_inventory(inventory);
+
+    for (item, count, position) in drops {
         world.drop_item(item, count, position);
     }
 
     // Loading is not something that happened in the game.
     world.take_changes();
 
-    (world, slot.player)
+    world
 }
 
 /// Empty ground of the given size.

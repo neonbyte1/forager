@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use forager_protocol::PlayerState;
 use forager_sim::{Vec2, vec2};
 
-use super::{SNAP_DISTANCE, apply, corrected};
+use super::{SNAP_DISTANCE, apply, corrected, local_spawns};
 
 const HERE: Vec2 = vec2(100.0, 100.0);
 const NEAR: Vec2 = vec2(110.0, 100.0);
@@ -45,4 +45,9 @@ fn players_who_left_or_make_no_sense_are_not_shown() {
     apply(&mut players, &[state(1, 3.0), state(2, f32::NAN)]);
 
     assert_eq!(players.keys().copied().collect::<Vec<_>>(), [1]);
+}
+
+#[test]
+fn the_player_of_the_save_starts_where_they_were() {
+    assert_eq!(local_spawns(HERE)[0], HERE);
 }
