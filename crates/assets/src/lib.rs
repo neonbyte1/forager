@@ -12,6 +12,17 @@ use libgm::prelude::*;
 use libgm::wad::elem::sprite::Sprite;
 use libgm::wad::elem::texture_page_item::TexturePageItem;
 
+/// Identifies a `data.win`, so that players can tell whether theirs are the same.
+pub fn fingerprint(path: &Path) -> Result<[u8; 32]> {
+    let mut hasher = blake3::Hasher::new();
+
+    std::fs::File::open(path)
+        .and_then(|file| hasher.update_reader(file).map(drop))
+        .with_context(|| format!("reading {}", path.display()))?;
+
+    Ok(*hasher.finalize().as_bytes())
+}
+
 pub struct Assets {
     data: GMData,
     /// Decoded atlas pages, keyed by page index. Pages are large, so decode each once.
