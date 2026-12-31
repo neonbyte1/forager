@@ -13,7 +13,7 @@ cargo run --release -p forager -- save-check ../saves                   # test s
 ```
 
 `--host` prints a join code; the guest needs the same `data.win` and receives the host's
-world. It works across the internet through iroh's public relays; add `--lan` on both
+world. Swing the pickaxe with Space or the left mouse button. It works across the internet through iroh's public relays; add `--lan` on both
 sides to stay on the local network. Nothing is saved yet.
 
 A server build without window or graphics code:
