@@ -1,0 +1,18 @@
+[package]
+name = "forager-net"
+description = "Peer to peer connections carrying protocol messages"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+forager-protocol.workspace = true
+iroh.workspace = true
+iroh-tickets.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros"] }
+
+[lints]
+workspace = true

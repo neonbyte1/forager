@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 forager-assets = { path = "crates/assets" }
 forager-client = { path = "crates/client" }
+forager-net = { path = "crates/net" }
 forager-protocol = { path = "crates/protocol" }
 forager-save = { path = "crates/save" }
 forager-server = { path = "crates/server" }
@@ -22,12 +23,15 @@ blake3 = "1.8"
 clap = { version = "4.6.10", features = ["derive"] }
 flate2 = "1"
 glam = "0.27"
+iroh = "1.7"
+iroh-tickets = "1.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 libgm = "0.8.2"
 macroquad = "0.4.16"
 postcard = { version = "1", features = ["use-std"] }
 serde = { version = "1.0", features = ["derive"] }
 thiserror = "2.0.27"
+tokio = { version = "1.55", features = ["io-util", "rt-multi-thread", "sync", "time"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
