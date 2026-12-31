@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["xtask"]
+members = ["crates/*", "xtask"]
 
 [workspace.package]
 license = "GPL-3.0-or-later"
@@ -10,7 +10,11 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+forager-assets = { path = "crates/assets" }
+
 anyhow = "1.0.105"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+libgm = "0.8.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
