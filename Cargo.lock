@@ -851,6 +851,7 @@ dependencies = [
  "clap",
  "forager-assets",
  "forager-client",
+ "forager-net",
  "forager-save",
  "forager-server",
 ]
@@ -871,6 +872,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "forager-assets",
+ "forager-net",
+ "forager-protocol",
  "forager-server",
  "forager-sim",
  "macroquad",

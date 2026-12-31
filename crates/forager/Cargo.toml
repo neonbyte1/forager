@@ -12,13 +12,14 @@ anyhow.workspace = true
 clap.workspace = true
 forager-assets.workspace = true
 forager-client = { workspace = true, optional = true }
+forager-net = { workspace = true, optional = true }
 forager-save.workspace = true
 forager-server = { workspace = true, optional = true }
 
 [features]
 default = ["client"]
 # The window, graphics and input. The headless server image is built without it.
-client = ["dep:forager-client", "dep:forager-server"]
+client = ["dep:forager-client", "dep:forager-net", "dep:forager-server"]
 
 [lints]
 workspace = true

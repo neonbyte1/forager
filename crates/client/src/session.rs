@@ -1,0 +1,351 @@
+//! A running game as this machine sees it: the owner of the world, alone or hosting,
+//! or a guest of somebody else's.
+
+use std::collections::BTreeMap;
+
+use anyhow::{Result, anyhow, bail};
+use forager_net::{Link, Reach};
+use forager_protocol::{ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION};
+use forager_server::{Hosting, MAX_GUESTS, Server, Slot};
+use forager_sim::{Map, PlayerId, Vec2, vec2};
+
+/// The ground to walk on without a save.
+const OPEN_GROUND: Vec2 = vec2(200.0, 150.0);
+/// How far left and right of the starting point the two local players appear.
+const SPAWN_OFFSET: Vec2 = vec2(6.0, 0.0);
+/// A guest further than this from where the host has them is moved there at once.
+const SNAP_DISTANCE: f32 = 32.0;
+/// Share of the remaining error a standing guest removes with each message.
+const CORRECTION: f32 = 0.2;
+/// How quickly other players, seen from a guest, close in on their last position.
+const SMOOTHING: f32 = 20.0;
+
+/// What to play.
+pub enum Game {
+    /// Two players on this machine, without networking.
+    Local(Option<Slot>),
+    Host {
+        slot: Option<Slot>,
+        reach: Reach,
+        game: GameId,
+    },
+    Join {
+        code: String,
+        reach: Reach,
+        game: GameId,
+    },
+}
+
+/// A player as it should be drawn.
+pub struct Shown {
+    pub number: u32,
+    pub position: Vec2,
+    pub facing_left: bool,
+    pub walking: bool,
+    /// Whether this machine controls it.
+    pub local: bool,
+}
+
+struct Remote {
+    state: PlayerState,
+    shown: Vec2,
+}
+
+enum Role {
+    Owner {
+        server: Server,
+        local: Vec<PlayerId>,
+        hosting: Option<Hosting>,
+    },
+    Guest {
+        link: Link,
+        /// Runs this player ahead of the host's answer, so that input is felt at once.
+        prediction: Server,
+        me: PlayerId,
+        number: u32,
+        sent: Vec2,
+        placed: bool,
+        players: BTreeMap<u32, Remote>,
+    },
+}
+
+pub struct Session {
+    role: Role,
+}
+
+impl Session {
+    /// Starts hosting or connects, which can take a while.
+    pub fn start(game: Game) -> Result<Self> {
+        let role = match game {
+            Game::Local(slot) => {
+                let (map, start) = world(slot);
+                let mut server = Server::new(map);
+                let local = vec![
+                    server.join(start - SPAWN_OFFSET),
+                    server.join(start + SPAWN_OFFSET),
+                ];
+
+                Role::Owner {
+                    server,
+                    local,
+                    hosting: None,
+                }
+            }
+            Game::Host { slot, reach, game } => {
+                let (map, start) = world(slot);
+                let mut server = Server::new(map);
+                let local = vec![server.join(start)];
+                let hosting = Hosting::start(reach, game, start)?;
+
+                println!(
+                    "Join code, for up to {MAX_GUESTS} guests:\n{}",
+                    hosting.code()
+                );
+
+                Role::Owner {
+                    server,
+                    local,
+                    hosting: Some(hosting),
+                }
+            }
+            Game::Join { code, reach, game } => join(&code, reach, game)?,
+        };
+
+        Ok(Self { role })
+    }
+
+    pub fn map(&self) -> &Map {
+        match &self.role {
+            Role::Owner { server, .. } => server.world().map(),
+            Role::Guest { prediction, .. } => prediction.world().map(),
+        }
+    }
+
+    /// How many players are controlled from this machine.
+    pub const fn local_players(&self) -> usize {
+        match &self.role {
+            Role::Owner { local, .. } => local.len(),
+            Role::Guest { .. } => 1,
+        }
+    }
+
+    /// A line about the connection, if there is one.
+    pub fn status(&self) -> Option<String> {
+        match &self.role {
+            Role::Owner { hosting, .. } => hosting
+                .as_ref()
+                .map(|hosting| format!("Hosting, guests: {}", hosting.guests())),
+            Role::Guest { link, .. } if link.closed() => {
+                Some("Lost the connection to the host".to_owned())
+            }
+            Role::Guest { .. } => Some("Connected".to_owned()),
+        }
+    }
+
+    /// Advances by `elapsed` seconds. `inputs` belong to the local players in order.
+    pub fn update(&mut self, elapsed: f32, inputs: &[Vec2]) {
+        match &mut self.role {
+            Role::Owner {
+                server,
+                local,
+                hosting,
+            } => {
+                if let Some(hosting) = hosting {
+                    hosting.receive(server);
+                }
+
+                for (&id, &input) in local.iter().zip(inputs) {
+                    server.set_input(id, input);
+                }
+
+                if server.advance(elapsed) > 0
+                    && let Some(hosting) = hosting
+                {
+                    hosting.send_state(server);
+                }
+            }
+            Role::Guest {
+                link,
+                prediction,
+                me,
+                number,
+                sent,
+                placed,
+                players,
+            } => {
+                let input = inputs.first().copied().unwrap_or_default();
+
+                if input != *sent {
+                    link.send(&ClientMessage::Input {
+                        x: input.x,
+                        y: input.y,
+                    });
+                    *sent = input;
+                }
+
+                while let Some(message) = link.poll() {
+                    let ServerMessage::State(states) = message else {
+                        continue;
+                    };
+
+                    apply(players, &states);
+
+                    let Some(mine) = players.get(number) else {
+                        continue;
+                    };
+                    let authoritative = vec2(mine.state.x, mine.state.y);
+                    let predicted = prediction
+                        .world()
+                        .player(*me)
+                        .map_or(authoritative, |player| player.position);
+                    let target = if *placed {
+                        corrected(predicted, authoritative, input != Vec2::ZERO)
+                    } else {
+                        authoritative
+                    };
+
+                    if target != predicted {
+                        prediction.place(*me, target);
+                    }
+
+                    *placed = true;
+                }
+
+                prediction.set_input(*me, input);
+                prediction.advance(elapsed);
+
+                for remote in players.values_mut() {
+                    let target = vec2(remote.state.x, remote.state.y);
+
+                    remote.shown = remote.shown.lerp(target, (elapsed * SMOOTHING).min(1.0));
+                }
+            }
+        }
+    }
+
+    pub fn players(&self) -> Vec<Shown> {
+        match &self.role {
+            Role::Owner { server, local, .. } => server
+                .world()
+                .players()
+                .filter_map(|(id, player)| {
+                    Some(Shown {
+                        number: id.number(),
+                        position: server.shown_position(id)?,
+                        facing_left: player.facing_left,
+                        walking: player.walking,
+                        local: local.contains(&id),
+                    })
+                })
+                .collect(),
+            Role::Guest {
+                prediction,
+                me,
+                number,
+                placed,
+                players,
+                ..
+            } => {
+                let mine = placed.then(|| {
+                    let player = prediction.world().player(*me)?;
+
+                    Some(Shown {
+                        number: *number,
+                        position: prediction.shown_position(*me)?,
+                        facing_left: player.facing_left,
+                        walking: player.walking,
+                        local: true,
+                    })
+                });
+
+                players
+                    .values()
+                    .filter(|remote| remote.state.number != *number)
+                    .map(|remote| Shown {
+                        number: remote.state.number,
+                        position: remote.shown,
+                        facing_left: remote.state.facing_left,
+                        walking: remote.state.walking,
+                        local: false,
+                    })
+                    .chain(mine.flatten())
+                    .collect()
+            }
+        }
+    }
+}
+
+fn world(slot: Option<Slot>) -> (Map, Vec2) {
+    match slot {
+        Some(slot) => (slot.map, slot.player),
+        None => (Map::open(OPEN_GROUND), OPEN_GROUND * 0.5),
+    }
+}
+
+fn join(code: &str, reach: Reach, game: GameId) -> Result<Role> {
+    let hello = ClientMessage::Hello {
+        version: VERSION,
+        game,
+    };
+    let (link, answer) = Link::join(code, reach, &hello)?;
+    let (number, world) = match answer {
+        ServerMessage::Welcome { you, world } => (you, world),
+        ServerMessage::Refused(Refusal::Version) => {
+            bail!("the host runs another version of forager-rs")
+        }
+        ServerMessage::Refused(Refusal::GameFiles) => {
+            bail!("the host's data.win differs from yours")
+        }
+        ServerMessage::Refused(Refusal::Full) => bail!("the host's world is full"),
+        ServerMessage::State(_) => bail!("the host answered out of turn"),
+    };
+    let map = world
+        .into_map()
+        .ok_or_else(|| anyhow!("the host sent a broken world"))?;
+    let mut prediction = Server::new(map);
+    let me = prediction.join(Vec2::ZERO);
+
+    Ok(Role::Guest {
+        link,
+        prediction,
+        me,
+        number,
+        sent: Vec2::ZERO,
+        placed: false,
+        players: BTreeMap::new(),
+    })
+}
+
+/// Takes over who is there and where they are going.
+fn apply(players: &mut BTreeMap<u32, Remote>, states: &[PlayerState]) {
+    players.retain(|number, _| states.iter().any(|state| state.number == *number));
+
+    for &state in states {
+        let position = vec2(state.x, state.y);
+
+        if position.is_finite() {
+            players
+                .entry(state.number)
+                .and_modify(|remote| remote.state = state)
+                .or_insert(Remote {
+                    state,
+                    shown: position,
+                });
+        }
+    }
+}
+
+/// Where a guest's own player belongs, given where the host has it. The host's answer
+/// is older than the prediction, so a moving player is left alone unless it is far off.
+fn corrected(predicted: Vec2, authoritative: Vec2, moving: bool) -> Vec2 {
+    if predicted.distance(authoritative) > SNAP_DISTANCE {
+        authoritative
+    } else if moving {
+        predicted
+    } else {
+        predicted.lerp(authoritative, CORRECTION)
+    }
+}
+
+#[cfg(test)]
+mod tests;

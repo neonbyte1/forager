@@ -1,0 +1,48 @@
+use std::collections::BTreeMap;
+
+use forager_protocol::PlayerState;
+use forager_sim::{Vec2, vec2};
+
+use super::{SNAP_DISTANCE, apply, corrected};
+
+const HERE: Vec2 = vec2(100.0, 100.0);
+const NEAR: Vec2 = vec2(110.0, 100.0);
+
+fn state(number: u32, x: f32) -> PlayerState {
+    PlayerState {
+        number,
+        x,
+        y: 0.0,
+        facing_left: false,
+        walking: false,
+    }
+}
+
+#[test]
+fn a_moving_guest_is_not_pulled_back_by_an_old_answer() {
+    assert_eq!(corrected(NEAR, HERE, true), NEAR);
+}
+
+#[test]
+fn a_standing_guest_closes_in_on_the_host() {
+    let target = corrected(NEAR, HERE, false);
+
+    assert!(target.x < NEAR.x && target.x > HERE.x);
+}
+
+#[test]
+fn a_guest_far_off_is_moved_at_once_even_while_moving() {
+    let far = HERE + vec2(SNAP_DISTANCE + 1.0, 0.0);
+
+    assert_eq!(corrected(far, HERE, true), HERE);
+}
+
+#[test]
+fn players_who_left_or_make_no_sense_are_not_shown() {
+    let mut players = BTreeMap::new();
+
+    apply(&mut players, &[state(0, 1.0), state(1, 2.0)]);
+    apply(&mut players, &[state(1, 3.0), state(2, f32::NAN)]);
+
+    assert_eq!(players.keys().copied().collect::<Vec<_>>(), [1]);
+}

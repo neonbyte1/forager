@@ -6,6 +6,10 @@ use std::{fs, io};
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use forager_assets::Assets;
+#[cfg(feature = "client")]
+use forager_client::Game;
+#[cfg(feature = "client")]
+use forager_net::Reach;
 
 const SAVE_EXTENSION: &str = "cin";
 
@@ -26,6 +30,15 @@ enum Role {
         /// A save slot folder, such as `saveData0`. It is only read.
         #[arg(long)]
         slot: Option<PathBuf>,
+        /// Let others join this world. Prints the code they need.
+        #[arg(long)]
+        host: bool,
+        /// Join a hosted world with its code.
+        #[arg(long, value_name = "CODE", conflicts_with_all = ["host", "slot"])]
+        join: Option<String>,
+        /// Stay on the local network, without public relays. Host and guests must agree.
+        #[arg(long)]
+        lan: bool,
     },
     /// List the sprites in `data.win`.
     Sprites {
@@ -40,21 +53,48 @@ enum Role {
 fn main() -> Result<()> {
     match Cli::parse().role {
         #[cfg(feature = "client")]
-        Role::Play { data, slot } => {
-            let slot = slot
-                .map(|folder| {
-                    forager_server::read_slot(&folder)
-                        .with_context(|| format!("loading slot {}", folder.display()))
-                })
-                .transpose()?;
-
-            forager_client::play(Assets::load(&data)?, slot);
-
-            Ok(())
-        }
+        Role::Play {
+            data,
+            slot,
+            host,
+            join,
+            lan,
+        } => play(&data, slot.as_deref(), host, join, lan),
         Role::Sprites { data, filter } => list_sprites(&mut Assets::load(&data)?, &filter),
         Role::SaveCheck { folder } => check_saves(&folder),
     }
+}
+
+#[cfg(feature = "client")]
+fn play(
+    data: &Path,
+    slot: Option<&Path>,
+    host: bool,
+    join: Option<String>,
+    lan: bool,
+) -> Result<()> {
+    let reach = if lan { Reach::Local } else { Reach::Internet };
+    let slot = slot
+        .map(|folder| {
+            forager_server::read_slot(folder)
+                .with_context(|| format!("loading slot {}", folder.display()))
+        })
+        .transpose()?;
+    let game = match join {
+        Some(code) => Game::Join {
+            code,
+            reach,
+            game: forager_assets::fingerprint(data)?,
+        },
+        None if host => Game::Host {
+            slot,
+            reach,
+            game: forager_assets::fingerprint(data)?,
+        },
+        None => Game::Local(slot),
+    };
+
+    forager_client::play(Assets::load(data)?, game)
 }
 
 fn list_sprites(assets: &mut Assets, filter: &str) -> Result<()> {
