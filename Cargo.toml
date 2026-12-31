@@ -19,8 +19,10 @@ forager-server = { path = "crates/server" }
 forager-sim = { path = "crates/sim" }
 
 anyhow = "1.0.105"
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 blake3 = "1.8"
 clap = { version = "4.6.10", features = ["derive"] }
+dirs = "6"
 ctrlc = { version = "3.5", features = ["termination"] }
 flate2 = "1"
 glam = "0.27"

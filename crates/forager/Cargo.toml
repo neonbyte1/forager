@@ -11,6 +11,7 @@ license.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 ctrlc.workspace = true
+dirs = { workspace = true, optional = true }
 forager-assets.workspace = true
 forager-client = { workspace = true, optional = true }
 forager-net.workspace = true
@@ -20,7 +21,7 @@ forager-server.workspace = true
 [features]
 default = ["client"]
 # The window, graphics and input. The headless server image is built without it.
-client = ["dep:forager-client"]
+client = ["dep:dirs", "dep:forager-client"]
 
 [lints]
 workspace = true

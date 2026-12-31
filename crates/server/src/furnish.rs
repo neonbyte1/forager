@@ -10,8 +10,6 @@ const PLAYER_OBJECT: &str = "objPlayer";
 const SOLID: &str = "parSolid";
 const RESOURCE: &str = "parNatural";
 const PLANT: &str = "parHerb";
-/// The inventory of a game without a save.
-const OPEN_SLOTS: usize = 16;
 
 /// The world of a loaded save and where its player stood.
 pub fn world_of(slot: Slot, assets: &Assets) -> (World, Vec2) {
@@ -39,15 +37,6 @@ pub(crate) fn stocked(map: Map, inventory: Inventory, drops: Vec<(String, u32, V
 
     // Loading is not something that happened in the game.
     world.take_changes();
-
-    world
-}
-
-/// Empty ground of the given size.
-pub fn open_world(size: Vec2) -> World {
-    let mut world = World::new(Map::open(size));
-
-    world.set_inventory(Inventory::empty(OPEN_SLOTS));
 
     world
 }

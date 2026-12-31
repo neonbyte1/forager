@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+arboard.workspace = true
 forager-assets.workspace = true
 forager-net.workspace = true
 forager-protocol.workspace = true

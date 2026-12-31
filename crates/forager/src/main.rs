@@ -5,11 +5,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, io};
 
+#[cfg(feature = "client")]
+use crate::play::PlayArgs;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use forager_assets::Assets;
+
 #[cfg(feature = "client")]
-use forager_client::Game;
+mod play;
+
 use forager_net::{Identity, Reach};
 use forager_server::{Dedicated, Hosting, MAX_PLAYERS};
 
@@ -21,33 +25,16 @@ const GAME_FILE: &str = "Data.cin";
 #[derive(Parser)]
 #[command(name = "forager", version)]
 struct Cli {
+    /// Without one, the game opens on its main menu.
     #[command(subcommand)]
-    role: Role,
+    role: Option<Role>,
 }
 
 #[derive(Subcommand)]
 enum Role {
     /// Open the game window.
     #[cfg(feature = "client")]
-    Play {
-        /// The `data.win` of your copy of the game.
-        data: PathBuf,
-        /// A save slot folder, such as `saveData0`. It is only read.
-        #[arg(long)]
-        slot: Option<PathBuf>,
-        /// Write progress into this other folder. A save already there is continued.
-        #[arg(long, value_name = "FOLDER", requires = "slot")]
-        save_to: Option<PathBuf>,
-        /// Let others join this world. Prints the code they need.
-        #[arg(long)]
-        host: bool,
-        /// Join a hosted world with its code.
-        #[arg(long, value_name = "CODE", conflicts_with_all = ["host", "slot"])]
-        join: Option<String>,
-        /// Stay on the local network, without public relays. Host and guests must agree.
-        #[arg(long)]
-        lan: bool,
-    },
+    Play(PlayArgs),
     /// Serve a world without opening a window.
     Server {
         /// The `data.win` of your copy of the game.
@@ -78,66 +65,21 @@ enum Role {
 fn main() -> Result<()> {
     match Cli::parse().role {
         #[cfg(feature = "client")]
-        Role::Play {
-            data,
-            slot,
-            save_to,
-            host,
-            join,
-            lan,
-        } => {
-            let slot = slot.map(|folder| (folder, save_to));
-
-            play(&data, slot, host, join, lan)
-        }
-        Role::Server {
+        None => play::play(PlayArgs::default()),
+        #[cfg(feature = "client")]
+        Some(Role::Play(args)) => play::play(args),
+        #[cfg(not(feature = "client"))]
+        None => anyhow::bail!("this build has no window; see --help"),
+        Some(Role::Server {
             data,
             slot,
             save_to,
             lan,
             port,
-        } => serve(&data, &slot, &save_to, lan, port),
-        Role::Sprites { data, filter } => list_sprites(&mut Assets::load(&data)?, &filter),
-        Role::SaveCheck { folder } => check_saves(&folder),
+        }) => serve(&data, &slot, &save_to, lan, port),
+        Some(Role::Sprites { data, filter }) => list_sprites(&mut Assets::load(&data)?, &filter),
+        Some(Role::SaveCheck { folder }) => check_saves(&folder),
     }
-}
-
-#[cfg(feature = "client")]
-fn play(
-    data: &Path,
-    slot: Option<(PathBuf, Option<PathBuf>)>,
-    host: bool,
-    join: Option<String>,
-    lan: bool,
-) -> Result<()> {
-    let reach = if lan { Reach::Local } else { Reach::Internet };
-    let slot = slot
-        .map(|(folder, save_to)| {
-            forager_server::open_slot(&folder, save_to.as_deref())
-                .with_context(|| format!("loading slot {}", folder.display()))
-        })
-        .transpose()?;
-
-    match slot.as_ref().and_then(|slot| slot.store.as_ref()) {
-        Some(store) => println!("Saving to {}", store.destination().display()),
-        None => println!("Nothing will be saved; see --save-to"),
-    }
-
-    let game = match join {
-        Some(code) => Game::Join {
-            code,
-            reach,
-            game: forager_assets::fingerprint(data)?,
-        },
-        None if host => Game::Host {
-            slot,
-            reach,
-            game: forager_assets::fingerprint(data)?,
-        },
-        None => Game::Local(slot),
-    };
-
-    forager_client::play(Assets::load(data)?, game)
 }
 
 fn serve(data: &Path, slot: &Path, save_to: &Path, lan: bool, port: u16) -> Result<()> {

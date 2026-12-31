@@ -29,6 +29,20 @@ impl Animation {
         draw(texture, corner, scale, flipped, tint);
     }
 
+    /// Draws a frame to fill `area`, in screen pixels.
+    pub fn draw_stretched(&self, frame: usize, area: Rect, tint: Color) {
+        draw_texture_ex(
+            &self.frames[frame % self.frames.len()],
+            area.x,
+            area.y,
+            tint,
+            DrawTextureParams {
+                dest_size: Some(area.size()),
+                ..Default::default()
+            },
+        );
+    }
+
     /// The area the sprite covers when drawn with its origin at `at`.
     pub fn bounds(&self, at: Vec2) -> Rect {
         // All frames of a sprite share one size.

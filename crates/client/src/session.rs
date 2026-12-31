@@ -9,13 +9,9 @@ use forager_net::{Identity, Link, Reach};
 use forager_protocol::{
     ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange,
 };
-use forager_server::{
-    Hosting, MAX_GUESTS, Server, Slot, Store, furnish, open_world, player_body, world_of,
-};
+use forager_server::{Hosting, MAX_GUESTS, Server, Slot, Store, furnish, player_body, world_of};
 use forager_sim::{Change, Command, PlayerId, Vec2, World, vec2};
 
-/// The ground to walk on without a save.
-const OPEN_GROUND: Vec2 = vec2(200.0, 150.0);
 /// How far from the first local player the second appears.
 const SECOND_PLAYER_OFFSET: Vec2 = vec2(12.0, 0.0);
 /// A guest further than this from where the host has them is moved there at once.
@@ -29,10 +25,11 @@ const SMOOTHING: f32 = 20.0;
 
 /// What to play.
 pub enum Game {
+    Solo(Slot),
     /// Two players on this machine, without networking.
-    Local(Option<Slot>),
+    SameScreen(Slot),
     Host {
-        slot: Option<Slot>,
+        slot: Slot,
         reach: Reach,
         game: GameId,
     },
@@ -91,31 +88,28 @@ impl Session {
     pub fn start(game: Game, assets: &Assets) -> Result<Self> {
         let mut store = None;
         let role = match game {
-            Game::Local(mut slot) => {
-                store = slot.as_mut().and_then(|slot| slot.store.take());
+            Game::Solo(mut slot) => {
+                store = slot.store.take();
 
-                let (world, start) = load(slot, assets);
-                let mut server = Server::of(world);
-                let local = local_spawns(start)
-                    .map(|position| server.join(position))
-                    .to_vec();
+                let (world, start) = world_of(slot, assets);
 
-                Role::Owner {
-                    server,
-                    local,
-                    hosting: None,
-                }
+                owner(world, &[start], None)
+            }
+            Game::SameScreen(mut slot) => {
+                store = slot.store.take();
+
+                let (world, start) = world_of(slot, assets);
+
+                owner(world, &local_spawns(start), None)
             }
             Game::Host {
                 mut slot,
                 reach,
                 game,
             } => {
-                store = slot.as_mut().and_then(|slot| slot.store.take());
+                store = slot.store.take();
 
-                let (world, start) = load(slot, assets);
-                let mut server = Server::of(world);
-                let local = vec![server.join(start)];
+                let (world, start) = world_of(slot, assets);
                 let hosting = Hosting::start(reach, Identity::default(), game, start, MAX_GUESTS)?;
 
                 println!(
@@ -123,11 +117,7 @@ impl Session {
                     hosting.code()
                 );
 
-                Role::Owner {
-                    server,
-                    local,
-                    hosting: Some(hosting),
-                }
+                owner(world, &[start], Some(hosting))
             }
             Game::Join { code, reach, game } => join(&code, reach, game, assets)?,
         };
@@ -174,6 +164,14 @@ impl Session {
         }
     }
 
+    /// The code guests need, while hosting.
+    pub fn code(&self) -> Option<&str> {
+        match &self.role {
+            Role::Owner { hosting, .. } => hosting.as_ref().map(Hosting::code),
+            Role::Guest { .. } => None,
+        }
+    }
+
     /// A line about the connection, if there is one.
     pub fn status(&self) -> Option<String> {
         if self.save_failed {
@@ -183,7 +181,7 @@ impl Session {
         match &self.role {
             Role::Owner { hosting, .. } => hosting
                 .as_ref()
-                .map(|hosting| format!("Hosting, guests: {}", hosting.guests())),
+                .map(|hosting| format!("Guests: {}  C copies the code", hosting.guests())),
             Role::Guest { link, .. } if link.closed() => {
                 Some("Lost the connection to the host".to_owned())
             }
@@ -350,10 +348,18 @@ impl Session {
     }
 }
 
-fn load(slot: Option<Slot>, assets: &Assets) -> (World, Vec2) {
-    match slot {
-        Some(slot) => world_of(slot, assets),
-        None => (open_world(OPEN_GROUND), OPEN_GROUND * 0.5),
+/// The world's owner, with a player of this machine at each of `spawns`.
+fn owner(world: World, spawns: &[Vec2], hosting: Option<Hosting>) -> Role {
+    let mut server = Server::of(world);
+    let local = spawns
+        .iter()
+        .map(|&position| server.join(position))
+        .collect();
+
+    Role::Owner {
+        server,
+        local,
+        hosting,
     }
 }
 

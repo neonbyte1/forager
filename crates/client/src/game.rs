@@ -1,4 +1,4 @@
-//! Draws the session and reads the keyboard. The animation speed is our own guess:
+//! Draws a running session and reads its input. The animation speed is our own guess:
 //! the original is compiled into `Forager.exe`, not stored in the data file.
 
 use std::collections::BTreeMap;
@@ -8,6 +8,7 @@ use forager_assets::Assets;
 use forager_sim::{Command, Drop, Object, TILE};
 use macroquad::prelude::*;
 
+use crate::clipboard::Clipboard;
 use crate::hud::Icons;
 use crate::scenery::Scenery;
 use crate::session::{Session, Shown};
@@ -18,8 +19,8 @@ const FRAMES_PER_SECOND: f32 = 10.0;
 const IDLE_SPRITE: &str = "sprPlayerIdle";
 const WALK_SPRITE: &str = "sprPlayerWalk";
 const GRASS: Color = Color::from_rgba(72, 140, 80, 255);
-const SHARED_HELP: &str = "Player 1: WASD + Space    Player 2: arrows + Enter    Esc: quit";
-const SINGLE_HELP: &str = "Move: WASD or arrows    Swing: Space or mouse    Esc: quit";
+const SHARED_HELP: &str = "Player 1: WASD + Space    Player 2: arrows + Enter    Esc: menu";
+const SINGLE_HELP: &str = "Move: WASD or arrows    Swing: Space or mouse    Esc: menu";
 const HELP_POSITION: Vec2 = vec2(12.0, 24.0);
 const HELP_FONT_SIZE: f32 = 24.0;
 /// How long a struck object trembles, in seconds.
@@ -44,10 +45,23 @@ enum Standing<'a> {
     Player(&'a Shown),
 }
 
-pub async fn run(mut assets: Assets, mut session: Session) -> Result<()> {
-    let idle = Animation::load(&mut assets, IDLE_SPRITE)?;
-    let walk = Animation::load(&mut assets, WALK_SPRITE)?;
-    let scenery = Scenery::load(&mut assets, session.world().map())?;
+/// How a game was left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Left {
+    ToMenu,
+    /// The window is being closed.
+    Quit,
+}
+
+/// Runs until the player leaves, then saves.
+pub async fn run(
+    assets: &mut Assets,
+    clipboard: &mut Clipboard,
+    mut session: Session,
+) -> Result<Left> {
+    let idle = Animation::load(assets, IDLE_SPRITE)?;
+    let walk = Animation::load(assets, WALK_SPRITE)?;
+    let scenery = Scenery::load(assets, session.world().map())?;
     let mut icons = Icons::default();
     // Which way each local player last walked, which is where keys swing.
     let mut headings = [Vec2::X; 2];
@@ -55,10 +69,26 @@ pub async fn run(mut assets: Assets, mut session: Session) -> Result<()> {
     let mut shaking: BTreeMap<u32, f64> = BTreeMap::new();
     let mut view = Rect::default();
 
-    // Closing the window must not skip the save.
-    prevent_quit();
+    if let Some(code) = session.code() {
+        // The terminal shows it too, if this fails.
+        clipboard.set(code);
+    }
 
-    while !is_key_pressed(KeyCode::Escape) && !is_quit_requested() {
+    let left = loop {
+        if is_quit_requested() {
+            break Left::Quit;
+        }
+
+        if is_key_pressed(KeyCode::Escape) {
+            break Left::ToMenu;
+        }
+
+        if is_key_pressed(KeyCode::C)
+            && let Some(code) = session.code()
+        {
+            clipboard.set(code);
+        }
+
         let shared = session.local_players() > 1;
         let mouse = is_mouse_button_down(MouseButton::Left)
             .then(|| Vec2::from(mouse_position()) / SCALE + view.point());
@@ -144,7 +174,7 @@ pub async fn run(mut assets: Assets, mut session: Session) -> Result<()> {
                     scenery.draw_object(object, shift, view, SCALE);
                 }
                 Standing::Drop(drop) => {
-                    icons.draw(&mut assets, &drop.item, drop.position - view.point(), SCALE);
+                    icons.draw(assets, &drop.item, drop.position - view.point(), SCALE);
                 }
                 Standing::Player(player) => {
                     let animation = if player.walking { &walk } else { &idle };
@@ -160,7 +190,7 @@ pub async fn run(mut assets: Assets, mut session: Session) -> Result<()> {
             }
         }
 
-        icons.draw_inventory(&mut assets, world.inventory());
+        icons.draw_inventory(assets, world.inventory());
 
         let help = if shared { SHARED_HELP } else { SINGLE_HELP };
         let line = match session.status() {
@@ -177,9 +207,13 @@ pub async fn run(mut assets: Assets, mut session: Session) -> Result<()> {
         );
 
         next_frame().await;
-    }
+    };
 
-    session.save()
+    session.save()?;
+    // So that the key that left the game is not seen by the menu as well.
+    next_frame().await;
+
+    Ok(left)
 }
 
 /// The direction held on any of `keysets`.
