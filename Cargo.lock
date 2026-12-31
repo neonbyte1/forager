@@ -908,6 +908,8 @@ dependencies = [
 name = "forager-server"
 version = "0.1.0"
 dependencies = [
+ "forager-net",
+ "forager-protocol",
  "forager-save",
  "forager-sim",
  "thiserror 2.0.29",

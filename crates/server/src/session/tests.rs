@@ -1,0 +1,119 @@
+//! Real connections on this machine, without relays or lookup.
+
+use std::thread;
+use std::time::{Duration, Instant};
+
+use forager_net::{Link, Reach};
+use forager_protocol::{ClientMessage, GameId, Refusal, ServerMessage, VERSION};
+use forager_sim::{Map, TICK, Vec2, vec2};
+
+use super::{Hosting, MAX_GUESTS};
+use crate::Server;
+
+const GAME: GameId = [7; 32];
+const OTHER_GAME: GameId = [8; 32];
+const SPAWN: Vec2 = vec2(50.0, 50.0);
+const DEADLINE: Duration = Duration::from_secs(20);
+const PAUSE: Duration = Duration::from_millis(2);
+
+fn hosted() -> (Server, Hosting) {
+    let server = Server::new(Map::open(vec2(100.0, 100.0)));
+    let hosting = Hosting::start(Reach::Local, GAME, SPAWN).unwrap();
+
+    (server, hosting)
+}
+
+/// Runs the host until `done` says so.
+fn run_until(
+    server: &mut Server,
+    hosting: &mut Hosting,
+    mut done: impl FnMut(&Server, &Hosting) -> bool,
+) {
+    let started = Instant::now();
+
+    while !done(server, hosting) {
+        assert!(started.elapsed() < DEADLINE, "nothing happened");
+
+        hosting.receive(server);
+
+        if server.advance(TICK) > 0 {
+            hosting.send_state(server);
+        }
+
+        thread::sleep(PAUSE);
+    }
+}
+
+/// Joins while the host keeps running, as joining waits for its answer.
+fn join(
+    server: &mut Server,
+    hosting: &mut Hosting,
+    version: u16,
+    game: GameId,
+) -> (Link, ServerMessage) {
+    let code = hosting.code().to_owned();
+    let joining = thread::spawn(move || {
+        Link::join(&code, Reach::Local, &ClientMessage::Hello { version, game }).unwrap()
+    });
+
+    run_until(server, hosting, |_, _| joining.is_finished());
+
+    joining.join().unwrap()
+}
+
+#[test]
+fn a_guest_moves_sees_it_and_leaves() {
+    let (mut server, mut hosting) = hosted();
+    let (mut link, answer) = join(&mut server, &mut hosting, VERSION, GAME);
+    let ServerMessage::Welcome { you, world } = answer else {
+        panic!("not welcomed: {answer:?}");
+    };
+
+    assert_eq!(world.into_map().unwrap().size(), vec2(100.0, 100.0));
+
+    link.send(&ClientMessage::Input { x: 1.0, y: 0.0 });
+
+    let mut seen = SPAWN.x;
+
+    run_until(&mut server, &mut hosting, |_, _| {
+        while let Some(ServerMessage::State(players)) = link.poll() {
+            if let Some(me) = players.iter().find(|player| player.number == you) {
+                seen = me.x;
+            }
+        }
+
+        seen > SPAWN.x + 1.0
+    });
+
+    drop(link);
+    run_until(&mut server, &mut hosting, |server, hosting| {
+        hosting.guests() == 0 && server.world().players().count() == 0
+    });
+}
+
+#[test]
+fn refuses_other_versions_and_other_game_files() {
+    let (mut server, mut hosting) = hosted();
+
+    for (version, game, reason) in [
+        (VERSION + 1, GAME, Refusal::Version),
+        (VERSION, OTHER_GAME, Refusal::GameFiles),
+    ] {
+        let (_link, answer) = join(&mut server, &mut hosting, version, game);
+
+        assert_eq!(answer, ServerMessage::Refused(reason));
+        assert_eq!(server.world().players().count(), 0);
+    }
+}
+
+#[test]
+fn refuses_a_guest_too_many() {
+    let (mut server, mut hosting) = hosted();
+    let guests: Vec<_> = (0..MAX_GUESTS)
+        .map(|_| join(&mut server, &mut hosting, VERSION, GAME))
+        .collect();
+    let (_link, answer) = join(&mut server, &mut hosting, VERSION, GAME);
+
+    assert_eq!(answer, ServerMessage::Refused(Refusal::Full));
+    assert_eq!(hosting.guests(), guests.len());
+}

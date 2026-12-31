@@ -8,6 +8,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+forager-net.workspace = true
+forager-protocol.workspace = true
 forager-save.workspace = true
 forager-sim.workspace = true
 thiserror.workspace = true

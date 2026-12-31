@@ -5,8 +5,10 @@ use std::collections::BTreeMap;
 
 use forager_sim::{Map, PlayerId, TICK, Vec2, World};
 
+pub use crate::session::{Hosting, MAX_GUESTS};
 pub use crate::slot::{Slot, SlotError, load_slot, read_slot};
 
+mod session;
 mod slot;
 
 /// Longest pause made up for. After a longer stall the world just continues.
@@ -63,8 +65,16 @@ impl Server {
         Some(previous.lerp(current, self.pending / TICK))
     }
 
-    pub fn advance(&mut self, elapsed: f32) {
+    pub fn place(&mut self, id: PlayerId, position: Vec2) {
+        self.world.place(id, position);
+        self.previous.remove(&id);
+    }
+
+    /// Returns how many ticks were simulated.
+    pub fn advance(&mut self, elapsed: f32) -> u32 {
         self.pending = (self.pending + elapsed).min(MAX_CATCH_UP);
+
+        let mut ticks = 0;
 
         while self.pending >= TICK {
             self.previous.clear();
@@ -75,7 +85,10 @@ impl Server {
             );
             self.world.step(&self.inputs);
             self.pending -= TICK;
+            ticks += 1;
         }
+
+        ticks
     }
 }
 

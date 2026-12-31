@@ -1,0 +1,143 @@
+//! Guests of a hosted world: who may join, what they send and what they are told.
+
+use std::collections::BTreeMap;
+
+use forager_net::{Error, Event, Host, Outbox, Reach};
+use forager_protocol::{
+    ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WorldData, encode,
+};
+use forager_sim::{PlayerId, Vec2, vec2};
+
+use crate::Server;
+
+/// Players besides the host.
+pub const MAX_GUESTS: usize = 3;
+
+struct Guest {
+    id: PlayerId,
+    outbox: Outbox,
+}
+
+pub struct Hosting {
+    host: Host,
+    game: GameId,
+    /// Where guests appear.
+    spawn: Vec2,
+    guests: BTreeMap<u64, Guest>,
+}
+
+impl Hosting {
+    pub fn start(reach: Reach, game: GameId, spawn: Vec2) -> Result<Self, Error> {
+        Ok(Self {
+            host: Host::start(reach)?,
+            game,
+            spawn,
+            guests: BTreeMap::new(),
+        })
+    }
+
+    pub fn code(&self) -> &str {
+        self.host.code()
+    }
+
+    pub fn guests(&self) -> usize {
+        self.guests.len()
+    }
+
+    /// Applies what arrived from guests since the last call.
+    pub fn receive(&mut self, server: &mut Server) {
+        while let Some(event) = self.host.poll() {
+            match event {
+                Event::Joined {
+                    peer,
+                    hello,
+                    outbox,
+                } => self.admit(server, peer, &hello, outbox),
+                Event::Message {
+                    peer,
+                    message: ClientMessage::Input { x, y },
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.set_input(guest.id, vec2(x, y));
+                    }
+                }
+                // A second hello changes nothing.
+                Event::Message { .. } => {}
+                Event::Left { peer } => {
+                    if let Some(guest) = self.guests.remove(&peer) {
+                        server.leave(guest.id);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Tells every guest where everybody is.
+    pub fn send_state(&self, server: &Server) {
+        if self.guests.is_empty() {
+            return;
+        }
+
+        let players = server
+            .world()
+            .players()
+            .map(|(id, player)| PlayerState {
+                number: id.number(),
+                x: player.position.x,
+                y: player.position.y,
+                facing_left: player.facing_left,
+                walking: player.walking,
+            })
+            .collect();
+        let Ok(bytes) = encode(&ServerMessage::State(players)) else {
+            return;
+        };
+        let bytes: std::sync::Arc<[u8]> = bytes.into();
+
+        for guest in self.guests.values() {
+            guest.outbox.send(bytes.clone());
+        }
+    }
+
+    /// Lets a connection in, or tells it why not. A refused one is dropped with its
+    /// outbox.
+    fn admit(&mut self, server: &mut Server, peer: u64, hello: &ClientMessage, outbox: Outbox) {
+        let ClientMessage::Hello { version, game } = *hello else {
+            return;
+        };
+        let refusal = if version != VERSION {
+            Some(Refusal::Version)
+        } else if game != self.game {
+            Some(Refusal::GameFiles)
+        } else if self.guests.len() >= MAX_GUESTS {
+            Some(Refusal::Full)
+        } else {
+            None
+        };
+
+        if let Some(refusal) = refusal {
+            if let Ok(bytes) = encode(&ServerMessage::Refused(refusal)) {
+                outbox.send(bytes.into());
+            }
+
+            return;
+        }
+
+        let id = server.join(self.spawn);
+        let welcome = ServerMessage::Welcome {
+            you: id.number(),
+            world: WorldData::of(server.world().map()),
+        };
+        let Ok(bytes) = encode(&welcome) else {
+            server.leave(id);
+
+            return;
+        };
+
+        outbox.send(bytes.into());
+        self.guests.insert(peer, Guest { id, outbox });
+    }
+}
+
+#[cfg(test)]
+mod tests;
