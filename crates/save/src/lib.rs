@@ -111,6 +111,22 @@ impl SaveFile {
         &self.chunks
     }
 
+    pub fn chunk(&self, name: [u8; NAME_LEN]) -> Option<&Chunk> {
+        self.chunks.iter().find(|chunk| chunk.name == name)
+    }
+
+    /// The value stored under `name` among `fields` of this file.
+    pub fn value<'a>(&self, fields: &'a [Field], name: &str) -> Option<&'a Value> {
+        fields
+            .iter()
+            .find(|field| {
+                self.keys
+                    .get(usize::from(field.key))
+                    .is_some_and(|key| key.name == name.as_bytes())
+            })
+            .map(|field| &field.value)
+    }
+
     pub fn chunk_mut(&mut self, name: [u8; NAME_LEN]) -> Option<&mut Chunk> {
         self.chunks.iter_mut().find(|chunk| chunk.name == name)
     }

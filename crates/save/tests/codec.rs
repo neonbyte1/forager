@@ -167,3 +167,15 @@ fn refuses_endless_nesting() {
 
     assert!(matches!(SaveFile::parse(&bytes), Err(Error::Malformed(_))));
 }
+
+#[test]
+fn finds_a_value_by_its_key_name() {
+    let save = SaveFile::parse(&sample()).unwrap();
+    let fields = save.chunk(DATA_NAME).unwrap().fields();
+
+    assert_eq!(
+        save.value(fields, "Coins"),
+        Some(&Value::Text(b"1809".to_vec()))
+    );
+    assert_eq!(save.value(fields, "Missing"), None);
+}
