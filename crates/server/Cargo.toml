@@ -8,7 +8,9 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+forager-save.workspace = true
 forager-sim.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

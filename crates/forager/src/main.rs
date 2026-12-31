@@ -23,6 +23,9 @@ enum Role {
     Play {
         /// The `data.win` of your copy of the game.
         data: PathBuf,
+        /// A save slot folder, such as `saveData0`. It is only read.
+        #[arg(long)]
+        slot: Option<PathBuf>,
     },
     /// List the sprites in `data.win`.
     Sprites {
@@ -37,8 +40,15 @@ enum Role {
 fn main() -> Result<()> {
     match Cli::parse().role {
         #[cfg(feature = "client")]
-        Role::Play { data } => {
-            forager_client::play(Assets::load(&data)?);
+        Role::Play { data, slot } => {
+            let slot = slot
+                .map(|folder| {
+                    forager_server::read_slot(&folder)
+                        .with_context(|| format!("loading slot {}", folder.display()))
+                })
+                .transpose()?;
+
+            forager_client::play(Assets::load(&data)?, slot);
 
             Ok(())
         }

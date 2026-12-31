@@ -255,6 +255,7 @@ dependencies = [
  "forager-assets",
  "forager-client",
  "forager-save",
+ "forager-server",
 ]
 
 [[package]]
@@ -289,7 +290,9 @@ dependencies = [
 name = "forager-server"
 version = "0.1.0"
 dependencies = [
+ "forager-save",
  "forager-sim",
+ "thiserror",
 ]
 
 [[package]]

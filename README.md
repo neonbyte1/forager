@@ -5,6 +5,7 @@ assets are read from its `data.win` at runtime. Do not commit game files.
 
 ```sh
 cargo run --release -p forager -- play ../Forager/data.win              # two-player sandbox
+cargo run --release -p forager -- play ../Forager/data.win --slot ../saves/saveData0
 cargo run --release -p forager -- sprites ../Forager/data.win player    # list sprites
 cargo run --release -p forager -- save-check ../saves                   # test saves, writes nothing
 ```

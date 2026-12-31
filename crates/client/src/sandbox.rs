@@ -1,54 +1,26 @@
-//! Two players on one screen, drawn with the sprites from `data.win`.
+//! Two players on one screen, on open ground or in the world of a save.
 //! The animation speed is our own guess: the original is compiled into
 //! `Forager.exe`, not stored in the data file.
 
-use anyhow::{Result, ensure};
+use anyhow::Result;
+use forager_assets::Assets;
+use forager_server::{Server, Slot};
+use forager_sim::{Map, Player, PlayerId};
 use macroquad::prelude::*;
 
-use forager_assets::Assets;
-use forager_server::Server;
-use forager_sim::{Player, PlayerId};
+use crate::scenery::Scenery;
+use crate::sprite::Animation;
 
 const SCALE: f32 = 4.0;
 const FRAMES_PER_SECOND: f32 = 10.0;
 const IDLE_SPRITE: &str = "sprPlayerIdle";
 const WALK_SPRITE: &str = "sprPlayerWalk";
-/// How far left and right of the middle the two players start, in world pixels.
-const SPAWN_OFFSET: Vec2 = vec2(20.0, 0.0);
+/// How far left and right of the starting point the two players appear.
+const SPAWN_OFFSET: Vec2 = vec2(6.0, 0.0);
 const GRASS: Color = Color::from_rgba(72, 140, 80, 255);
 const HELP_TEXT: &str = "Player 1: WASD    Player 2: arrows    Esc: quit";
 const HELP_POSITION: Vec2 = vec2(12.0, 24.0);
 const HELP_FONT_SIZE: f32 = 24.0;
-
-struct Animation {
-    frames: Vec<Texture2D>,
-    origin: Vec2,
-}
-
-impl Animation {
-    fn load(assets: &mut Assets, name: &str) -> Result<Self> {
-        let (images, (x, y)) = assets.frames(name)?;
-
-        ensure!(!images.is_empty(), "sprite {name} has no frames");
-
-        let frames = images
-            .iter()
-            .map(|image| {
-                let texture =
-                    Texture2D::from_rgba8(image.width() as u16, image.height() as u16, image);
-
-                texture.set_filter(FilterMode::Nearest);
-
-                texture
-            })
-            .collect();
-
-        Ok(Self {
-            frames,
-            origin: vec2(x as f32, y as f32),
-        })
-    }
-}
 
 /// Up, left, down, right.
 type Keys = [KeyCode; 4];
@@ -74,50 +46,34 @@ impl Seat {
 
         vec2(right - left, down - up)
     }
-
-    fn draw(&self, player: &Player, idle: &Animation, walk: &Animation, time: f32) {
-        let animation = if player.walking { walk } else { idle };
-        let frame = &animation.frames[(time * FRAMES_PER_SECOND) as usize % animation.frames.len()];
-        let size = frame.size();
-        // Mirror around the origin, not around the middle of the image.
-        let origin_x = if player.facing_left {
-            size.x - animation.origin.x
-        } else {
-            animation.origin.x
-        };
-        let corner = (player.position - vec2(origin_x, animation.origin.y)).round() * SCALE;
-
-        draw_texture_ex(
-            frame,
-            corner.x,
-            corner.y,
-            self.tint,
-            DrawTextureParams {
-                dest_size: Some(size * SCALE),
-                flip_x: player.facing_left,
-                ..Default::default()
-            },
-        );
-    }
 }
 
-pub async fn run(mut assets: Assets) -> Result<()> {
+/// Something drawn over the ground. Lower on screen is nearer the camera.
+enum Standing<'a> {
+    Object(usize),
+    Player(&'a Seat, &'a Player, Vec2),
+}
+
+pub async fn run(mut assets: Assets, slot: Option<Slot>) -> Result<()> {
     let idle = Animation::load(&mut assets, IDLE_SPRITE)?;
     let walk = Animation::load(&mut assets, WALK_SPRITE)?;
-    let world_size = vec2(screen_width(), screen_height()) / SCALE;
-    let center = world_size * 0.5;
-    // One window's worth of world until islands are loaded from the game.
-    let mut server = Server::new(world_size);
+    let window = vec2(screen_width(), screen_height()) / SCALE;
+    let (map, start) = match slot {
+        Some(slot) => (slot.map, slot.player),
+        None => (Map::open(window), window * 0.5),
+    };
+    let scenery = Scenery::load(&mut assets, &map)?;
+    let mut server = Server::new(map);
     let seats = [
         Seat::new(
             &mut server,
-            center - SPAWN_OFFSET,
+            start - SPAWN_OFFSET,
             [KeyCode::W, KeyCode::A, KeyCode::S, KeyCode::D],
             WHITE,
         ),
         Seat::new(
             &mut server,
-            center + SPAWN_OFFSET,
+            start + SPAWN_OFFSET,
             [KeyCode::Up, KeyCode::Left, KeyCode::Down, KeyCode::Right],
             PINK,
         ),
@@ -130,18 +86,55 @@ pub async fn run(mut assets: Assets) -> Result<()> {
 
         server.advance(get_frame_time());
 
-        clear_background(GRASS);
-
-        let mut shown: Vec<(&Seat, &Player)> = seats
+        let world = server.world();
+        let map = world.map();
+        let players: Vec<(&Seat, &Player, Vec2)> = seats
             .iter()
-            .filter_map(|seat| Some((seat, server.world().player(seat.id)?)))
+            .filter_map(|seat| {
+                Some((
+                    seat,
+                    world.player(seat.id)?,
+                    server.shown_position(seat.id)?,
+                ))
+            })
+            .collect();
+        let view = camera(&players, map.size());
+
+        clear_background(GRASS);
+        scenery.draw_ground(map, view, SCALE);
+
+        let mut standing: Vec<(f32, Standing<'_>)> = map
+            .objects()
+            .iter()
+            .enumerate()
+            .filter(|&(index, object)| scenery.visible(index, object, view))
+            .map(|(index, object)| (object.position.y, Standing::Object(index)))
+            .chain(
+                players
+                    .iter()
+                    .map(|&(seat, player, at)| (at.y, Standing::Player(seat, player, at))),
+            )
             .collect();
 
-        // Lower on screen is nearer the camera, so draw it last.
-        shown.sort_by(|a, b| a.1.position.y.total_cmp(&b.1.position.y));
+        standing.sort_by(|a, b| a.0.total_cmp(&b.0));
 
-        for (seat, player) in shown {
-            seat.draw(player, &idle, &walk, get_time() as f32);
+        for (_, thing) in standing {
+            match thing {
+                Standing::Object(index) => {
+                    scenery.draw_object(index, &map.objects()[index], view, SCALE);
+                }
+                Standing::Player(seat, player, at) => {
+                    let animation = if player.walking { &walk } else { &idle };
+
+                    animation.draw(
+                        (get_time() as f32 * FRAMES_PER_SECOND) as usize,
+                        at - view.point(),
+                        SCALE,
+                        player.facing_left,
+                        seat.tint,
+                    );
+                }
+            }
         }
 
         draw_text(
@@ -156,4 +149,15 @@ pub async fn run(mut assets: Assets) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// The part of the world on screen: centred between the players, inside the map.
+fn camera(players: &[(&Seat, &Player, Vec2)], map: Vec2) -> Rect {
+    let size = vec2(screen_width(), screen_height()) / SCALE;
+    let middle = players.iter().map(|&(_, _, at)| at).sum::<Vec2>() / players.len().max(1) as f32;
+    let corner = (middle - size * 0.5).clamp(Vec2::ZERO, (map - size).max(Vec2::ZERO));
+    // Whole screen pixels, so that tiles never drift apart.
+    let corner = (corner * SCALE).round() / SCALE;
+
+    Rect::new(corner.x, corner.y, size.x, size.y)
 }
