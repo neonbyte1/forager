@@ -17,7 +17,9 @@ use crate::launch::launch;
 use crate::menu::{Action, Menu, Mode};
 use crate::menu_view::MenuView;
 
+mod boon_panel;
 mod clipboard;
+mod combat;
 mod craft_panel;
 mod effects;
 mod font;
@@ -25,11 +27,16 @@ mod game;
 mod held;
 mod hud;
 mod launch;
+mod machines;
+mod marks;
 mod menu;
 mod menu_view;
 mod scenery;
 mod session;
+mod sights;
+mod socket_panel;
 mod sprite;
+mod status;
 
 const WINDOW_TITLE: &str = "forager-rs";
 const FAILURE_EXIT_CODE: i32 = 1;
@@ -91,6 +98,7 @@ async fn app(config: Config) -> Result<()> {
                 }
             }
         };
+        let again = wanted.clone();
         let path = data.clone();
         let loading = thread::spawn(move || {
             let session = launch(wanted, &path, reach, &assets);
@@ -121,6 +129,7 @@ async fn app(config: Config) -> Result<()> {
         match outcome {
             Ok(Left::Quit) => return Ok(()),
             Ok(Left::ToMenu) => {}
+            Ok(Left::Reload) => request = Some(again),
             Err(error) if direct => return Err(error),
             Err(error) => {
                 eprintln!("Error: {error:#}");

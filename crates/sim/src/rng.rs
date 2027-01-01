@@ -25,6 +25,16 @@ impl Rng {
         self.next() % 100 < u64::from(percent)
     }
 
+    /// `true` in `per_mille` of a thousand calls.
+    pub fn per_mille(&mut self, per_mille: u32) -> bool {
+        self.next() % 1000 < u64::from(per_mille)
+    }
+
+    /// A whole number from `low` to `high`, both included.
+    pub fn range(&mut self, low: u32, high: u32) -> u32 {
+        low + (self.next() % (u64::from(high - low) + 1)) as u32
+    }
+
     /// One of `items`, each as likely as the others.
     pub fn pick<T: Copy>(&mut self, items: &[T]) -> Option<T> {
         let index = self.next().checked_rem(items.len() as u64)?;

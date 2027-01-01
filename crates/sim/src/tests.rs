@@ -93,4 +93,9 @@ fn walk(x: f32, y: f32) -> Command {
     }
 }
 
+mod combat;
+mod dungeons;
 mod gathering;
+mod gear;
+mod living;
+mod puzzles;

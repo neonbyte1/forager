@@ -2,7 +2,7 @@
 //!
 //! The overworld is 7×7 lands of 12×12 tiles. Saves store tiles column by column.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{IVec2, Vec2};
 
@@ -81,6 +81,14 @@ impl Area {
         point.cmpge(self.min).all() && point.cmplt(self.max).all()
     }
 
+    /// The distance between the closest points of two areas.
+    pub fn gap(self, other: Self) -> f32 {
+        (self.min - other.max)
+            .max(other.min - self.max)
+            .max(Vec2::ZERO)
+            .length()
+    }
+
     /// Zero inside.
     pub fn distance(self, point: Vec2) -> f32 {
         point.distance(point.clamp(self.min, self.max))
@@ -109,6 +117,12 @@ pub struct Room {
     pub layers: Vec<Layer>,
     /// Sprites placed for looks alone, by their origin.
     pub decor: Vec<(String, Vec2)>,
+    /// The parts of a dungeon; enemies act while a player is in theirs.
+    pub zones: Vec<Area>,
+    /// The number `data.win` gives each object of the room, by the object's id.
+    pub instances: BTreeMap<u32, u32>,
+    /// Objects that are the bigger kind of their sort.
+    pub large: BTreeSet<u32>,
 }
 
 /// Tiles of one tileset, row by row from the room's corner.
@@ -117,6 +131,15 @@ pub struct Layer {
     pub tileset: String,
     pub columns: usize,
     pub tiles: Vec<u32>,
+}
+
+/// A dug tile.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Dirt {
+    /// Dug with a shovel that waters what it digs.
+    pub irrigated: bool,
+    /// Which picture of the dirt sprite is shown.
+    pub frame: u8,
 }
 
 /// Where using an object leads.
@@ -130,6 +153,31 @@ pub enum Door {
 
 /// Ids of objects in rooms start here; those of a save count up from zero.
 pub const ROOM_OBJECTS: u32 = 1_000_000;
+
+/// What is kept about a structure besides its work.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Upkeep {
+    /// The look of the droid tending it.
+    pub droid: Option<u16>,
+    /// Ticks it still works faster.
+    pub boost: u32,
+    /// Ticks until a shrine offers boons again.
+    pub cooldown: u32,
+    /// The two boons a shrine shows.
+    pub offer: Option<[u8; 2]>,
+}
+
+/// What a puzzle object remembers besides the picture it shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Riddle {
+    pub solved: bool,
+    /// The item lying in it.
+    pub socket: Option<String>,
+    /// How much of a frozen chest's ice is gone.
+    pub thawed: f32,
+    /// Ticks it still burns.
+    pub burn: u16,
+}
 
 /// Something placed in the world.
 #[derive(Clone, Debug, PartialEq)]
@@ -154,6 +202,16 @@ pub struct Object {
     pub storage: Storage,
     /// Set for entrances and exits.
     pub door: Option<Door>,
+    /// A dig spot of a puzzle, which nothing shows.
+    pub hidden: bool,
+    pub riddle: Riddle,
+    pub upkeep: Upkeep,
+    /// Experience for breaking it.
+    pub xp: u32,
+    /// Full health, for what was spawned and has to be saved whole.
+    pub max_health: u32,
+    /// A building, which the builder scroll speeds up.
+    pub structure: bool,
 }
 
 impl Object {
@@ -170,6 +228,10 @@ pub struct Map {
     bridges: BTreeSet<(i32, i32)>,
     objects: Vec<Object>,
     rooms: Vec<Room>,
+    /// Cells that were dug up.
+    dirt: BTreeMap<(i32, i32), Dirt>,
+    /// Cells with a floor on them.
+    floors: BTreeSet<(i32, i32)>,
 }
 
 impl Map {
@@ -181,6 +243,8 @@ impl Map {
             bridges: BTreeSet::new(),
             objects: Vec::new(),
             rooms: Vec::new(),
+            dirt: BTreeMap::new(),
+            floors: BTreeSet::new(),
         }
     }
 
@@ -197,6 +261,8 @@ impl Map {
             bridges: bridges.iter().map(|&at| cell(at).into()).collect(),
             objects,
             rooms: Vec::new(),
+            dirt: BTreeMap::new(),
+            floors: BTreeSet::new(),
         })
     }
 
@@ -253,6 +319,10 @@ impl Map {
         self.objects.iter_mut().find(|object| object.id == id)
     }
 
+    pub(crate) fn add_object(&mut self, object: Object) {
+        self.objects.push(object);
+    }
+
     pub(crate) fn remove(&mut self, id: u32) {
         self.objects.retain(|object| object.id != id);
     }
@@ -286,6 +356,27 @@ impl Map {
         self.tiles.get(column * MAP_TILES + row).copied()
     }
 
+    /// Cells that were dug up.
+    pub fn dirt(&self) -> impl Iterator<Item = (IVec2, Dirt)> {
+        self.dirt.iter().map(|(&at, &dirt)| (at.into(), dirt))
+    }
+
+    pub fn dirt_at(&self, at: IVec2) -> Option<Dirt> {
+        self.dirt.get(&at.into()).copied()
+    }
+
+    pub fn set_dirt(&mut self, at: IVec2, dirt: Dirt) {
+        self.dirt.insert(at.into(), dirt);
+    }
+
+    pub fn set_floor(&mut self, at: IVec2) {
+        self.floors.insert(at.into());
+    }
+
+    pub fn floored(&self, at: IVec2) -> bool {
+        self.floors.contains(&at.into())
+    }
+
     pub fn walkable(&self, position: Vec2) -> bool {
         // Rooms are walled by solid objects, not by their tiles.
         if self.tiles.is_empty() || self.rooms.iter().any(|room| room.area.contains(position)) {
@@ -303,6 +394,7 @@ impl Map {
     }
 }
 
-fn cell(position: Vec2) -> IVec2 {
+/// The column and row of the tile a position is in.
+pub fn cell(position: Vec2) -> IVec2 {
     (position / TILE).floor().as_ivec2()
 }

@@ -1,9 +1,9 @@
-//! Item pictures, on the ground and in the inventory bar.
+//! Item pictures, on the ground, in the inventory bar and in the hotbar.
 
 use std::collections::BTreeMap;
 
 use forager_assets::Assets;
-use forager_sim::Inventory;
+use forager_sim::{Inventory, World};
 use macroquad::prelude::*;
 
 use crate::sprite::Animation;
@@ -15,6 +15,11 @@ const SLOT: f32 = 36.0;
 const MARGIN: f32 = 8.0;
 const COUNT_FONT_SIZE: f32 = 16.0;
 const SLOT_BACKGROUND: Color = Color::from_rgba(0, 0, 0, 140);
+/// Screen pixels between the hotbar and what is below it.
+const HOTBAR_GAP: f32 = 8.0;
+/// Places of the hotbar that have a number key.
+const NUMBERED: usize = 10;
+const SELECTED_LINE: f32 = 3.0;
 const COIN_ITEM: &str = "Forager.coin";
 
 /// Icons by item, loaded when first seen.
@@ -24,24 +29,33 @@ pub struct Icons {
 }
 
 impl Icons {
+    /// The item's picture, loaded on first use. Some items have none.
+    pub fn get(&mut self, assets: &mut Assets, item: &str) -> Option<&Animation> {
+        if !self.loaded.contains_key(item) {
+            let icon = assets
+                .item_sprite(item)
+                .map(str::to_owned)
+                .and_then(|sprite| Animation::load(assets, &sprite).ok());
+
+            self.loaded.insert(item.to_owned(), icon);
+        }
+
+        self.loaded.get(item)?.as_ref()
+    }
+
     /// Draws the item centred on `at`, in view pixels. Items without a picture are
     /// left out.
     pub fn draw(&mut self, assets: &mut Assets, item: &str, at: Vec2, scale: f32) {
-        let icon = self.loaded.entry(item.to_owned()).or_insert_with(|| {
-            let sprite = assets.item_sprite(item)?.to_owned();
-
-            Animation::load(assets, &sprite).ok()
-        });
-
-        if let Some(icon) = icon {
+        if let Some(icon) = self.get(assets, item) {
             let size = icon.bounds(Vec2::ZERO).size();
 
             icon.draw_frame(0, at - size * 0.5, scale);
         }
     }
 
-    /// The filled slots along the bottom of the window, with the coins first.
-    pub fn draw_inventory(&mut self, assets: &mut Assets, inventory: &Inventory) {
+    /// The filled slots along the bottom of the window, with the coins first. Returns
+    /// where they start from the top.
+    pub fn draw_inventory(&mut self, assets: &mut Assets, inventory: &Inventory) -> f32 {
         let coins = (inventory.coins > 0.0).then(|| (COIN_ITEM, inventory.coins.floor() as u64));
         let filled = inventory
             .slots
@@ -68,6 +82,62 @@ impl Icons {
                 COUNT_FONT_SIZE,
                 WHITE,
             );
+        }
+
+        top
+    }
+
+    /// The hotbar, centred above `bottom`. A long one shows the stretch around what
+    /// is selected. Items that are carried show how many there are.
+    pub fn draw_hotbar(&mut self, assets: &mut Assets, world: &World, selected: u8, bottom: f32) {
+        let items: Vec<&str> = world.hotbar().collect();
+
+        if items.is_empty() {
+            return;
+        }
+
+        let selected = usize::from(selected).min(items.len() - 1);
+        let shown = ((screen_width() / SLOT) as usize).clamp(1, items.len());
+        let first = selected.saturating_sub(shown / 2).min(items.len() - shown);
+        let left = (screen_width() - shown as f32 * SLOT) * 0.5;
+        let top = bottom - HOTBAR_GAP - SLOT;
+
+        for (place, item) in items.iter().enumerate().skip(first).take(shown) {
+            let corner = vec2(left + (place - first) as f32 * SLOT, top);
+
+            draw_rectangle(corner.x, corner.y, SLOT, SLOT, SLOT_BACKGROUND);
+            self.draw(assets, item, (corner + SLOT * 0.5) / ICON_SCALE, ICON_SCALE);
+
+            if place == selected {
+                draw_rectangle_lines(corner.x, corner.y, SLOT, SLOT, SELECTED_LINE, YELLOW);
+            }
+
+            if place < NUMBERED {
+                draw_text(
+                    ((place + 1) % NUMBERED).to_string(),
+                    corner.x + MARGIN * 0.5,
+                    corner.y + MARGIN * 1.5,
+                    COUNT_FONT_SIZE,
+                    LIGHTGRAY,
+                );
+            }
+
+            let carried = world
+                .inventory()
+                .slots
+                .iter()
+                .flatten()
+                .find(|(held, _)| held == item);
+
+            if let Some((_, count)) = carried {
+                draw_text(
+                    count.to_string(),
+                    corner.x + MARGIN * 0.5,
+                    corner.y + SLOT - MARGIN * 0.5,
+                    COUNT_FONT_SIZE,
+                    WHITE,
+                );
+            }
         }
     }
 }

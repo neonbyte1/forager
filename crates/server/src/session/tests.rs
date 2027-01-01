@@ -81,7 +81,7 @@ fn a_guest_moves_sees_it_and_leaves() {
     let mut seen = SPAWN.x;
 
     run_until(&mut server, &mut hosting, |_, _| {
-        while let Some(ServerMessage::State(players)) = link.poll() {
+        while let Some(ServerMessage::State { players, .. }) = link.poll() {
             if let Some(me) = players.iter().find(|player| player.number == you) {
                 seen = me.x;
             }

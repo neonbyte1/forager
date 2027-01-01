@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use forager_net::{Error, Event, Host, Identity, Outbox, Reach};
 use forager_protocol::{
-    ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange, WorldData,
-    encode,
+    ClientMessage, DroidsData, FightData, GameId, PlayerState, Refusal, ServerMessage, VERSION,
+    WireChange, WorldData, encode,
 };
 use forager_sim::{Change, Command, PlayerId, Vec2, vec2};
 
@@ -96,6 +96,46 @@ impl Hosting {
                         server.use_object(guest.id, object);
                     }
                 }
+                Event::Message {
+                    peer,
+                    message: ClientMessage::Offer { object, item },
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.offer(guest.id, object, &item);
+                    }
+                }
+                Event::Message {
+                    peer,
+                    message: ClientMessage::Roll,
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.roll(guest.id);
+                    }
+                }
+                Event::Message {
+                    peer,
+                    message: ClientMessage::Select { slot },
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.select(guest.id, slot);
+                    }
+                }
+                Event::Message {
+                    peer,
+                    message: ClientMessage::ToggleDroid { structure },
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.toggle_droid(guest.id, structure);
+                    }
+                }
+                Event::Message {
+                    peer,
+                    message: ClientMessage::ChooseBoon { shrine, boon },
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.choose_boon(guest.id, shrine, boon);
+                    }
+                }
                 // A second hello changes nothing.
                 Event::Message { .. } => {}
                 Event::Left { peer } => {
@@ -141,6 +181,12 @@ impl Hosting {
             .world()
             .players()
             .map(|(id, player)| PlayerState {
+                hp: player.fighter.hp,
+                safe: player.fighter.safe,
+                frozen: player.fighter.frozen,
+                dead: player.fighter.dead,
+                draw: player.fighter.draw,
+                riding: player.fighter.riding,
                 number: id.number(),
                 x: player.position.x,
                 y: player.position.y,
@@ -148,9 +194,17 @@ impl Hosting {
                 walking: player.walking,
                 swing_left: player.swing.left,
                 swing_angle: player.swing.angle,
+                selected: player.selected,
             })
             .collect();
-        let Ok(bytes) = encode(&ServerMessage::State(players)) else {
+        let state = ServerMessage::State {
+            players,
+            vitals: server.world().vitals().into(),
+            droids: DroidsData::of(server.world()),
+            clock: server.world().clock().into(),
+            fight: FightData::of(server.world().scene()),
+        };
+        let Ok(bytes) = encode(&state) else {
             return;
         };
         let bytes: std::sync::Arc<[u8]> = bytes.into();
@@ -200,7 +254,7 @@ impl Hosting {
         // The guest builds the rooms afresh and needs to hear what was pressed since.
         let turned: Vec<WireChange> = server
             .world()
-            .turned_switches()
+            .room_state()
             .map(|change| WireChange::from(&change))
             .collect();
 

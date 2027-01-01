@@ -17,6 +17,13 @@ fn state(number: u32, x: f32) -> PlayerState {
         walking: false,
         swing_left: 0.0,
         swing_angle: 0.0,
+        selected: 0,
+        hp: 3,
+        safe: 0,
+        frozen: 0,
+        dead: 0,
+        draw: 0,
+        riding: false,
     }
 }
 

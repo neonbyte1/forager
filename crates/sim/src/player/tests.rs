@@ -1,6 +1,6 @@
 use glam::{Vec2, vec2};
 
-use super::{Player, SPEED};
+use super::Player;
 
 const BOUNDS: Vec2 = vec2(200.0, 100.0);
 const CENTER: Vec2 = vec2(100.0, 50.0);
@@ -11,17 +11,17 @@ fn diagonal_is_not_faster_than_straight() {
 
     player.update(vec2(1.0, 1.0), 0.5, BOUNDS);
 
-    assert!((player.position.distance(CENTER) - SPEED * 0.5).abs() < 1e-3);
+    assert!((player.position.distance(CENTER) - 0.5).abs() < 1e-3);
 }
 
 #[test]
 fn stays_inside_both_edges() {
     let mut player = Player::new(CENTER);
 
-    player.update(vec2(1.0, 1.0), 100.0, BOUNDS);
+    player.update(vec2(1.0, 1.0), 200.0, BOUNDS);
     assert_eq!(player.position, BOUNDS);
 
-    player.update(vec2(-1.0, -1.0), 100.0, BOUNDS);
+    player.update(vec2(-1.0, -1.0), 300.0, BOUNDS);
     assert_eq!(player.position, Vec2::ZERO);
 }
 

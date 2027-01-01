@@ -1,13 +1,13 @@
-//! The recipe list of a furnace or forge.
+//! The recipe list of a crafting station.
 
 use forager_assets::Assets;
-use forager_sim::{Station, World};
+use forager_sim::{Offer, Station, World};
 use macroquad::prelude::*;
 
 use crate::font::Font;
 use crate::hud::Icons;
 
-const WIDTH: f32 = 560.0;
+const WIDTH: f32 = 620.0;
 const ROW: f32 = 34.0;
 const PADDING: f32 = 12.0;
 const TITLE_SCALE: f32 = 2.0;
@@ -21,6 +21,8 @@ const BACKGROUND: Color = Color::from_rgba(40, 32, 52, 235);
 const SELECTED: Color = Color::from_rgba(255, 255, 255, 40);
 const MISSING: Color = Color::from_rgba(240, 110, 110, 255);
 const MAX_AMOUNT: u32 = 999;
+/// What the game shows instead of the name of a recipe that cannot be used yet.
+const LOCKED_NAME: &str = "???????";
 
 /// An order the player confirmed.
 pub struct Order {
@@ -38,11 +40,11 @@ pub struct Panel {
 
 impl Panel {
     /// Opens on what the station made last.
-    pub fn open(station: u32, kind: Station, last: &str) -> Self {
-        let selected = kind
-            .recipes()
+    pub fn open(station: u32, kind: Station, last: &str, world: &World) -> Self {
+        let selected = world
+            .offers(kind)
             .iter()
-            .position(|recipe| recipe.item == last)
+            .position(|offer| offer.recipe.item == last)
             .unwrap_or(0);
 
         Self {
@@ -54,16 +56,19 @@ impl Panel {
     }
 
     /// Takes this frame's keys and mouse, and says what was ordered.
-    pub fn input(&mut self) -> Option<Order> {
-        let recipes = self.kind.recipes().len();
+    pub fn input(&mut self, world: &World) -> Option<Order> {
+        let offers = world.offers(self.kind);
+        let lines = offers.len().max(1);
         let pressed = |keys: [KeyCode; 2]| keys.into_iter().any(is_key_pressed);
 
+        self.selected = self.selected.min(lines - 1);
+
         if pressed([KeyCode::Down, KeyCode::S]) {
-            self.selected = (self.selected + 1) % recipes;
+            self.selected = (self.selected + 1) % lines;
         }
 
         if pressed([KeyCode::Up, KeyCode::W]) {
-            self.selected = (self.selected + recipes - 1) % recipes;
+            self.selected = (self.selected + lines - 1) % lines;
         }
 
         if pressed([KeyCode::Right, KeyCode::D]) {
@@ -77,8 +82,8 @@ impl Panel {
         let mouse = Vec2::from(mouse_position());
         let mut confirmed = pressed([KeyCode::Enter, KeyCode::Space]);
 
-        for index in 0..recipes {
-            if self.row(index).contains(mouse) {
+        for index in 0..offers.len() {
+            if self.row(index, offers.len()).contains(mouse) {
                 if mouse_delta_position() != Vec2::ZERO {
                     self.selected = index;
                 }
@@ -90,17 +95,21 @@ impl Panel {
             }
         }
 
-        let recipe = self.kind.recipes().get(self.selected)?;
+        let offer = offers.get(self.selected)?;
 
-        confirmed.then_some(Order {
+        (confirmed && !offer.locked).then_some(Order {
             station: self.station,
-            item: recipe.item,
-            amount: self.amount,
+            item: offer.recipe.item,
+            amount: self.amount_of(offer),
         })
     }
 
-    fn area(&self) -> Rect {
-        let height = (self.kind.recipes().len() as f32 + 2.0) * ROW + PADDING * 2.0;
+    const fn amount_of(&self, offer: &Offer) -> u32 {
+        if offer.gear { 1 } else { self.amount }
+    }
+
+    fn area(lines: usize) -> Rect {
+        let height = (lines as f32 + 2.0) * ROW + PADDING * 2.0;
 
         Rect::new(
             (screen_width() - WIDTH) * 0.5,
@@ -110,8 +119,8 @@ impl Panel {
         )
     }
 
-    fn row(&self, index: usize) -> Rect {
-        let area = self.area();
+    fn row(&self, index: usize, lines: usize) -> Rect {
+        let area = Self::area(lines);
 
         Rect::new(
             area.x + PADDING,
@@ -122,10 +131,13 @@ impl Panel {
     }
 
     pub fn draw(&self, world: &World, font: &Font, icons: &mut Icons, assets: &mut Assets) {
-        let area = self.area();
+        let offers = world.offers(self.kind);
+        let area = Self::area(offers.len());
         let title = match self.kind {
             Station::Furnace => "FURNACE",
             Station::Forge => "FORGE",
+            Station::Sewing => "SEWING STATION",
+            Station::Factory => "FACTORY",
         };
 
         draw_rectangle(area.x, area.y, area.w, area.h, BACKGROUND);
@@ -142,8 +154,9 @@ impl Panel {
             font.draw(text, centre, TEXT_SCALE, color);
         };
 
-        for (index, recipe) in self.kind.recipes().iter().enumerate() {
-            let row = self.row(index);
+        for (index, offer) in offers.iter().enumerate() {
+            let recipe = offer.recipe;
+            let row = self.row(index, offers.len());
             let y = row.center().y;
 
             if index == self.selected {
@@ -156,15 +169,22 @@ impl Panel {
                 vec2(row.x + ICON_COLUMN, y) / ICON_SCALE,
                 ICON_SCALE,
             );
+
+            if offer.locked {
+                left(LOCKED_NAME, row.x + ICON_COLUMN * 2.0, y, GRAY);
+
+                continue;
+            }
+
             left(name(recipe.item), row.x + ICON_COLUMN * 2.0, y, WHITE);
 
             let amount = if index == self.selected {
-                self.amount
+                self.amount_of(offer)
             } else {
                 1
             };
 
-            for (column, &(ingredient, each)) in recipe.ingredients.iter().enumerate() {
+            for (column, (ingredient, each)) in world.cost(recipe).enumerate() {
                 let x = row.x + NEEDS_COLUMN + column as f32 * NEED_WIDTH;
                 let needed = each.saturating_mul(amount);
                 let color = if world.stock(ingredient) >= needed {
@@ -178,8 +198,19 @@ impl Panel {
             }
         }
 
+        let droid = world
+            .map()
+            .objects()
+            .iter()
+            .find(|object| object.id == self.station)
+            .and_then(|object| object.upkeep.droid);
+        let tending = if droid.is_some() {
+            "R take droid out"
+        } else {
+            "R put droid in"
+        };
         let footer = format!(
-            "x{}   left/right amount   enter craft   E close",
+            "x{}   left/right amount   enter craft   {tending}   E close",
             self.amount
         );
 

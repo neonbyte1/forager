@@ -3,13 +3,27 @@
 //! Only values that differ are touched, so that everything this does not understand
 //! stays as the original game wrote it.
 
-use forager_save::{Field, SaveFile, Value};
-use forager_sim::{Inventory, Job, NOTHING, Object, Vec2, World, usable};
+use std::collections::BTreeSet;
 
-use crate::slot::{
-    CHARACTER, DIG_SPOTS, GEAR, GLOBALS, OBJECT_LISTS, PUZZLES, SOCKETS, SlotError, ZONE_DATA,
-    items, job, number, point, records, stack, storage, string,
+use forager_save::{Field, SaveFile, Value};
+use forager_sim::{
+    CHEST, CHEST_SMALL, DIG_SPOT, Enemy, ICE, Inventory, Job, Kind, LANTERN_DOWN, NOTHING, Object,
+    ROOM_OBJECTS, TILE, Vec2, World, cell, shows_state,
 };
+
+use self::progress::{deaths, droids, found};
+use crate::slot::{
+    CHARACTER, DIG_SPOTS, DIRT, DIRT_SPRITES, DOWN, GEAR, GLOBALS, LIGHT, MELT, NO_DROID,
+    OBJECT_LISTS, PUSHED, PUZZLES, SELECTED, SOCKETS, SlotError, TIMER, ZONE_DATA, clock, items,
+    job, number, point, positive, records, riddle, stack, storage, string, ticks, upkeep, vitals,
+};
+
+mod progress;
+
+/// The colour of what was not dyed.
+const UNDYED: i32 = 0x00FF_FFFF;
+/// Where the game keeps what moves.
+const ENEMY_LIST: &str = "Entities";
 
 /// The two files of a slot.
 #[derive(Clone)]
@@ -19,10 +33,12 @@ pub(crate) struct Original {
 }
 
 /// `original` must be the save the world was loaded from, not an earlier result.
+/// `selected` is what the save's player has in hand, if somebody plays them.
 pub(crate) fn written_back(
     original: &Original,
     world: &World,
     player: Vec2,
+    selected: Option<u8>,
 ) -> Result<Original, SlotError> {
     let mut out = original.clone();
 
@@ -33,9 +49,16 @@ pub(crate) fn written_back(
     objects(&original.overworld, &mut out.overworld, world)?;
     drops(&original.overworld, &mut out.overworld, world)?;
     puzzles(&original.game, &mut out.game, world)?;
+    daytime(&original.game, &mut out.game, world)?;
     gear(&original.game, &mut out.game, world)?;
+    dirt(&original.overworld, &mut out.overworld, world)?;
+    character(&original.game, &mut out.game, world, selected)?;
     inventory(&original.game, &mut out.game, world.inventory())?;
     coins(&original.game, &mut out.game, world.inventory().coins)?;
+    living(&original.game, &mut out.game, world)?;
+    deaths(&original.game, &mut out.game, world)?;
+    found(&original.game, &mut out.game, world)?;
+    droids(&original.game, &mut out.game, world)?;
 
     Ok(out)
 }
@@ -68,7 +91,7 @@ fn position(
 /// Updates the frame a switch shows.
 fn switch(original: &SaveFile, record: &mut [Field], object: &Object) -> bool {
     if let Some(&Value::U8(frame)) = original.value(record, "Image")
-        && usable(object)
+        && shows_state(&object.name)
         && frame != object.frame
         && let Some(value) = field_mut(original, record, "Image")
     {
@@ -80,28 +103,91 @@ fn switch(original: &SaveFile, record: &mut [Field], object: &Object) -> bool {
     false
 }
 
-/// The count of pushed pillars and what lies in the sockets.
+/// Updates what a puzzle object remembers.
+fn memory(original: &SaveFile, record: &mut [Field], object: &Object) -> bool {
+    let before = riddle(original, record);
+    let now = &object.riddle;
+    let mut values = Vec::new();
+
+    if before.solved != now.solved {
+        values.push(("Solved", Value::Bool(u8::from(now.solved))));
+    }
+
+    if before.socket != now.socket {
+        let item = now.socket.as_deref().unwrap_or(NOTHING);
+
+        values.push(("Socket", Value::Id(item.as_bytes().to_vec())));
+    }
+
+    if before.thawed != now.thawed {
+        values.push((MELT, Value::F32(ICE - now.thawed)));
+    }
+
+    if PUSHED.contains(&object.name.as_str())
+        && let Some(&Value::Bool(down)) = original.value(record, DOWN)
+        && (down > 0) != (object.frame == LANTERN_DOWN)
+    {
+        values.push((DOWN, Value::Bool(u8::from(object.frame == LANTERN_DOWN))));
+    }
+
+    let mut changed = false;
+
+    for (name, value) in values {
+        if let Some(target) = field_mut(original, record, name) {
+            *target = value;
+            changed = true;
+        }
+    }
+
+    changed
+}
+
+/// The time of day.
+fn daytime(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(), SlotError> {
+    let fields = original
+        .chunk(GLOBALS)
+        .ok_or(SlotError::Missing("GLOB chunk"))?
+        .fields();
+    let before = clock(original, fields);
+    let now = world.clock();
+
+    if before.state() != now.state() && original.value(fields, LIGHT).is_some() {
+        replace(original, out, GLOBALS, LIGHT, Value::U8(now.state()))?;
+    }
+
+    if before.timer() != now.timer() && original.value(fields, TIMER).is_some() {
+        let timer = Value::I32(i32::try_from(now.timer()).unwrap_or(i32::MAX));
+
+        replace(original, out, GLOBALS, TIMER, timer)?;
+    }
+
+    Ok(())
+}
+
+/// The progress of the puzzles and what lies in the tower's sockets.
 fn puzzles(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(), SlotError> {
     let fields = original
         .chunk(GLOBALS)
         .ok_or(SlotError::Missing(PUZZLES))?
         .fields();
 
-    if let Some(Value::Array { kind, items }) = original.value(fields, PUZZLES)
-        && items
-            .first()
-            .is_some_and(|first| *first != Value::U8(world.pillars()))
-    {
-        let mut items = items.clone();
+    if let Some(Value::Array { kind, items }) = original.value(fields, PUZZLES) {
+        let mut now = items.clone();
 
-        items[0] = Value::U8(world.pillars());
-        replace(
-            original,
-            out,
-            GLOBALS,
-            PUZZLES,
-            Value::Array { kind: *kind, items },
-        )?;
+        for (item, progress) in now.iter_mut().zip(world.puzzles()) {
+            if matches!(item, Value::U8(_)) {
+                *item = Value::U8(progress);
+            }
+        }
+
+        if now != *items {
+            let value = Value::Array {
+                kind: *kind,
+                items: now,
+            };
+
+            replace(original, out, GLOBALS, PUZZLES, value)?;
+        }
     }
 
     if let Some(Value::Array { kind, items }) = original.value(fields, SOCKETS) {
@@ -162,6 +248,96 @@ fn gear(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(), Sl
     Ok(())
 }
 
+/// What gear changed about the character, and what they have in hand.
+fn character(
+    original: &SaveFile,
+    out: &mut SaveFile,
+    world: &World,
+    selected: Option<u8>,
+) -> Result<(), SlotError> {
+    const SIZE: &str = "InventorySize";
+
+    let fields = original
+        .chunk(CHARACTER)
+        .ok_or(SlotError::Missing("CHAR chunk"))?
+        .fields();
+    let stats = world.character();
+
+    for (name, now) in [
+        ("AttackSpeed", stats.attack_ticks),
+        ("MaxSpeed", stats.max_speed),
+        ("Acceleration", stats.acceleration),
+        ("Friction", stats.friction),
+    ] {
+        if original
+            .value(fields, name)
+            .and_then(positive)
+            .is_some_and(|before| before != now)
+        {
+            replace(original, out, CHARACTER, name, Value::F32(now))?;
+        }
+    }
+
+    for (name, now) in [
+        (SIZE, u8::try_from(world.inventory().slots.len()).ok()),
+        (SELECTED, selected),
+    ] {
+        if let Some(now) = now
+            && let Some(&Value::U8(before)) = original.value(fields, name)
+            && before != now
+        {
+            replace(original, out, CHARACTER, name, Value::U8(now))?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Adds a record for each tile dug since loading; nothing fills a tile in again.
+fn dirt(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(), SlotError> {
+    let zone = zone(original)?;
+    let before = match original.value(zone, DIRT) {
+        Some(Value::Records(records)) => records.as_slice(),
+        _ => &[],
+    };
+    let saved: BTreeSet<(i32, i32)> = before
+        .iter()
+        .filter_map(|record| original.value(record, "Position").and_then(point))
+        .map(|position| cell(position).into())
+        .collect();
+    let mut after = before.to_vec();
+
+    for (at, dirt) in world.map().dirt() {
+        if saved.contains(&at.into()) {
+            continue;
+        }
+
+        let centre = (at.as_vec2() + 0.5) * TILE;
+        let position = Value::Array {
+            kind: Value::F32(0.0).kind(),
+            items: vec![Value::F32(centre.x), Value::F32(centre.y)],
+        };
+        let sprite = DIRT_SPRITES[usize::from(dirt.irrigated)];
+        let record = [
+            ("Position", position),
+            ("Sprite", Value::Text(sprite.as_bytes().to_vec())),
+            ("Image", Value::U8(dirt.frame)),
+        ]
+        .into_iter()
+        .map(|(name, value)| original.field(name, value))
+        .collect::<Option<_>>()
+        .ok_or(SlotError::Missing("keys of a dug tile"))?;
+
+        after.push(record);
+    }
+
+    if after.len() != before.len() {
+        replace(original, out, ZONE_DATA, DIRT, Value::Records(after))?;
+    }
+
+    Ok(())
+}
+
 /// Removes what was broken and updates the health of what was hit.
 fn objects(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(), SlotError> {
     // Ids count through the lists in order, as loading assigns them.
@@ -175,6 +351,17 @@ fn objects(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(),
             let object = world.map().objects().iter().find(|object| object.id == id);
 
             id += 1;
+
+            let enemy = world.enemies().iter().find(|enemy| enemy.id == id - 1);
+
+            if let Some(enemy) = enemy {
+                let mut record = record.clone();
+
+                changed |= foe(original, &mut record, enemy);
+                kept.push(record);
+
+                continue;
+            }
 
             let Some(object) = object else {
                 changed = true;
@@ -193,9 +380,28 @@ fn objects(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(),
             }
 
             changed |= station(original, &mut record, object)?;
+            changed |= structure(original, &mut record, object);
             changed |= switch(original, &mut record, object);
+            changed |= memory(original, &mut record, object);
             changed |= vault(original, &mut record, object)?;
             kept.push(record);
+        }
+
+        for object in spawned(original, world, list)? {
+            kept.push(new_record(original, list, object)?);
+            changed = true;
+        }
+
+        if list == ENEMY_LIST {
+            let loaded = loaded(original)?;
+            let new = world.enemies().iter().filter(|enemy| {
+                enemy.instance.is_none() && (loaded..ROOM_OBJECTS).contains(&enemy.id)
+            });
+
+            for enemy in new {
+                kept.push(new_enemy(original, enemy)?);
+                changed = true;
+            }
         }
 
         if changed {
@@ -205,14 +411,301 @@ fn objects(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(),
 
     // Numbered after the other lists, as loading does.
     let before = records(original, zone(original)?, DIG_SPOTS)?;
-    let kept: Vec<Vec<Field>> = (id..)
+    let mut kept: Vec<Vec<Field>> = (id..)
         .zip(before)
         .filter(|&(id, _)| world.map().objects().iter().any(|object| object.id == id))
         .map(|(_, record)| record.clone())
         .collect();
+    let mut changed = kept.len() != before.len();
 
-    if kept.len() != before.len() {
+    for object in spawned(original, world, DIG_SPOTS)? {
+        kept.push(new_record(original, DIG_SPOTS, object)?);
+        changed = true;
+    }
+
+    if changed {
         replace(original, out, ZONE_DATA, DIG_SPOTS, Value::Records(kept))?;
+    }
+
+    Ok(())
+}
+
+/// The list a spawned object belongs in, as the game sorts them.
+fn list_of(object: &Object) -> &'static str {
+    if object.name == DIG_SPOT {
+        DIG_SPOTS
+    } else if object.kind == Kind::Plant {
+        "Herbs"
+    } else if object.kind == Kind::Resource || [CHEST, CHEST_SMALL].contains(&object.name.as_str())
+    {
+        "Instances"
+    } else {
+        "Entities"
+    }
+}
+
+/// What was spawned since loading and belongs in `list`: everything numbered past
+/// the records of the save.
+fn spawned<'a>(
+    original: &SaveFile,
+    world: &'a World,
+    list: &'static str,
+) -> Result<impl Iterator<Item = &'a Object>, SlotError> {
+    let loaded = loaded(original)?;
+    // What appeared in a room has no place in this save.
+    let outside = world.map().overworld_size();
+
+    Ok(world.map().objects().iter().filter(move |object| {
+        (loaded..ROOM_OBJECTS).contains(&object.id)
+            && object.position.cmplt(outside).all()
+            && list_of(object) == list
+    }))
+}
+
+/// How many ids the records of the save take.
+fn loaded(original: &SaveFile) -> Result<u32, SlotError> {
+    let mut loaded = 0;
+
+    for name in OBJECT_LISTS.into_iter().chain([DIG_SPOTS]) {
+        loaded += records(original, zone(original)?, name)?.len();
+    }
+
+    u32::try_from(loaded).map_err(|_| SlotError::Missing(DIG_SPOTS))
+}
+
+/// Updates where an enemy is and what health it has left.
+fn foe(original: &SaveFile, record: &mut [Field], enemy: &Enemy) -> bool {
+    let mut changed = false;
+
+    if let Some(&Value::F32(health)) = original.value(record, "HP")
+        && health.is_finite()
+        && health != enemy.health
+        && let Some(value) = field_mut(original, record, "HP")
+    {
+        *value = Value::F32(enemy.health);
+        changed = true;
+    }
+
+    if original
+        .value(record, "Position")
+        .and_then(point)
+        .is_some_and(|before| before != enemy.position)
+        && let Some(value) = field_mut(original, record, "Position")
+    {
+        *value = place(enemy.position);
+        changed = true;
+    }
+
+    changed
+}
+
+fn place(position: Vec2) -> Value {
+    Value::Array {
+        kind: Value::F32(0.0).kind(),
+        items: vec![Value::F32(position.x), Value::F32(position.y)],
+    }
+}
+
+/// A record for an enemy that turned up since loading.
+fn new_enemy(original: &SaveFile, enemy: &Enemy) -> Result<Vec<Field>, SlotError> {
+    let text = |value: &str| Value::Text(value.as_bytes().to_vec());
+    // The counts of the save are whole and small.
+    let experience = i32::try_from(enemy.xp).unwrap_or_default();
+    let mut record = [
+        ("Name", text(enemy.species.object_name())),
+        ("Sprite", text(enemy.species.sprite())),
+        ("Image", Value::U8(0)),
+        ("Position", place(enemy.position)),
+        ("Rainbow", Value::I32(0)),
+        ("Experience", Value::I32(experience)),
+        ("HP", Value::F32(enemy.health)),
+        ("MaxHP", Value::F32(enemy.max_health)),
+        ("Pet", Value::I32(0)),
+        ("Dye", Value::I32(UNDYED)),
+    ]
+    .into_iter()
+    .map(|(name, value)| original.field(name, value))
+    .collect::<Option<Vec<_>>>()
+    .ok_or(SlotError::Missing("keys of a spawned enemy"))?;
+
+    // A save that never held an enemy has no name for the field; the game then
+    // takes the kind from the object.
+    record.extend(original.field("Enemy", text(enemy.species.save_tag())));
+
+    Ok(record)
+}
+
+/// A whole record as the game writes one for a fresh object of this list.
+fn new_record(
+    original: &SaveFile,
+    list: &'static str,
+    object: &Object,
+) -> Result<Vec<Field>, SlotError> {
+    let text = |value: &str| Value::Text(value.as_bytes().to_vec());
+    let none = || Value::Id(NOTHING.as_bytes().to_vec());
+    let position = Value::Array {
+        kind: Value::F32(0.0).kind(),
+        items: vec![Value::F32(object.position.x), Value::F32(object.position.y)],
+    };
+    let name = ("Name", text(&object.name));
+    let sprite = ("Sprite", text(object.sprite.as_deref().unwrap_or_default()));
+    let image = ("Image", Value::U8(object.frame));
+    // The counts of the save are whole and small.
+    let experience = (
+        "Experience",
+        Value::I32(i32::try_from(object.xp).unwrap_or_default()),
+    );
+    let health = ("HP", Value::F32(object.health));
+    let full = ("MaxHP", Value::F32(object.max_health as f32));
+    let dye = ("Dye", Value::I32(UNDYED));
+    let position = ("Position", position);
+    let values = match list {
+        DIG_SPOTS => vec![position, image, ("Puzzle", Value::Bool(0))],
+        "Herbs" => vec![name, position, image, ("Grows", Value::Bool(0))],
+        "Entities" => vec![
+            name,
+            sprite,
+            image,
+            position,
+            ("Rainbow", Value::I32(0)),
+            experience,
+            health,
+            full,
+            ("Pet", Value::I32(0)),
+            dye,
+        ],
+        _ => vec![
+            name,
+            sprite,
+            image,
+            ("Speed", Value::F32(0.0)),
+            position,
+            ("Rainbow", Value::I32(0)),
+            experience,
+            health,
+            full,
+            ("Killed", Value::Bool(0)),
+            ("CraftItem", none()),
+            ("CraftOrig", none()),
+            ("CraftCount", text("0")),
+            ("CraftTime", Value::I32(0)),
+            ("CraftInf", Value::Bool(0)),
+            ("Scroll", Value::I32(0)),
+            ("Solved", Value::Bool(u8::from(object.riddle.solved))),
+            (
+                "Socket",
+                object
+                    .riddle
+                    .socket
+                    .as_deref()
+                    .map_or_else(none, |item| Value::Id(item.as_bytes().to_vec())),
+            ),
+            ("Cooldown", Value::I32(0)),
+            ("Droid", Value::I16(NO_DROID)),
+            dye,
+        ],
+    };
+
+    let mut record: Vec<Field> = values
+        .into_iter()
+        .map(|(name, value)| original.field(name, value))
+        .collect::<Option<_>>()
+        .ok_or(SlotError::Missing("keys of a spawned object"))?;
+
+    // Chests also say whether a boss left them; a save that never held one has no
+    // name for that.
+    if object.name == CHEST || object.name == CHEST_SMALL {
+        record.extend(original.field("Boss", Value::Bool(0)));
+    }
+
+    Ok(record)
+}
+
+/// Writes a structure's droid, boost and rest back if they changed.
+fn structure(original: &SaveFile, record: &mut [Field], object: &Object) -> bool {
+    let before = upkeep(original, record);
+    let now = object.upkeep;
+    let mut changed = false;
+    let droid = now
+        .droid
+        .and_then(|skin| i16::try_from(skin).ok())
+        .unwrap_or(NO_DROID);
+
+    if before.droid != now.droid
+        && let Some(value) = field_mut(original, record, "Droid")
+    {
+        *value = Value::I16(droid);
+        changed = true;
+    }
+
+    for (name, now) in [("Scroll", now.boost), ("Cooldown", now.cooldown)] {
+        if ticks(original, record, name) != now
+            && let Some(value) = field_mut(original, record, name)
+        {
+            *value = Value::I32(i32::try_from(now).unwrap_or(i32::MAX));
+            changed = true;
+        }
+    }
+
+    changed
+}
+
+/// Hearts, energy, buffs and experience that differ from what was loaded.
+fn living(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(), SlotError> {
+    let globals = original
+        .chunk(GLOBALS)
+        .ok_or(SlotError::Missing("GLOB chunk"))?
+        .fields();
+    let before = vitals(original, globals)?;
+    let now = world.vitals();
+    let mut character = Vec::new();
+
+    // A character saved while dead comes back whole, as after the respawn.
+    let hp = if now.hp == 0 { now.max_hp } else { now.hp };
+
+    if hp != before.hp {
+        character.push(("HP", Value::U8(hp)));
+    }
+
+    if now.energy != before.energy {
+        character.push(("Energy", Value::F32(now.energy)));
+        // Only what the bar is drawn from while it drains.
+        character.push(("EnergyDrain", Value::F32(now.energy)));
+    }
+
+    if now.energy_gain != before.energy_gain {
+        character.push(("EnergyGain", Value::F32(now.energy_gain)));
+    }
+
+    if now.experience != before.experience || now.next_level != before.next_level {
+        character.push(("Experience", Value::F32(now.experience)));
+        character.push(("ExperienceGain", Value::F32(now.experience)));
+        character.push(("ExperienceCap", Value::F32(now.next_level)));
+    }
+
+    if now.buffs != before.buffs {
+        character.push((
+            "Buffs",
+            Value::Array {
+                kind: Value::U16(0).kind(),
+                items: now.buffs.iter().map(|&left| Value::U16(left)).collect(),
+            },
+        ));
+    }
+
+    for (name, value) in character {
+        replace(original, out, CHARACTER, name, value)?;
+    }
+
+    for (name, now, before) in [
+        ("PlayerLevel", now.level, before.level),
+        ("PlayerPoints", now.points, before.points),
+    ] {
+        if now != before {
+            let value = Value::I32(i32::try_from(now).unwrap_or(i32::MAX));
+
+            replace(original, out, GLOBALS, name, value)?;
+        }
     }
 
     Ok(())
@@ -322,7 +815,7 @@ fn drops(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(), S
             ("Position", position),
             ("Item", Value::Id(drop.item.clone().into_bytes())),
             ("Stack", Value::Text(drop.count.to_string().into_bytes())),
-            ("Collect", Value::Bool(0)),
+            ("Collect", Value::Bool(u8::from(drop.collect))),
         ]
         .into_iter()
         .map(|(name, value)| original.field(name, value))

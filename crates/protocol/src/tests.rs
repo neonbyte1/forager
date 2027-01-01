@@ -1,6 +1,9 @@
-use forager_sim::{Area, Inventory, Kind, MAP_TILES, Map, Object, Tile, World, vec2};
+use forager_sim::{
+    Area, Bomb, Change, Clock, Dirt, Enemy, Inventory, Kind, MAP_TILES, Map, Object, Riddle, Scene,
+    Shot, ShotKind, Species, Tile, Upkeep, World, vec2,
+};
 
-use super::{ClientMessage, ServerMessage, WorldData, decode, encode};
+use super::{ClientMessage, FightData, ServerMessage, WireChange, WorldData, decode, encode};
 
 fn overworld() -> Map {
     let mut tiles = vec![Tile::default(); MAP_TILES * MAP_TILES];
@@ -22,6 +25,12 @@ fn overworld() -> Map {
         name: "objTree".to_owned(),
         sprite: None,
         frame: 2,
+        hidden: false,
+        riddle: Default::default(),
+        upkeep: Upkeep::default(),
+        xp: 0,
+        max_health: 0,
+        structure: false,
         position: vec2(24.0, 40.0),
     };
 
@@ -57,6 +66,19 @@ fn a_world_arrives_as_it_was_sent() {
 }
 
 #[test]
+fn a_dug_tile_outside_the_map_is_refused() {
+    let dug = |column| {
+        let change = Change::Dug((column, 0).into(), Dirt::default());
+
+        WireChange::from(&change).into_change()
+    };
+
+    assert!(dug(0).is_some());
+    assert!(dug(-1).is_none());
+    assert!(dug(MAP_TILES as i32).is_none());
+}
+
+#[test]
 fn refuses_extra_and_missing_bytes() {
     let mut bytes = encode(&ClientMessage::Input {
         x: 1.0,
@@ -87,4 +109,78 @@ fn refuses_a_world_that_cannot_be() {
     assert!(broken(|world| world.tiles.truncate(10)));
     assert!(broken(|world| world.objects[0].x = f32::INFINITY));
     assert!(broken(|world| world.inventory.coins = f64::NAN));
+}
+
+#[test]
+fn a_fight_arrives_as_it_was_sent_and_nonsense_is_refused() {
+    let mut enemy = Enemy::new(Species::Wizrob, 7, vec2(40.0, 50.0));
+
+    enemy.frozen = 1;
+    enemy.health = 12.0;
+
+    let scene = Scene {
+        enemies: vec![enemy],
+        shots: vec![Shot::seen(
+            ShotKind::IceBolt,
+            vec2(1.0, 2.0),
+            vec2(4.0, 0.0),
+            true,
+        )],
+        bombs: vec![Bomb::seen(vec2(3.0, 3.0), 90)],
+        ..Scene::default()
+    };
+    let bytes = encode(&FightData::of(&scene)).unwrap();
+    let back = decode::<FightData>(&bytes).unwrap().into_scene().unwrap();
+
+    assert_eq!(FightData::of(&back), FightData::of(&scene));
+
+    let mut broken = scene;
+
+    broken.enemies[0].position.x = f32::NAN;
+    assert!(FightData::of(&broken).into_scene().is_none());
+}
+
+#[test]
+fn what_puzzles_keep_arrives_and_nonsense_is_refused() {
+    let mut map = overworld();
+    let riddle = Riddle {
+        solved: true,
+        socket: Some("Forager.ruby".to_owned()),
+        thawed: 12.0,
+        burn: 30,
+    };
+
+    map.objects_mut()[0].riddle = riddle.clone();
+
+    let mut owner = World::new(map);
+
+    owner.set_puzzles([4, 1, 6, 12, 3, 1, 0]);
+    owner.set_clock(Clock::new(3, 40).unwrap());
+
+    let world = WorldData::of(&owner).into_world().unwrap();
+
+    assert_eq!(world.map().objects()[0].riddle, riddle);
+    assert_eq!(world.puzzles(), owner.puzzles());
+    assert_eq!(world.clock(), owner.clock());
+
+    let mut broken = WorldData::of(&owner);
+
+    broken.objects[0].riddle.thawed = f32::NAN;
+    assert!(broken.into_world().is_none());
+
+    for change in [
+        Change::Riddle(4, riddle),
+        Change::Moved(4, vec2(3.0, 5.0)),
+        Change::Solved(vec2(1.0, 1.0)),
+    ] {
+        let sent = WireChange::from(&change);
+        let bytes = encode(&sent).unwrap();
+        let back = decode::<WireChange>(&bytes).unwrap().into_change();
+
+        assert_eq!(back, Some(change));
+    }
+
+    let lost = Change::Moved(4, vec2(f32::NAN, 0.0));
+
+    assert!(WireChange::from(&lost).into_change().is_none());
 }

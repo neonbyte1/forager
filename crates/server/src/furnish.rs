@@ -5,8 +5,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use forager_assets::Assets;
 use forager_sim::{
-    Area, Biome, Door, Kind, LAND_TILES, LANTERN_DOWN, Layer, Map, Object, ROOM_OBJECTS, Room,
-    TILE, Vec2, World, vec2,
+    Area, Biome, Door, Droid, Kind, LAND_TILES, LANTERN_DOWN, Layer, Map, Object, ROOM_OBJECTS,
+    Room, SPAWNABLE, TILE, Upkeep, Vec2, World, ZONE, dress, vec2,
 };
 
 use crate::Slot;
@@ -48,12 +48,28 @@ const LANTERNS_OUT: [(f32, f32); 19] = [
     (480.0, 544.0),
 ];
 const LANTERN: &str = "objVolcanoPushDownPillar";
+const DOORWAY: &str = "objDungeonDoorway";
+/// Degrees.
+const QUARTER_TURN: f32 = 90.0;
+const SKULL_MAZE: &str = "rmSkullMaze";
+/// The skeletons of the skull maze that are the big kind, from its corner.
+const BIG_SKELETONS: [(f32, f32); 4] = [
+    (832.0, 1192.0),
+    (1152.0, 176.0),
+    (1216.0, 176.0),
+    (840.0, 880.0),
+];
 /// Where the first room starts, well clear of the overworld, and the room between two.
 const ROOMS_LEFT: f32 = 2000.0;
 const ROOM_SPACING: f32 = 2000.0;
 const SOLID: &str = "parSolid";
 const RESOURCE: &str = "parNatural";
 const PLANT: &str = "parHerb";
+const STRUCTURE: &str = "parStructure";
+const PLANT_EXPERIENCE: u32 = 1;
+/// A tablet whose object names no sprite.
+const RUNE_HINT: &str = "objRunicHint";
+const RUNE_SPRITE: &str = "sprRuneHints";
 
 /// The world of a loaded save and where its player stood.
 pub fn world_of(slot: Slot, assets: &Assets) -> (World, Vec2) {
@@ -66,6 +82,7 @@ pub fn world_of(slot: Slot, assets: &Assets) -> (World, Vec2) {
     let mut world = stocked(slot);
 
     world.set_body(player_body(assets));
+    world.set_prototypes(prototypes(assets));
 
     // Loot must differ from run to run; where it starts does not matter.
     if let Ok(since) = SystemTime::now().duration_since(UNIX_EPOCH) {
@@ -81,16 +98,29 @@ pub(crate) fn stocked(slot: Slot) -> World {
     let mut world = World::new(slot.map);
 
     world.set_inventory(slot.inventory);
-    world.set_pillars(slot.pillars);
+    world.set_puzzles(slot.puzzles);
+    world.set_finds(slot.finds);
+    world.set_clock(slot.clock);
     world.set_sockets(&slot.sockets);
     world.set_character(slot.character);
+    world.set_toolbar(slot.toolbar);
+    world.set_vitals(slot.vitals);
+
+    let (free, assigned) = slot.droids;
+
+    world.set_droids(
+        free.into_iter()
+            .map(|skin| Droid::new(skin, slot.player))
+            .collect(),
+        assigned,
+    );
 
     for (category, item) in slot.gear {
         world.set_gear(&category, &item);
     }
 
-    for (item, count, position) in slot.drops {
-        world.drop_item(item, count, position);
+    for (item, count, position, collect) in slot.drops {
+        world.lay(item, count, position, collect);
     }
 
     // Loading is not something that happened in the game.
@@ -140,6 +170,7 @@ pub fn add_rooms(map: &mut Map, assets: &Assets) {
                         .into_iter()
                         .map(|placed| (placed.sprite, corner + Vec2::from(placed.position)))
                         .collect(),
+                    ..Room::default()
                 };
                 let mut objects = Vec::new();
 
@@ -152,11 +183,44 @@ pub fn add_rooms(map: &mut Map, assets: &Assets) {
                         continue;
                     }
 
-                    if let Some(mut object) =
+                    // A tinted block the game colours from code; drawn plain it is a
+                    // white square over the way through.
+                    if placed.object == DOORWAY {
+                        continue;
+                    }
+
+                    let found = if placed.object == ZONE {
+                        let half = Vec2::from(placed.scale) * TILE * 0.5;
+
+                        room.zones.push(Area {
+                            min: position - half,
+                            max: position + half,
+                        });
+
+                        Some(zone_marker(position, half, next_id))
+                    } else {
                         room_object(assets, &placed.object, position, placed.scale, next_id)
-                    {
+                    };
+
+                    if let Some(mut object) = found {
+                        let quarter = (placed.rotation / QUARTER_TURN).round().rem_euclid(4.0);
+
+                        dress(
+                            &mut object,
+                            placed.instance,
+                            &name,
+                            quarter as u8,
+                            placed.scale.0 < 0.0,
+                        );
+
                         if object.name == LANTERN && LANTERNS_OUT.contains(&placed.position) {
                             object.frame = LANTERN_DOWN;
+                        }
+
+                        room.instances.insert(next_id, placed.instance);
+
+                        if name == SKULL_MAZE && BIG_SKELETONS.contains(&placed.position) {
+                            room.large.insert(next_id);
                         }
 
                         objects.push(object);
@@ -195,6 +259,33 @@ fn room_of(object: &str, position: Vec2) -> Option<String> {
         .map(|&(_, room)| room.to_owned())
 }
 
+/// The marker of a part of a dungeon, which the world lights up when entered.
+fn zone_marker(position: Vec2, half: Vec2, id: u32) -> Object {
+    Object {
+        id,
+        name: ZONE.to_owned(),
+        sprite: None,
+        frame: 0,
+        position,
+        health: 1.0,
+        kind: Kind::Other,
+        extent: Area {
+            min: -half,
+            max: half,
+        },
+        solid: false,
+        job: None,
+        storage: Vec::new(),
+        door: None,
+        hidden: false,
+        riddle: Default::default(),
+        upkeep: Upkeep::default(),
+        xp: 0,
+        max_health: 0,
+        structure: false,
+    }
+}
+
 /// An object as a room places it, or `None` for markers that neither show nor block.
 fn room_object(
     assets: &Assets,
@@ -208,9 +299,9 @@ fn room_object(
     let shape = info.mask.or(info.sprite);
     let mut extent = shape.map_or_else(Area::default, |shape| area(assets, shape));
 
-    // Walls are one block stretched to size.
-    extent.min *= Vec2::from(scale);
-    extent.max *= Vec2::from(scale);
+    // Walls are one block stretched to size. A flipped one takes the same space.
+    extent.min *= Vec2::from(scale).abs();
+    extent.max *= Vec2::from(scale).abs();
 
     let object = Object {
         id,
@@ -228,6 +319,12 @@ fn room_object(
         job: None,
         storage: Vec::new(),
         door: (name == WAY_OUT).then_some(Door::Out),
+        hidden: false,
+        riddle: Default::default(),
+        upkeep: Upkeep::default(),
+        xp: 0,
+        max_health: 0,
+        structure: false,
     };
 
     (object.solid || object.sprite.is_some() || object.door.is_some()).then_some(object)
@@ -241,16 +338,56 @@ pub fn furnish(map: &mut Map, assets: &Assets) {
         };
 
         if object.sprite.is_none() {
-            object.sprite = info.sprite.map(str::to_owned);
+            let unnamed = (object.name == RUNE_HINT).then_some(RUNE_SPRITE);
+
+            object.sprite = info.sprite.or(unnamed).map(str::to_owned);
         }
 
         object.kind = kind(&info.ancestors);
         object.solid = info.ancestors.contains(&SOLID);
+        object.structure = info.ancestors.contains(&STRUCTURE);
+
+        // The save keeps no experience for plants.
+        if object.kind == Kind::Plant {
+            object.xp = PLANT_EXPERIENCE;
+        }
 
         if let Some(shape) = info.mask.or(info.sprite).or(object.sprite.as_deref()) {
             object.extent = area(assets, shape);
         }
     }
+}
+
+/// An example of everything a world may spawn, for [`World::set_prototypes`].
+pub fn prototypes(assets: &Assets) -> Vec<Object> {
+    SPAWNABLE
+        .iter()
+        .filter_map(|&name| {
+            let info = assets.object(name)?;
+            let shape = info.mask.or(info.sprite);
+
+            Some(Object {
+                id: 0,
+                name: name.to_owned(),
+                sprite: info.sprite.map(str::to_owned),
+                frame: 0,
+                position: Vec2::ZERO,
+                health: 1.0,
+                kind: kind(&info.ancestors),
+                extent: shape.map_or_else(Area::default, |shape| area(assets, shape)),
+                solid: info.ancestors.contains(&SOLID),
+                job: None,
+                storage: Vec::new(),
+                door: None,
+                hidden: false,
+                riddle: Default::default(),
+                upkeep: Upkeep::default(),
+                xp: 0,
+                max_health: 0,
+                structure: false,
+            })
+        })
+        .collect()
 }
 
 /// The space a player takes up.

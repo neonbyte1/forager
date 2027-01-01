@@ -2,8 +2,7 @@
 
 use glam::Vec2;
 
-/// World pixels per second.
-pub const SPEED: f32 = 60.0;
+use crate::combat::Fighter;
 
 /// A pickaxe swing that is under way.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -22,14 +21,22 @@ pub struct Player {
     pub facing_left: bool,
     pub walking: bool,
     pub swing: Swing,
+    /// The place in the hotbar of what is in hand.
+    pub selected: u8,
+    /// Whether the button was held in the last step.
+    pub pressing: bool,
+    pub fighter: Fighter,
 }
 
 impl Player {
-    pub const fn new(position: Vec2) -> Self {
+    pub fn new(position: Vec2) -> Self {
         Self {
             position,
             facing_left: false,
             walking: false,
+            selected: 0,
+            pressing: false,
+            fighter: Fighter::default(),
             swing: Swing {
                 left: 0.0,
                 angle: 0.0,
@@ -61,8 +68,9 @@ impl Player {
         self.facing_left = towards.x < 0.0;
     }
 
-    /// Moves towards `input`, staying between the origin and `bounds`.
-    pub fn update(&mut self, input: Vec2, dt: f32, bounds: Vec2) {
+    /// Moves one tick towards `input` at `speed` pixels per tick, staying between the
+    /// origin and `bounds`.
+    pub fn update(&mut self, input: Vec2, speed: f32, bounds: Vec2) {
         let direction = input.normalize_or_zero();
 
         self.walking = direction != Vec2::ZERO;
@@ -71,7 +79,7 @@ impl Player {
             self.facing_left = direction.x < 0.0;
         }
 
-        self.position = (self.position + direction * SPEED * dt).clamp(Vec2::ZERO, bounds);
+        self.position = (self.position + direction * speed).clamp(Vec2::ZERO, bounds);
     }
 }
 

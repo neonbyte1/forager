@@ -1,48 +1,40 @@
-//! Things that are pressed, or filled, in the right way for a reward. Solutions,
-//! starting states and rewards are those of Forager 4.1.9.
+//! Things that are pressed, filled, hit or charged in the right way for a reward.
+//! Solutions, starting states and rewards are those of Forager 4.1.9.
 
-use crate::loot;
-use crate::{Change, NOTHING, Object, PlayerId, Vec2, World};
+use std::collections::BTreeMap;
 
-/// Pressed in the order of the number their sprite ends in.
-const PILLAR: &str = "objPushDownPillar";
-/// How many of those there are, and the progress of a finished puzzle.
-const PILLARS: u8 = 4;
-/// The frames of a pillar standing and pushed in.
-const PILLAR_UP: u8 = 0;
-const PILLAR_DOWN: u8 = 5;
-/// Pressing one turns it and its neighbours over; all have to end up down.
-const LANTERN: &str = "objVolcanoPushDownPillar";
-const LANTERN_UP: u8 = 0;
-/// A lantern that is down is out. Some start this way.
-pub const LANTERN_DOWN: u8 = 3;
-/// Neighbours are one grid step away, diagonals are further.
-const NEIGHBOUR_SLACK: f32 = 1.1;
-/// Shows one to five shapes.
-const TERMINAL: &str = "objComputerTerminal";
-const SHAPES: u8 = 5;
-/// The frame each terminal has to show, from left to right: 5, 3, 4, 2, 4 shapes.
-const CODE: [u8; 5] = [4, 2, 3, 1, 3];
-/// A pillar that takes an item.
-const SOCKET: &str = "objGemSocketPillar";
-/// What the sockets want, in the order the save numbers them: left, up, right,
-/// down. A filled socket shows one more than its item's place here.
-const OFFERINGS: [&str; 4] = [
-    "Forager.bottledwater",
-    "Forager.key",
-    "Forager.paper",
-    "Forager.fish",
-];
-/// Where each socket stands, from the room's corner, in the same order.
-const SOCKETS: [(f32, f32); 4] = [
-    (288.0, 384.0),
-    (368.0, 312.0),
-    (448.0, 384.0),
-    (368.0, 456.0),
-];
-const SPIRIT_ORB: &str = "Forager.spiritorb";
+use crate::map::Area;
+use crate::{
+    Change, FROZEN_SMALL, LAND_TILES, MIRROR, NOTHING, Object, PlayerId, TILE, Vec2, World,
+};
+
+pub(crate) use self::chests::FROZEN_CHEST;
+pub use self::chests::{CHEST, CHEST_SMALL, ICE};
+pub use self::offerings::{SOCKET, STATUE};
+pub use self::power::{CUBE, RECEPTOR};
+pub use self::sequences::{BRAZIER, LANTERN_DOWN, MUSHROOM};
+pub use self::sights::{EYE, MONOLITH, RAINBOW};
+
+mod chests;
+mod offerings;
+mod power;
+mod sequences;
+mod sights;
+
+/// Entries of the puzzle progress the save keeps.
+pub const PROGRESS: usize = 7;
+/// Which entry counts what.
+const FOUR_PILLARS: usize = 0;
+const BRAZIERS: usize = 1;
+const MUSHROOMS: usize = 2;
+const BELLS: usize = 3;
+const RUNIC_PILLARS: usize = 4;
 /// Small chests beside the big one of a tower.
-const SMALL_CHESTS: u32 = 4;
+const SMALL_CHESTS: [(f32, f32); 4] = [(-32.0, 0.0), (32.0, 0.0), (-32.0, 32.0), (32.0, 32.0)];
+/// Where a tower's big chest stands from the player. Guessed, as the smalls are.
+const TOWER_CHEST: Vec2 = Vec2::new(0.0, -32.0);
+/// Pixels along the side of a land.
+const LAND: f32 = LAND_TILES as f32 * TILE;
 
 /// The gear a tower's puzzle earns; owning it means the puzzle is done.
 #[derive(Clone, Copy)]
@@ -53,219 +45,194 @@ struct Seal {
 
 const SKULL_SEAL: Seal = Seal {
     category: "Forager.SealSix",
-    item: "Forager.skullgalaxyseal",
+    item: "Forager.ancientskullseal",
 };
 const FROZEN_SEAL: Seal = Seal {
     category: "Forager.SealSeven",
-    item: "Forager.frozengalaxyseal",
+    item: "Forager.ancientfrozenseal",
 };
 const FIRE_SEAL: Seal = Seal {
     category: "Forager.SealEight",
-    item: "Forager.firegalaxyseal",
+    item: "Forager.ancientfireseal",
+};
+const DESERT_SEAL: Seal = Seal {
+    category: "Forager.SealFive",
+    item: "Forager.ancientgalaxyseal",
 };
 
-/// Whether using this object presses it.
-pub(crate) fn is_switch(name: &str) -> bool {
-    [PILLAR, LANTERN, TERMINAL, SOCKET].contains(&name)
+/// What puzzles keep besides what their objects show.
+pub(crate) struct Riddles {
+    pub(crate) progress: [u8; PROGRESS],
+    /// What lies in the graveyard tower's sockets.
+    sockets: [String; 4],
+    /// Ticks each receptor stays charged by a beam.
+    charged: BTreeMap<u32, u8>,
+    /// Ticks until a lit receptor pays.
+    paying: BTreeMap<u32, u16>,
+    /// The speed of each cube that slides.
+    pub(crate) sliding: BTreeMap<u32, Vec2>,
 }
 
-/// The item a socket shows, if the object is a filled one.
-pub fn offered(object: &Object) -> Option<&'static str> {
-    let place = usize::from(object.frame).checked_sub(1)?;
+impl Default for Riddles {
+    fn default() -> Self {
+        Self {
+            progress: [0; PROGRESS],
+            sockets: std::array::from_fn(|_| NOTHING.to_owned()),
+            charged: BTreeMap::new(),
+            paying: BTreeMap::new(),
+            sliding: BTreeMap::new(),
+        }
+    }
+}
 
-    OFFERINGS
-        .get(place)
-        .copied()
-        .filter(|_| object.name == SOCKET)
+/// Whether using this object does something to its puzzle, or opens it.
+pub(crate) fn is_switch(name: &str) -> bool {
+    sequences::PRESSED.contains(&name)
+        || [SOCKET, STATUE, CUBE, CHEST, CHEST_SMALL].contains(&name)
+        || crate::dungeon::is_usable(name)
+}
+
+/// Whether a swing at this object reaches its puzzle.
+pub(crate) fn hittable(name: &str) -> bool {
+    [MUSHROOM, CUBE, FROZEN_CHEST, MIRROR].contains(&name)
+}
+
+/// Whether the object's picture shows the state of a puzzle.
+pub fn shows_state(name: &str) -> bool {
+    is_switch(name) || [EYE, MONOLITH, RECEPTOR, FROZEN_CHEST].contains(&name)
+}
+
+/// The item lying in a socket or statue.
+pub fn offered(object: &Object) -> Option<&str> {
+    object.riddle.socket.as_deref()
+}
+
+/// The middle of the land a position is on.
+fn land_centre(position: Vec2) -> Vec2 {
+    (position / LAND).floor() * LAND + Vec2::splat(LAND * 0.5)
 }
 
 impl World {
-    /// How many pillars have been pushed in, in the right order.
-    pub const fn pillars(&self) -> u8 {
-        self.pillars
+    /// The progress of the puzzles, as the save keeps it.
+    pub const fn puzzles(&self) -> [u8; PROGRESS] {
+        self.riddles.progress
     }
 
-    pub const fn set_pillars(&mut self, pressed: u8) {
-        self.pillars = pressed;
+    pub const fn set_puzzles(&mut self, progress: [u8; PROGRESS]) {
+        self.riddles.progress = progress;
     }
 
     /// What lies in the graveyard tower's sockets, [`NOTHING`] for an empty one.
     pub fn sockets(&self) -> &[String] {
-        &self.sockets
+        &self.riddles.sockets
     }
 
-    /// Fills the sockets as a save has them.
-    pub fn set_sockets(&mut self, sockets: &[String]) {
-        for (socket, item) in self.sockets.iter_mut().zip(sockets) {
-            item.clone_into(socket);
-        }
-
-        let shown: Vec<(u32, u8)> = self
-            .map
-            .objects()
-            .iter()
-            .filter(|object| object.name == SOCKET)
-            .filter_map(|object| {
-                let item = self.sockets.get(self.socket_of(object.position)?)?;
-
-                Some((object.id, frame_of(item)))
-            })
-            .collect();
-
-        for (id, frame) in shown {
-            self.apply(Change::Switched(id, frame));
-        }
-    }
-
-    /// The switches of rooms as they are, for someone who joins.
-    pub fn turned_switches(&self) -> impl Iterator<Item = Change> {
+    /// What a mirror cannot know from its own game files: the state of the switches,
+    /// cubes and machines of rooms, and what is gone from them.
+    pub fn room_state(&self) -> impl Iterator<Item = Change> {
         self.map
             .objects()
             .iter()
-            .filter(|object| object.id >= crate::ROOM_OBJECTS && is_switch(&object.name))
-            .map(|object| Change::Switched(object.id, object.frame))
+            .filter(|object| object.id >= crate::ROOM_OBJECTS && shows_state(&object.name))
+            .flat_map(|object| {
+                [
+                    Change::Switched(object.id, object.frame),
+                    Change::Riddle(object.id, object.riddle.clone()),
+                    Change::Moved(object.id, object.position),
+                ]
+            })
+            .chain(self.dungeon_state())
     }
 
+    /// Does what using a switch does.
     pub(crate) fn press(&mut self, player: PlayerId, switch: &Object) {
         match switch.name.as_str() {
-            PILLAR => self.press_pillar(switch),
-            LANTERN => self.press_lantern(player, switch),
-            TERMINAL => self.press_terminal(player, switch),
-            SOCKET => self.fill_socket(player, switch),
-            _ => {}
-        }
-    }
-
-    fn press_pillar(&mut self, pillar: &Object) {
-        let number = pillar
-            .sprite
-            .as_deref()
-            .and_then(|sprite| sprite.chars().last()?.to_digit(10));
-
-        if self.pillars >= PILLARS || pillar.frame == PILLAR_DOWN {
-            return;
-        }
-
-        if number == Some(u32::from(self.pillars) + 1) {
-            self.pillars += 1;
-            self.switch(pillar.id, PILLAR_DOWN);
-
-            if self.pillars == PILLARS {
-                self.open_big_chest(pillar.position);
+            SOCKET | STATUE => self.take_back(switch),
+            CUBE if self.outdoors(switch.position) => self.pull(player, switch),
+            // The tower's cubes are drawn near, those of a dungeon go back.
+            CUBE if self
+                .map
+                .rooms()
+                .iter()
+                .any(|room| !room.zones.is_empty() && room.area.contains(switch.position)) =>
+            {
+                self.reset_cube(switch);
             }
-        } else {
-            self.pillars = 0;
-
-            for (id, ..) in self.switches(PILLAR, pillar.position) {
-                self.switch(id, PILLAR_UP);
-            }
+            CUBE => self.pull(player, switch),
+            CHEST | CHEST_SMALL | FROZEN_SMALL => self.open_chest(switch),
+            name if crate::dungeon::is_usable(name) => self.use_dungeon(player, switch),
+            _ => self.press_sequence(player, switch),
         }
     }
 
-    fn press_lantern(&mut self, player: PlayerId, pressed: &Object) {
-        if self.owns(FIRE_SEAL.category) {
-            return;
-        }
-
-        let lanterns = self.switches(LANTERN, pressed.position);
-        let step = lanterns
-            .iter()
-            .map(|&(_, position, _)| position.distance(pressed.position))
-            .filter(|&distance| distance > 0.0)
-            .fold(f32::MAX, f32::min);
-
-        for &(id, position, frame) in &lanterns {
-            if position.distance(pressed.position) <= step * NEIGHBOUR_SLACK {
-                let turned = if frame == LANTERN_UP {
-                    LANTERN_DOWN
-                } else {
-                    LANTERN_UP
-                };
-
-                self.switch(id, turned);
-            }
-        }
-
-        let dark = self
-            .switches(LANTERN, pressed.position)
-            .iter()
-            .all(|&(.., frame)| frame == LANTERN_DOWN);
-
-        if dark {
-            self.solve(FIRE_SEAL, player);
-        }
+    /// Lets everything that struck in this step reach the puzzles, and moves what
+    /// takes time.
+    pub(crate) fn run_puzzles(&mut self) {
+        self.react();
+        self.slide_cubes();
+        self.charge_receptors();
+        self.burn_chests();
     }
 
-    fn press_terminal(&mut self, player: PlayerId, pressed: &Object) {
-        if self.owns(FROZEN_SEAL.category) {
-            return;
-        }
-
-        self.switch(pressed.id, (pressed.frame + 1) % SHAPES);
-
-        let mut terminals = self.switches(TERMINAL, pressed.position);
-
-        terminals.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
-
-        if terminals.iter().map(|&(.., frame)| frame).eq(CODE) {
-            self.solve(FROZEN_SEAL, player);
-        }
-    }
-
-    /// Takes back what the socket holds and puts in the next offering the players
-    /// have, going through them in order and then leaving it empty.
-    fn fill_socket(&mut self, player: PlayerId, pillar: &Object) {
-        if self.owns(SKULL_SEAL.category) {
-            return;
-        }
-
-        let Some(socket) = self.socket_of(pillar.position) else {
-            return;
-        };
-        let held = usize::from(frame_of(&self.sockets[socket]));
-
-        if held > 0 {
-            let item = std::mem::replace(&mut self.sockets[socket], NOTHING.to_owned());
-
-            if !self.stow(&item, 1) {
-                self.drop_item(item, 1, pillar.position);
-            }
-        }
-
-        let next = OFFERINGS[held..].iter().find(|&&item| self.stock(item) > 0);
-
-        if let Some(&item) = next {
-            self.take(item, 1);
-            item.clone_into(&mut self.sockets[socket]);
-            self.changes.push(Change::Inventory(self.inventory.clone()));
-        }
-
-        self.switch(pillar.id, frame_of(&self.sockets[socket]));
-
-        if self.sockets.iter().eq(OFFERINGS) {
-            self.solve(SKULL_SEAL, player);
-        }
-    }
-
-    /// The number of the socket at a position.
-    fn socket_of(&self, position: Vec2) -> Option<usize> {
-        let from_corner = position - self.map.region(position).min;
-
-        SOCKETS
-            .iter()
-            .position(|&socket| from_corner == Vec2::from(socket))
-    }
-
-    /// Id, position and frame of every switch of a kind in the same place.
-    fn switches(&self, name: &str, near: Vec2) -> Vec<(u32, Vec2, u8)> {
+    /// Id, position and frame of every object of a kind that belongs to the same
+    /// puzzle: in the same room, or on the same land.
+    fn group(&self, name: &str, near: Vec2) -> Vec<(u32, Vec2, u8)> {
         let region = self.map.region(near);
+        let outdoors = self.outdoors(near);
+        let land = land_centre(near);
 
         self.map
             .objects()
             .iter()
-            .filter(|object| object.name == name && region.contains(object.position))
+            .filter(|object| {
+                object.name == name
+                    && region.contains(object.position)
+                    && (!outdoors || land_centre(object.position) == land)
+            })
             .map(|object| (object.id, object.position, object.frame))
             .collect()
+    }
+
+    fn object_at(&self, id: u32) -> Option<&Object> {
+        self.map.objects().iter().find(|object| object.id == id)
+    }
+
+    pub(crate) fn switch(&mut self, id: u32, frame: u8) {
+        if self
+            .object_at(id)
+            .is_none_or(|object| object.frame == frame)
+        {
+            return;
+        }
+
+        let change = Change::Switched(id, frame);
+
+        self.apply(change.clone());
+        self.changes.push(change);
+    }
+
+    /// Changes what a puzzle object remembers and says so.
+    pub(crate) fn remember(&mut self, id: u32, change: impl FnOnce(&mut crate::Riddle)) {
+        let Some(object) = self.map.object_by_id(id) else {
+            return;
+        };
+
+        change(&mut object.riddle);
+
+        let riddle = object.riddle.clone();
+
+        self.changes.push(Change::Riddle(id, riddle));
+    }
+
+    /// Feedback for a hit that changed nothing to look at.
+    pub(crate) fn twitch(&mut self, id: u32) {
+        self.changes.push(Change::Struck(id));
+    }
+
+    /// A puzzle paid out: a big chest appears.
+    fn reward(&mut self, at: Vec2) {
+        self.spawn(CHEST, at, 0);
+        self.changes.push(Change::Solved(at));
     }
 
     /// Grants the seal and lays out the tower's chests at the player's feet.
@@ -274,45 +241,19 @@ impl World {
             return;
         };
 
-        self.set_gear(seal.category, seal.item);
-        self.open_big_chest(at);
+        self.equip(seal.category, seal.item);
 
-        for _ in 0..SMALL_CHESTS {
-            let (item, count) = loot::small_chest(self.character.lands);
-
-            self.drop_item(item.to_owned(), count, at);
+        for (x, y) in SMALL_CHESTS {
+            self.spawn(CHEST_SMALL, at + Vec2::new(x, y), 0);
         }
+
+        self.reward(at + TOWER_CHEST);
     }
 
-    fn open_big_chest(&mut self, at: Vec2) {
-        let mut rng = self.rng;
-        let found = loot::big_chest(
-            |category| self.owns(category),
-            |name| self.map.objects().iter().any(|object| object.name == name),
-            self.character.lands,
-            &mut rng,
-        );
-
-        self.rng = rng;
-
-        match found {
-            Some((category, item)) => self.set_gear(category, item),
-            None => self.drop_item(SPIRIT_ORB.to_owned(), 1, at),
-        }
+    /// The area of a player's body.
+    pub(crate) fn body_of(&self, player: PlayerId) -> Option<Area> {
+        self.players
+            .get(&player)
+            .map(|player| self.body.at(player.position))
     }
-
-    fn switch(&mut self, id: u32, frame: u8) {
-        let change = Change::Switched(id, frame);
-
-        self.apply(change.clone());
-        self.changes.push(change);
-    }
-}
-
-/// What a socket holding `item` shows.
-fn frame_of(item: &str) -> u8 {
-    OFFERINGS
-        .iter()
-        .position(|&offering| offering == item)
-        .map_or(0, |place| place as u8 + 1)
 }

@@ -1,13 +1,13 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    Area, COIN, Change, Character, Command, DIG_SPOT, Door, Inventory, Job, Kind, MAP_TILES, Map,
-    NOTHING, Object, PlayerId, REACH, Room, TICK, Tile, Vec2, World, damage, vec2,
+    Area, COIN, Change, Character, Command, Door, Inventory, Job, Kind, MAP_TILES, Map, Object,
+    PlayerId, REACH, Room, TICK, Tile, Upkeep, Vec2, World, damage, vec2,
 };
 
-const PLAYER_AT: Vec2 = vec2(100.0, 100.0);
+pub(super) const PLAYER_AT: Vec2 = vec2(100.0, 100.0);
 /// Just east of the player.
-const TREE_AT: Vec2 = vec2(116.0, 100.0);
+pub(super) const TREE_AT: Vec2 = vec2(116.0, 100.0);
 const SLOTS: usize = 2;
 /// Two swings of a basic pickaxe.
 const TREE_HEALTH: f32 = 2.0;
@@ -18,7 +18,7 @@ const BODY: Area = Area {
     max: vec2(4.0, 3.0),
 };
 
-fn tree(id: u32, position: Vec2) -> Object {
+pub(super) fn tree(id: u32, position: Vec2) -> Object {
     Object {
         id,
         name: "objTree".to_owned(),
@@ -35,10 +35,16 @@ fn tree(id: u32, position: Vec2) -> Object {
         job: None,
         storage: Vec::new(),
         door: None,
+        hidden: false,
+        riddle: Default::default(),
+        upkeep: Upkeep::default(),
+        xp: 0,
+        max_health: 0,
+        structure: false,
     }
 }
 
-fn world(objects: Vec<Object>) -> (World, PlayerId) {
+pub(super) fn world(objects: Vec<Object>) -> (World, PlayerId) {
     let tiles = vec![
         Tile {
             ground: 1,
@@ -56,7 +62,7 @@ fn world(objects: Vec<Object>) -> (World, PlayerId) {
     (world, id)
 }
 
-fn swing(id: PlayerId, aim: Vec2) -> BTreeMap<PlayerId, Command> {
+pub(super) fn swing(id: PlayerId, aim: Vec2) -> BTreeMap<PlayerId, Command> {
     BTreeMap::from([(
         id,
         Command {
@@ -67,7 +73,7 @@ fn swing(id: PlayerId, aim: Vec2) -> BTreeMap<PlayerId, Command> {
 }
 
 /// One tick as the server runs it.
-fn tick(world: &mut World, commands: &BTreeMap<PlayerId, Command>) {
+pub(super) fn tick(world: &mut World, commands: &BTreeMap<PlayerId, Command>) {
     world.step(commands);
     world.gather(commands);
 }
@@ -91,10 +97,11 @@ fn a_tree_falls_after_enough_swings_and_its_wood_is_picked_up() {
 
     assert!(world.map().objects().is_empty());
     assert!(world.drops().is_empty());
-    assert_eq!(
-        world.inventory().slots[0],
-        Some(("Forager.wood".to_owned(), 2))
-    );
+
+    let (item, count) = world.inventory().slots[0].as_ref().unwrap();
+
+    assert_eq!(item, "Forager.wood");
+    assert!((2..=3).contains(count));
 }
 
 #[test]
@@ -301,6 +308,9 @@ fn a_door_leads_in_and_back_to_where_one_stood() {
     };
     let entry = vec2(2100.0, 100.0);
     let room = Room {
+        zones: Vec::new(),
+        instances: BTreeMap::new(),
+        large: Default::default(),
         area: inside,
         entry,
         layers: Vec::new(),
@@ -319,23 +329,6 @@ fn a_door_leads_in_and_back_to_where_one_stood() {
 
     assert!(world.use_object(id, 1));
     assert_eq!(world.player(id).unwrap().position, PLAYER_AT);
-}
-
-#[test]
-fn a_dig_spot_gives_sand_and_one_find_once() {
-    let spot = Object {
-        name: DIG_SPOT.to_owned(),
-        kind: Kind::Other,
-        solid: false,
-        ..tree(0, TREE_AT)
-    };
-    let (mut world, id) = world(vec![spot]);
-
-    assert!(world.use_object(id, 0));
-    assert!(!world.use_object(id, 0));
-    assert!(world.map().objects().is_empty());
-    assert_eq!(world.drops().len(), 2);
-    assert_eq!(world.drops()[0].item, "Forager.sand");
 }
 
 #[test]
@@ -377,22 +370,22 @@ fn broken_rock(frame: u8, skills: &[u16], seed: u64) -> Vec<(String, u32)> {
 }
 
 #[test]
-fn a_rock_gives_the_ore_it_shows_and_more_with_skills() {
-    let stacks = |frame, skills: &[u16]| {
-        let mut loot = broken_rock(frame, skills, 0);
+fn a_rock_gives_the_ore_it_shows_within_the_range_and_more_with_skills() {
+    let amounts = |frame, skills: &[u16], item: &str| {
+        let wanted = format!("Forager.{item}");
+        let seen: BTreeSet<u32> = (0..200)
+            .flat_map(|seed| broken_rock(frame, skills, seed))
+            .filter(|(found, _)| *found == wanted)
+            .map(|(_, count)| count)
+            .collect();
 
-        loot.retain(|(item, _)| item.ends_with("ore") || item.ends_with("coal"));
-
-        loot
+        seen.into_iter().collect::<Vec<_>>()
     };
-    let named = |item: &str, count| (format!("Forager.{item}"), count);
 
-    assert_eq!(stacks(2, &[]), [named("ironore", 2)]);
-    assert_eq!(stacks(7, &[]), [named("coal", 2)]);
-    assert_eq!(
-        stacks(5, &[38, 39]),
-        [named("goldore", 3), named("coal", 1)]
-    );
+    assert_eq!(amounts(2, &[], "ironore"), [2, 3, 4]);
+    assert_eq!(amounts(7, &[], "coal"), [2, 3, 4]);
+    assert_eq!(amounts(5, &[38, 39], "goldore"), [3, 4, 5]);
+    assert_eq!(amounts(5, &[38, 39], "coal"), [2, 3, 4]);
 }
 
 #[test]
@@ -409,204 +402,6 @@ fn a_gem_turns_up_now_and_then_and_more_often_for_a_prospector() {
         (35..90).contains(&prospecting),
         "15 % of 400 is 60, got {prospecting}"
     );
-}
-
-/// A switch of the puzzle `name` with its number in the sprite.
-fn switch(id: u32, name: &str, number: u32, position: Vec2) -> Object {
-    Object {
-        name: name.to_owned(),
-        sprite: Some(format!("{name}{number}")),
-        kind: Kind::Other,
-        solid: false,
-        ..tree(id, position)
-    }
-}
-
-fn frames(world: &World) -> Vec<u8> {
-    world.map().objects().iter().map(|o| o.frame).collect()
-}
-
-#[test]
-fn pillars_pushed_in_order_pay_once_and_a_wrong_one_starts_over() {
-    let pillars = (0..4)
-        .map(|i| switch(i, "objPushDownPillar", i + 1, TREE_AT))
-        .collect();
-    let (mut world, id) = world(pillars);
-
-    world.use_object(id, 0);
-    world.use_object(id, 2);
-
-    assert_eq!(world.pillars(), 0, "the third is not next");
-    assert_eq!(frames(&world), [0; 4]);
-
-    for pillar in 0..4 {
-        world.use_object(id, pillar);
-    }
-
-    let paid = winnings(&world);
-
-    world.use_object(id, 0);
-
-    assert_eq!(world.pillars(), 4);
-    assert_eq!(paid, 1, "one big chest");
-    assert_eq!(winnings(&world), paid);
-}
-
-/// What was won: cosmetics worn and items lying about.
-fn winnings(world: &World) -> usize {
-    let cosmetics = world
-        .gear()
-        .filter(|(category, item)| !category.contains("Seal") && *item != NOTHING)
-        .count();
-
-    cosmetics + world.drops().len()
-}
-
-/// A world whose only building, object 0, holds `switches`.
-fn indoors(switches: Vec<Object>) -> (World, PlayerId) {
-    let tower = Object {
-        kind: Kind::Other,
-        solid: false,
-        door: Some(Door::Into(0)),
-        ..tree(0, TREE_AT)
-    };
-    let (mut world, id) = world(vec![tower]);
-    let room = Room {
-        area: Area {
-            min: vec2(2000.0, 0.0),
-            max: vec2(2800.0, 800.0),
-        },
-        entry: vec2(2100.0, 100.0),
-        layers: Vec::new(),
-        decor: Vec::new(),
-    };
-
-    world.map_mut().add_room(room, switches);
-    world.use_object(id, 0);
-
-    (world, id)
-}
-
-#[test]
-fn a_lantern_turns_its_neighbours_and_darkness_solves() {
-    // A row of three: the middle one reaches both ends.
-    let lanterns = (0..3)
-        .map(|i| {
-            let at = vec2(2084.0 + 16.0 * i as f32, 100.0);
-
-            switch(1 + i, "objVolcanoPushDownPillar", 0, at)
-        })
-        .collect();
-    let (mut world, id) = indoors(lanterns);
-
-    world.use_object(id, 1);
-
-    assert_eq!(frames(&world)[1..], [3, 3, 0]);
-    assert!(!world.owns("Forager.SealEight"));
-
-    world.use_object(id, 1);
-    world.use_object(id, 2);
-
-    assert!(world.owns("Forager.SealEight"));
-    // Four small chests, five coins for the one land.
-    assert_eq!(
-        world
-            .drops()
-            .iter()
-            .filter(|d| d.item == COIN && d.count == 5)
-            .count(),
-        4
-    );
-}
-
-#[test]
-fn terminals_solve_at_the_code_read_left_to_right() {
-    // Listed right to left, so that order of placement cannot pass for position.
-    let terminals = (0..5)
-        .map(|i| {
-            let at = vec2(2116.0 - 8.0 * i as f32, 100.0);
-
-            switch(1 + i, "objComputerTerminal", 0, at)
-        })
-        .collect();
-    let (mut world, id) = indoors(terminals);
-    let code = [4, 2, 3, 1, 3];
-
-    for (terminal, presses) in (1..=5).rev().zip(code) {
-        assert!(!world.owns("Forager.SealSeven"));
-
-        for _ in 0..presses {
-            world.use_object(id, terminal);
-        }
-    }
-
-    assert!(world.owns("Forager.SealSeven"));
-
-    let paid = world.drops().len();
-
-    world.use_object(id, 1);
-
-    assert_eq!(world.drops().len(), paid, "a seal is earned once");
-}
-
-#[test]
-fn sockets_take_the_offerings_and_give_them_back() {
-    let items = [
-        "Forager.bottledwater",
-        "Forager.key",
-        "Forager.paper",
-        "Forager.fish",
-    ];
-    // Left, up, right and down of the room's middle, as the tower has them.
-    let places = [
-        (288.0, 384.0),
-        (368.0, 312.0),
-        (448.0, 384.0),
-        (368.0, 456.0),
-    ];
-    let sockets = (1..)
-        .zip(places)
-        .map(|(id, (x, y))| switch(id, "objGemSocketPillar", 0, vec2(2000.0 + x, y)))
-        .collect();
-    let (mut world, id) = indoors(sockets);
-    let at = |place: (f32, f32)| vec2(2000.0 + place.0, place.1);
-    let mut inventory = Inventory::empty(8);
-
-    for item in items {
-        assert!(inventory.add(item, 1));
-    }
-
-    world.set_inventory(inventory);
-    world.place(id, at(places[0]));
-    world.use_object(id, 1);
-
-    assert_eq!(world.sockets()[0], items[0]);
-    assert_eq!(world.stock(items[0]), 0);
-
-    // On to the next one held, which returns the first.
-    world.use_object(id, 1);
-
-    assert_eq!(world.sockets()[0], items[1]);
-    assert_eq!(world.stock(items[0]), 1);
-
-    for _ in 0..3 {
-        world.use_object(id, 1);
-    }
-
-    assert_eq!(world.sockets()[0], NOTHING);
-    assert_eq!(world.stock(items[3]), 1);
-
-    for (socket, place) in places.into_iter().enumerate() {
-        world.place(id, at(place));
-
-        for _ in 0..4 {
-            if world.sockets()[socket] != items[socket] {
-                world.use_object(id, socket as u32 + 1);
-            }
-        }
-    }
-
-    assert!(world.owns("Forager.SealSix"));
 }
 
 #[test]

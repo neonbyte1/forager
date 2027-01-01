@@ -1,9 +1,9 @@
 //! Reach, damage, and where what is picked up goes.
 
-use glam::Vec2;
+use glam::{IVec2, Vec2};
 
 use crate::craft::{Job, Storage};
-use crate::map::{Kind, Object};
+use crate::map::{Dirt, Kind, Object, Riddle, Upkeep};
 use crate::stats::{Character, skill};
 
 /// What the better pickaxes do per swing; any other does one damage.
@@ -52,6 +52,8 @@ pub struct Drop {
     pub item: String,
     pub count: u32,
     pub position: Vec2,
+    /// Comes to the players by itself after a moment.
+    pub collect: bool,
 }
 
 /// What the players own together. Slots keep their places, as in the original.
@@ -115,11 +117,29 @@ pub enum Change {
     Station(u32, Job),
     /// A vault's content changed.
     Storage(u32, Storage),
+    /// A tile was dug up.
+    Dug(IVec2, Dirt),
+    /// A piece of gear was put on, by category and item.
+    Equipped(String, String),
+    /// Something new turned up.
+    Spawned(Object),
+    /// A structure's droid, boost, rest or offer changed.
+    Upkeep(u32, Upkeep),
+    /// A puzzle object remembers something else.
+    Riddle(u32, Riddle),
+    /// A pushed cube slid on.
+    Moved(u32, Vec2),
+    /// A puzzle paid out here.
+    Solved(Vec2),
+    /// The dungeon room of this number is as on entering again.
+    Reset(u32),
 }
 
 /// Whether [`World::use_object`](crate::World::use_object) does something with it.
 pub fn usable(object: &Object) -> bool {
-    object.door.is_some() || object.name == DIG_SPOT || crate::puzzle::is_switch(&object.name)
+    object.door.is_some()
+        || crate::puzzle::is_switch(&object.name)
+        || [crate::boon::OBELISK, crate::boon::SHRINE].contains(&object.name.as_str())
 }
 
 /// The object a player at `player` means by `aim`: something to break or to use.
@@ -127,7 +147,12 @@ pub(crate) fn target(objects: &[Object], player: Vec2, aim: Vec2) -> Option<usiz
     objects
         .iter()
         .enumerate()
-        .filter(|(_, object)| breakable(object) || object.job.is_some() || usable(object))
+        .filter(|(_, object)| {
+            breakable(object)
+                || object.job.is_some()
+                || usable(object)
+                || crate::puzzle::hittable(&object.name)
+        })
         .filter(|(_, object)| object.area().distance(player) <= REACH)
         .map(|(index, object)| (index, object.area().distance(aim)))
         .filter(|&(_, distance)| distance <= AIM_SLACK)

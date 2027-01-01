@@ -11,6 +11,8 @@ use crate::sprite::{Animation, texture};
 
 const BRIDGE_SPRITE: &str = "sprBridge";
 const WATER_SPRITE: &str = "sprWaterTile";
+/// Without and with water.
+const DIRT_SPRITES: [&str; 2] = ["sprDirt", "sprDirtIrrigated"];
 /// How far below its ground tile the cliff face is drawn. Judged by eye: the game
 /// draws the ground from code.
 const CLIFF_DROP: f32 = 8.0;
@@ -31,15 +33,21 @@ pub struct Scenery {
     colors: BTreeMap<String, Color>,
     water: Option<Animation>,
     bridge: Option<Animation>,
+    dirt: Vec<Animation>,
     /// The tilesets rooms are built from.
     room_tiles: BTreeMap<String, Vec<Texture2D>>,
 }
 
 impl Scenery {
-    pub fn load(assets: &mut Assets, map: &Map) -> Result<Self> {
+    pub fn load<'a>(
+        assets: &mut Assets,
+        map: &'a Map,
+        spawnable: impl Iterator<Item = &'a Object>,
+    ) -> Result<Self> {
         let mut tilesets = BTreeMap::new();
         let mut water = None;
         let mut bridge = None;
+        let mut dirt = Vec::new();
 
         // Open ground has no tiles and needs none of this.
         if map.tile(0, 0).is_some() {
@@ -49,12 +57,17 @@ impl Scenery {
 
             water = Some(Animation::load(assets, WATER_SPRITE)?);
             bridge = Some(Animation::load(assets, BRIDGE_SPRITE)?);
+
+            for sprite in DIRT_SPRITES {
+                dirt.push(Animation::load(assets, sprite)?);
+            }
         }
 
         let decor = map.rooms().iter().flat_map(|room| &room.decor);
         let names: BTreeSet<&String> = map
             .objects()
             .iter()
+            .chain(spawnable)
             .filter_map(|object| object.sprite.as_ref())
             .chain(decor.map(|(sprite, _)| sprite))
             .collect();
@@ -91,6 +104,7 @@ impl Scenery {
             colors,
             water,
             bridge,
+            dirt,
         })
     }
 
@@ -189,6 +203,21 @@ impl Scenery {
             }
         }
 
+        for (cell, tile) in map.dirt() {
+            if let Some(animation) = self.dirt.get(usize::from(tile.irrigated)) {
+                // The dirt sprite's origin is its centre.
+                let centre = (cell.as_vec2() + 0.5) * TILE;
+
+                animation.draw(
+                    tile.frame.into(),
+                    centre - view.point(),
+                    scale,
+                    false,
+                    WHITE,
+                );
+            }
+        }
+
         if let Some(bridge) = &self.bridge {
             for cell in map.bridges() {
                 // The bridge sprite's origin is its centre.
@@ -202,8 +231,10 @@ impl Scenery {
     /// Whether any part of the object is in `view`. Its position alone would hide
     /// tall things while most of them is still on screen.
     pub fn visible(&self, object: &Object, view: Rect) -> bool {
-        self.animation(object)
-            .is_some_and(|animation| animation.bounds(object.position).overlaps(&view))
+        !object.hidden
+            && self
+                .animation(object)
+                .is_some_and(|animation| animation.bounds(object.position).overlaps(&view))
     }
 
     /// The colour of what flies off an object with this sprite.
@@ -244,7 +275,7 @@ impl Scenery {
         );
     }
 
-    fn animation(&self, object: &Object) -> Option<&Animation> {
+    pub fn animation(&self, object: &Object) -> Option<&Animation> {
         object
             .sprite
             .as_ref()

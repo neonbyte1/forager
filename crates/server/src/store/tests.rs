@@ -5,7 +5,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use forager_save::{Field, SaveFile, Value};
-use forager_sim::{Change, PICKAXE, Vec2, World, vec2};
+use forager_sim::{
+    Area, BRAZIER, CHEST, CHEST_SMALL, Change, Clock, Command, DIG_SPOT, Dirt, Finds, ICE,
+    Inventory, Kind, Object, PICKAXE, PlayerId, ROOM_OBJECTS, Room, Species, Toolbar, Vec2, World,
+    vec2,
+};
 
 use super::{KEPT_BACKUPS, StoreError, check_slot, open_slot};
 use crate::furnish::stocked;
@@ -16,7 +20,7 @@ const MOVED: Vec2 = vec2(120.0, 90.0);
 const MAP_TILES: usize = 84 * 84;
 const ARRAY: u8 = 0x10;
 const RECORDS: u8 = 0x11;
-const KEYS: [(&str, u8); 27] = [
+const KEYS: [(&str, u8); 66] = [
     ("Coins", 0x0b),
     ("InventorySize", 0x01),
     ("InventoryData", ARRAY),
@@ -44,6 +48,45 @@ const KEYS: [(&str, u8); 27] = [
     ("Category", 0x0b),
     ("Puzzles", ARRAY),
     ("Item", 0x0b),
+    ("Dirt", RECORDS),
+    ("Sprite", 0x0b),
+    ("Image", 0x01),
+    ("AttackSpeed", 0x08),
+    ("MaxSpeed", 0x08),
+    ("ToolbarSelected", 0x01),
+    ("HP", 0x01),
+    ("Energy", 0x08),
+    ("EnergyDrain", 0x08),
+    ("Buffs", ARRAY),
+    ("Droids", ARRAY),
+    ("AssignedDroids", 0x03),
+    ("Droid", 0x04),
+    ("MaxHP", 0x08),
+    ("Experience", 0x05),
+    ("Rainbow", 0x05),
+    ("Pet", 0x05),
+    ("Dye", 0x05),
+    ("Enemy", 0x0b),
+    ("DeathCount", 0x03),
+    ("MaxHP", 0x01),
+    ("Experience", 0x08),
+    ("ExperienceGain", 0x08),
+    ("ExperienceCap", 0x08),
+    ("Solved", 0x0a),
+    ("Socket", 0x12),
+    ("Melt", 0x08),
+    ("Down", 0x0a),
+    ("Puzzle", 0x0a),
+    ("GameTimer", 0x05),
+    ("LightState", 0x01),
+    ("Speed", 0x08),
+    ("Killed", 0x0a),
+    ("CraftInf", 0x0a),
+    ("Scroll", 0x05),
+    ("Cooldown", 0x05),
+    ("Chests", ARRAY),
+    ("Secrets", ARRAY),
+    ("ChestsOpened", 0x01),
 ];
 
 /// An uncompressed file with the key table and empty chunks.
@@ -115,7 +158,18 @@ pub(crate) fn slot_folder(name: &str) -> PathBuf {
         GLOBALS,
         vec![
             ("Coins", text("5.5")),
-            ("Puzzles", array(vec![Value::U8(1), Value::U8(6)])),
+            (
+                "Puzzles",
+                array([1, 0, 6, 0, 0, 1, 0].map(Value::U8).to_vec()),
+            ),
+            ("GameTimer", Value::I32(100)),
+            ("LightState", Value::U8(3)),
+            ("Droids", array(vec![Value::U16(3)])),
+            ("AssignedDroids", Value::U16(0)),
+            ("DeathCount", Value::U16(2)),
+            ("Chests", array(vec![Value::I32(100_260)])),
+            ("Secrets", array(Vec::new())),
+            ("ChestsOpened", Value::U8(1)),
         ],
     );
 
@@ -137,6 +191,16 @@ pub(crate) fn slot_folder(name: &str) -> PathBuf {
         vec![
             ("Position", point(START.x, START.y)),
             ("InventorySize", Value::U8(2)),
+            ("HP", Value::U8(2)),
+            ("Experience", Value::F32(0.0)),
+            ("ExperienceGain", Value::F32(0.0)),
+            ("ExperienceCap", Value::F32(80.0)),
+            ("Energy", Value::F32(30.0)),
+            ("EnergyDrain", Value::F32(30.0)),
+            ("Buffs", array(vec![Value::U16(0); 21])),
+            ("AttackSpeed", Value::F32(27.0)),
+            ("MaxSpeed", Value::F32(1.005)),
+            ("ToolbarSelected", Value::U8(0)),
             ("GearData", Value::Records(vec![pickaxe])),
             ("InventoryData", array(ids)),
             ("InventoryCounts", array(vec![text("4"), text("0")])),
@@ -171,6 +235,7 @@ pub(crate) fn slot_folder(name: &str) -> PathBuf {
             ("CraftOrig", id(".")),
             ("CraftCount", text("0")),
             ("CraftTime", Value::I32(0)),
+            ("Droid", Value::I16(-4)),
         ],
     );
     let vault = fields(
@@ -194,6 +259,7 @@ pub(crate) fn slot_folder(name: &str) -> PathBuf {
             ("Herbs", Value::Records(Vec::new())),
             ("Entities", Value::Records(Vec::new())),
             ("DigSpots", Value::Records(Vec::new())),
+            ("Dirt", Value::Records(Vec::new())),
             ("Resources", Value::Records(vec![lying])),
         ],
     );
@@ -239,7 +305,7 @@ fn progress_is_found_again_and_the_source_is_left_alone() {
     world.apply(Change::Removed(0));
     world.apply(Change::Taken(0));
     world.drop_item("Forager.fiber".to_owned(), 7, vec2(8.0, 9.0));
-    store.save(&world, MOVED).unwrap();
+    store.save(&world, MOVED, None).unwrap();
 
     let slot = open_slot(&source, Some(&destination)).unwrap();
 
@@ -267,8 +333,8 @@ fn earlier_states_are_kept_up_to_a_limit() {
         inventory.coins = f64::from(run);
         world.set_inventory(inventory);
         // Twice in one run makes one backup.
-        store.save(&world, START).unwrap();
-        store.save(&world, START).unwrap();
+        store.save(&world, START, None).unwrap();
+        store.save(&world, START, None).unwrap();
     }
 
     let coins = |folder: &Path| {
@@ -308,7 +374,7 @@ fn a_job_under_way_and_the_vault_it_used_are_found_again() {
         world.step(&std::collections::BTreeMap::new());
     }
 
-    store.save(&world, START).unwrap();
+    store.save(&world, START, None).unwrap();
 
     let (again, _) = world_of(open_slot(&source, Some(&destination)).unwrap());
     let job = again.map().objects()[1].job.clone().unwrap();
@@ -319,20 +385,429 @@ fn a_job_under_way_and_the_vault_it_used_are_found_again() {
     assert_eq!(again.stock("Forager.wood"), 3);
 }
 
+/// The slot's world with a room holding two small chests beside it.
+fn with_chests(source: &Path, destination: &Path) -> (World, super::Store, PlayerId) {
+    let mut slot = open_slot(source, Some(destination)).unwrap();
+    let corner = vec2(2000.0, 0.0);
+    let area = Area {
+        min: corner,
+        max: corner + Vec2::splat(400.0),
+    };
+    let mut room = Room {
+        area,
+        zones: vec![area],
+        ..Room::default()
+    };
+    let chests = [(ROOM_OBJECTS, 100_260), (ROOM_OBJECTS + 1, 100_261)]
+        .map(|(id, instance)| {
+            room.instances.insert(id, instance);
+
+            Object {
+                id,
+                name: CHEST_SMALL.to_owned(),
+                sprite: None,
+                frame: 0,
+                position: corner + Vec2::splat(100.0),
+                health: 10.0,
+                kind: Kind::Other,
+                extent: Area {
+                    min: Vec2::splat(-8.0),
+                    max: Vec2::splat(8.0),
+                },
+                solid: true,
+                job: None,
+                storage: Vec::new(),
+                door: None,
+                hidden: false,
+                riddle: Default::default(),
+                upkeep: Default::default(),
+                xp: 0,
+                max_health: 0,
+                structure: false,
+            }
+        })
+        .to_vec();
+
+    slot.map.add_room(room, chests);
+
+    let (mut world, store) = world_of(slot);
+    let player = world.join(corner + vec2(100.0, 120.0));
+
+    (world, store, player)
+}
+
+#[test]
+fn an_opened_chest_of_a_room_is_listed_and_stays_gone() {
+    let folder = slot_folder("chests");
+    let (source, destination) = (folder.join("source"), folder.join("played"));
+    let (mut world, mut store, player) = with_chests(&source, &destination);
+    let there = |world: &World, id: u32| world.map().objects().iter().any(|o| o.id == id);
+
+    // Opened before the save was made.
+    assert!(!there(&world, ROOM_OBJECTS));
+    assert!(world.use_object(player, ROOM_OBJECTS + 1));
+    store.save(&world, START, None).unwrap();
+
+    let (again, ..) = with_chests(&source, &destination);
+
+    assert!(!there(&again, ROOM_OBJECTS + 1));
+    assert_eq!(
+        again.finds(),
+        &Finds {
+            chests: vec![100_260, 100_261],
+            secrets: Vec::new(),
+            chests_opened: 2,
+        }
+    );
+}
+
 #[test]
 fn puzzle_progress_is_found_again() {
     let folder = slot_folder("puzzles");
     let (source, destination) = (folder.join("source"), folder.join("played"));
     let (mut world, mut store) = world_of(open_slot(&source, Some(&destination)).unwrap());
 
-    assert_eq!(world.pillars(), 1);
+    assert_eq!(world.puzzles(), [1, 0, 6, 0, 0, 1, 0]);
+    assert_eq!(world.clock(), Clock::new(3, 100).unwrap());
 
-    world.set_pillars(3);
+    world.set_puzzles([3, 2, 6, 12, 5, 1, 4]);
+    world.set_clock(Clock::new(0, 7).unwrap());
     world.set_gear(PICKAXE, "Forager.skullpickaxe");
-    store.save(&world, START).unwrap();
+    store.save(&world, START, None).unwrap();
 
     let (again, _) = world_of(open_slot(&source, Some(&destination)).unwrap());
 
-    assert_eq!(again.pillars(), 3);
+    assert_eq!(again.puzzles(), [3, 2, 6, 12, 5, 1, 4]);
+    assert_eq!(again.clock(), Clock::new(0, 7).unwrap());
     assert_eq!(again.tool(), "Forager.skullpickaxe");
+}
+
+#[test]
+fn what_gear_changed_and_what_was_dug_are_found_again() {
+    let folder = slot_folder("gear");
+    let (source, destination) = (folder.join("source"), folder.join("played"));
+    let (mut world, mut store) = world_of(open_slot(&source, Some(&destination)).unwrap());
+    let dug = forager_sim::cell(vec2(40.0, 200.0));
+    let dirt = Dirt {
+        irrigated: true,
+        frame: 0,
+    };
+
+    for item in ["Forager.slimegloves", "Forager.slimeboots"] {
+        let category = if item.ends_with("gloves") {
+            "Forager.Gloves"
+        } else {
+            "Forager.Boots"
+        };
+
+        world.apply(Change::Equipped(category.to_owned(), item.to_owned()));
+    }
+
+    world.apply(Change::Dug(dug, dirt));
+    world.lay("Forager.brick".to_owned(), 1, vec2(8.0, 8.0), true);
+    store.save(&world, START, Some(3)).unwrap();
+
+    let slot = open_slot(&source, Some(&destination)).unwrap();
+
+    assert_eq!(slot.toolbar.selected, 3);
+    assert_eq!(slot.map.dirt_at(dug), Some(dirt));
+    assert_eq!(slot.character.attack_ticks, world.character().attack_ticks);
+    assert_eq!(slot.character.max_speed, world.character().max_speed);
+    assert!(
+        slot.drops
+            .iter()
+            .any(|drop| drop.0 == "Forager.brick" && drop.3)
+    );
+}
+
+#[test]
+fn hearts_buffs_and_droids_are_found_again() {
+    let folder = slot_folder("living");
+    let (source, destination) = (folder.join("source"), folder.join("played"));
+    let (mut world, mut store) = world_of(open_slot(&source, Some(&destination)).unwrap());
+    let player = world.join(START);
+    let mut vitals = *world.vitals();
+
+    assert_eq!((vitals.hp, vitals.energy), (2, 30.0));
+
+    vitals.hp = 1;
+    vitals.energy = 12.5;
+    vitals.buffs[2] = 900;
+    world.set_vitals(vitals);
+    assert!(world.toggle_droid(player, 1));
+    store.save(&world, START, None).unwrap();
+
+    let (again, _) = world_of(open_slot(&source, Some(&destination)).unwrap());
+
+    assert_eq!(again.vitals(), &vitals);
+    assert_eq!(again.map().objects()[1].upkeep.droid, Some(3));
+    assert_eq!((again.droids().len(), again.assigned_droids()), (0, 1));
+}
+
+/// The slot with a skeleton standing beside the start.
+fn slot_with_enemy(name: &str) -> PathBuf {
+    let folder = slot_folder(name);
+    let file = folder.join("source").join(OVERWORLD_FILE);
+    let mut overworld = SaveFile::parse(&fs::read(&file).unwrap()).unwrap();
+    let skeleton = fields(
+        &overworld,
+        vec![
+            ("Name", text("objSkeleton")),
+            ("Position", point(START.x + 20.0, START.y)),
+            ("HP", Value::F32(3.0)),
+            ("MaxHP", Value::F32(6.0)),
+            ("Experience", Value::I32(6)),
+            ("Enemy", text("Forager.coal")),
+        ],
+    );
+    let key = overworld.key("Entities", Value::Records(Vec::new()).kind());
+    let zone = overworld.chunk_mut(ZONE_DATA).unwrap().fields_mut();
+
+    zone.iter_mut()
+        .find(|field| Some(field.key) == key)
+        .unwrap()
+        .value = Value::Records(vec![skeleton]);
+    fs::write(file, overworld.to_bytes().unwrap()).unwrap();
+
+    folder
+}
+
+#[test]
+fn enemies_of_the_save_keep_their_wounds_and_stay_dead() {
+    let folder = slot_with_enemy("enemies");
+    let (source, destination) = (folder.join("source"), folder.join("played"));
+    let untouched = files(&source);
+    let (mut world, mut store) = world_of(open_slot(&source, Some(&destination)).unwrap());
+
+    assert_eq!(world.enemies().len(), 1);
+    assert_eq!(world.enemies()[0].health, 3.0);
+
+    // Nothing happened, so nothing is to differ.
+    store.save(&world, START, None).unwrap();
+    assert_eq!(files(&destination), untouched);
+
+    let player = world.join(START);
+    let mut vitals = *world.vitals();
+
+    // A character saved while dead comes back whole, and the death is counted.
+    assert!(world.hurt_player(player, vitals.hp));
+    store.save(&world, START, None).unwrap();
+
+    let (again, _) = world_of(open_slot(&source, Some(&destination)).unwrap());
+    let game = SaveFile::parse(&fs::read(destination.join(GAME_FILE)).unwrap()).unwrap();
+    let globals = game.chunk(GLOBALS).unwrap().fields();
+
+    assert_eq!(game.value(globals, "DeathCount"), Some(&Value::U16(3)));
+    vitals.hp = vitals.max_hp;
+    assert_eq!(again.vitals().hp, vitals.hp);
+    assert_eq!(again.enemies()[0].health, 3.0);
+
+    world.set_toolbar(Toolbar::default());
+
+    let aim = world.enemies()[0].position;
+    let commands = std::collections::BTreeMap::from([(
+        player,
+        Command {
+            direction: Vec2::ZERO,
+            swing: Some(aim),
+        },
+    )]);
+
+    // The player is back after three seconds and swings until the skeleton falls.
+    for _ in 0..600 {
+        world.step(&commands);
+        world.gather(&commands);
+    }
+
+    assert!(
+        world
+            .enemies()
+            .iter()
+            .all(|enemy| enemy.species != Species::Skeleton)
+    );
+    store.save(&world, START, None).unwrap();
+
+    let (again, _) = world_of(open_slot(&source, Some(&destination)).unwrap());
+
+    assert!(again.enemies().is_empty());
+}
+
+/// The puzzle objects of [`slot_with_puzzles`] and where each stands.
+const STATUE_AT: Vec2 = vec2(400.0, 400.0);
+const BRAZIER_AT: Vec2 = vec2(430.0, 400.0);
+const LANTERN_AT: Vec2 = vec2(460.0, 400.0);
+const FROZEN_AT: Vec2 = vec2(490.0, 400.0);
+const SKULL_AT: Vec2 = vec2(520.0, 400.0);
+const SPOT_AT: Vec2 = vec2(552.0, 408.0);
+
+/// The slot with puzzles that are not solved yet.
+fn slot_with_puzzles(name: &str) -> PathBuf {
+    let folder = slot_folder(name);
+    let file = folder.join("source").join(OVERWORLD_FILE);
+    let mut overworld = SaveFile::parse(&fs::read(&file).unwrap()).unwrap();
+    let id = |name: &str| Value::Id(name.as_bytes().to_vec());
+    let record = |name: &str, at: Vec2, extra: Vec<(&str, Value)>| {
+        let mut values = vec![
+            ("Name", text(name)),
+            ("Position", point(at.x, at.y)),
+            ("Image", Value::U8(0)),
+            ("Solved", Value::Bool(0)),
+            ("Socket", id(".")),
+        ];
+
+        values.extend(extra);
+
+        fields(&overworld, values)
+    };
+    let mut skull = record(CHEST_SMALL, SKULL_AT, Vec::new());
+
+    skull.extend(fields(
+        &overworld,
+        vec![("Sprite", text("sprTreasureChestSkull"))],
+    ));
+
+    let puzzles = vec![
+        record("objSleepingStatue", STATUE_AT, Vec::new()),
+        record(BRAZIER, BRAZIER_AT, Vec::new()),
+        record(
+            "objVolcanoPushDownPillar",
+            LANTERN_AT,
+            vec![("Down", Value::Bool(0))],
+        ),
+        record("objFrozenChest", FROZEN_AT, vec![("Melt", Value::F32(ICE))]),
+        skull,
+    ];
+    let spot = fields(
+        &overworld,
+        vec![
+            ("Position", point(SPOT_AT.x, SPOT_AT.y)),
+            ("Image", Value::U8(1)),
+            ("Puzzle", Value::Bool(1)),
+        ],
+    );
+
+    for (list, records) in [("Instances", puzzles), ("DigSpots", vec![spot])] {
+        let key = overworld.key(list, Value::Records(Vec::new()).kind());
+        let zone = overworld.chunk_mut(ZONE_DATA).unwrap().fields_mut();
+        let Some(Value::Records(before)) = zone
+            .iter_mut()
+            .find(|field| Some(field.key) == key)
+            .map(|field| &mut field.value)
+        else {
+            panic!("no {list}");
+        };
+
+        before.extend(records);
+    }
+
+    fs::write(file, overworld.to_bytes().unwrap()).unwrap();
+
+    folder
+}
+
+fn named<'a>(world: &'a World, name: &str) -> Vec<&'a Object> {
+    world
+        .map()
+        .objects()
+        .iter()
+        .filter(|object| object.name == name)
+        .collect()
+}
+
+/// A player of `world` at a puzzle object, and the object's id.
+fn at(world: &mut World, name: &str) -> (PlayerId, u32) {
+    let object = named(world, name)[0];
+    let (id, position) = (object.id, object.position);
+
+    (world.join(position), id)
+}
+
+#[test]
+fn what_puzzles_remember_is_found_again() {
+    let folder = slot_with_puzzles("riddles");
+    let (source, destination) = (folder.join("source"), folder.join("played"));
+    let untouched = files(&source);
+    let (mut world, mut store) = world_of(open_slot(&source, Some(&destination)).unwrap());
+
+    store.save(&world, START, None).unwrap();
+    assert_eq!(files(&destination), untouched);
+    assert!(named(&world, DIG_SPOT)[0].hidden);
+
+    world.set_prototypes(
+        [CHEST, CHEST_SMALL]
+            .map(|name| Object {
+                id: 0,
+                name: name.to_owned(),
+                sprite: None,
+                frame: 0,
+                position: Vec2::ZERO,
+                health: 10.0,
+                kind: Kind::Other,
+                extent: Default::default(),
+                solid: true,
+                job: None,
+                storage: Vec::new(),
+                door: None,
+                hidden: false,
+                riddle: Default::default(),
+                upkeep: Default::default(),
+                xp: 0,
+                max_health: 10,
+                structure: false,
+            })
+            .to_vec(),
+    );
+
+    let mut inventory = Inventory::empty(2);
+
+    assert!(inventory.add("Forager.cinderbloom", 1));
+    world.set_inventory(inventory);
+
+    let (player, statue) = at(&mut world, "objSleepingStatue");
+
+    assert!(world.offer(player, statue, "Forager.cinderbloom"));
+
+    for name in [BRAZIER, "objVolcanoPushDownPillar", CHEST_SMALL] {
+        let (player, object) = at(&mut world, name);
+
+        assert!(world.use_object(player, object));
+    }
+
+    let frozen = named(&world, "objFrozenChest")[0];
+    let (frozen, mut riddle) = (frozen.id, frozen.riddle.clone());
+
+    riddle.thawed = 33.0;
+    world.apply(Change::Riddle(frozen, riddle));
+    store.save(&world, START, None).unwrap();
+
+    let (again, _) = world_of(open_slot(&source, Some(&destination)).unwrap());
+    let one = |name| named(&again, name)[0];
+
+    assert!(one("objSleepingStatue").riddle.solved);
+    assert_eq!(one("objSleepingStatue").frame, 1);
+    assert_eq!(
+        one("objSleepingStatue").riddle.socket.as_deref(),
+        Some("Forager.cinderbloom")
+    );
+    assert!(one(BRAZIER).riddle.solved);
+    assert_eq!(one("objVolcanoPushDownPillar").frame, 3);
+    assert!(one("objVolcanoPushDownPillar").riddle.solved);
+    assert_eq!(one("objFrozenChest").riddle.thawed, 33.0);
+    assert!(named(&again, CHEST_SMALL).is_empty(), "opened");
+    assert!(named(&again, DIG_SPOT)[0].hidden);
+    // The statue's chest and the lantern's.
+    assert_eq!(named(&again, CHEST).len(), 2);
+    assert_eq!(again.puzzles()[1], 1);
+
+    let saved = SaveFile::parse(&fs::read(destination.join(OVERWORLD_FILE)).unwrap()).unwrap();
+    let zone = saved.chunk(ZONE_DATA).unwrap().fields();
+    let Some(Value::Records(instances)) = saved.value(zone, "Instances") else {
+        panic!("no instances");
+    };
+
+    assert!(
+        instances
+            .iter()
+            .any(|record| saved.value(record, "Down") == Some(&Value::Bool(1)))
+    );
 }

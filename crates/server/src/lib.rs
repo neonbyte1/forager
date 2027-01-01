@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use forager_sim::{Change, Command, Map, PlayerId, TICK, Vec2, World};
 
 pub use crate::dedicated::{Dedicated, MAX_PLAYERS, server_key};
-pub use crate::furnish::{add_rooms, furnish, player_body, world_of};
+pub use crate::furnish::{add_rooms, furnish, player_body, prototypes, world_of};
 pub use crate::library::{SlotInfo, slots};
 pub use crate::session::{Hosting, MAX_GUESTS};
 pub use crate::slot::{Slot, SlotError, load_slot, read_slot};
@@ -69,9 +69,34 @@ impl Server {
         }
     }
 
+    /// Puts an item into a socket or statue; see [`World::offer`].
+    pub fn offer(&mut self, id: PlayerId, object: u32, item: &str) {
+        self.world.offer(id, object, item);
+    }
+
     /// Orders items at a station; see [`World::order`].
     pub fn order(&mut self, id: PlayerId, station: u32, item: &str, amount: u32) {
         self.world.order(id, station, item, amount);
+    }
+
+    /// Takes one of the boons a shrine offers; see [`World::choose_boon`].
+    pub fn choose_boon(&mut self, id: PlayerId, shrine: u32, boon: u8) {
+        self.world.choose_boon(id, shrine, boon);
+    }
+
+    /// Puts a droid into a structure or takes it out; see [`World::toggle_droid`].
+    pub fn toggle_droid(&mut self, id: PlayerId, structure: u32) {
+        self.world.toggle_droid(id, structure);
+    }
+
+    /// Rolls out of the way; see [`World::roll`].
+    pub fn roll(&mut self, id: PlayerId) {
+        self.world.roll(id);
+    }
+
+    /// Takes something from the hotbar in hand; see [`World::select`].
+    pub fn select(&mut self, id: PlayerId, slot: u8) {
+        self.world.select(id, slot);
     }
 
     pub fn take_changes(&mut self) -> Vec<Change> {

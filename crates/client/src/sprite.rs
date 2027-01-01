@@ -30,8 +30,8 @@ impl Animation {
     }
 
     /// Draws the first frame turned by `rotation` radians around its origin.
-    pub fn draw_turned(&self, at: Vec2, scale: f32, rotation: f32, flipped: bool) {
-        let texture = &self.frames[0];
+    pub fn draw_turned(&self, frame: usize, at: Vec2, scale: f32, rotation: f32, flipped: bool) {
+        let texture = &self.frames[frame % self.frames.len()];
         let corner = placed(self.origin, texture.size(), at, flipped);
         let pivot = (at * scale).round();
 

@@ -3,18 +3,28 @@
 
 use anyhow::Result;
 use forager_assets::Assets;
-use forager_sim::{Command, Drop, Map, Object, Station, TILE, offered, usable};
+use forager_sim::{
+    Command, Drop, Enemy, Map, Object, PICKAXE, SHRINE, Station, TILE, Tool, World, dig_size,
+    offered, tends, usable,
+};
 use macroquad::prelude::*;
 
+use crate::boon_panel::BoonPanel;
 use crate::clipboard::Clipboard;
+use crate::combat::Combat;
 use crate::craft_panel::Panel;
 use crate::effects::Effects;
 use crate::font::Font;
 use crate::held::Held;
 use crate::hud::Icons;
+use crate::machines::Machines;
+use crate::marks::Marks;
 use crate::scenery::Scenery;
 use crate::session::{Session, Shown};
+use crate::sights::Sights;
+use crate::socket_panel::SocketPanel;
 use crate::sprite::Animation;
+use crate::status::Status;
 
 const SCALE: f32 = 4.0;
 const FRAMES_PER_SECOND: f32 = 10.0;
@@ -22,8 +32,32 @@ const IDLE_SPRITE: &str = "sprPlayerIdle";
 const WALK_SPRITE: &str = "sprPlayerWalk";
 const GRASS: Color = Color::from_rgba(72, 140, 80, 255);
 const SHARED_HELP: &str =
-    "Player 1: WASD + Space    Player 2: arrows + Enter    E: use    Esc: menu";
-const SINGLE_HELP: &str = "Move: WASD or arrows    Swing: Space or mouse    E: use    Esc: menu";
+    "P1: WASD+Space  P2: arrows+Enter, , .  Shift: roll  E: use  R: droid  Esc: menu";
+const SINGLE_HELP: &str =
+    "WASD: move  Space/click: tool  Shift: roll  1-0: hotbar  E: use  R: droid  Esc: menu";
+/// Ticks before the world would revive a lone player at which the game is over.
+const GAME_OVER_AT: u16 = 30;
+const GAME_OVER: &str = "GAME OVER";
+const KNOCKED_OUT: &str = "KNOCKED OUT";
+const DEATH_SHADE: Color = Color::from_rgba(40, 0, 0, 150);
+const DEATH_SCALE: f32 = 4.0;
+/// A player who was just hurt is tinted and blinks, this many ticks at a time.
+const BLINK_TICKS: u16 = 8;
+const HURT_TINT: Color = Color::from_rgba(255, 90, 90, 255);
+const FROZEN_TINT: Color = Color::from_rgba(130, 190, 255, 255);
+/// The keys of the first places of the hotbar.
+const NUMBER_KEYS: [KeyCode; 10] = [
+    KeyCode::Key1,
+    KeyCode::Key2,
+    KeyCode::Key3,
+    KeyCode::Key4,
+    KeyCode::Key5,
+    KeyCode::Key6,
+    KeyCode::Key7,
+    KeyCode::Key8,
+    KeyCode::Key9,
+    KeyCode::Key0,
+];
 const HELP_POSITION: Vec2 = vec2(12.0, 24.0);
 const HELP_FONT_SIZE: f32 = 24.0;
 /// How big what a station is making is shown above it.
@@ -43,6 +77,7 @@ const ARROWS: Keys = [KeyCode::Up, KeyCode::Left, KeyCode::Down, KeyCode::Right]
 enum Standing<'a> {
     Object(&'a Object),
     Drop(&'a Drop),
+    Enemy(&'a Enemy),
     Player(&'a Shown),
 }
 
@@ -50,6 +85,8 @@ enum Standing<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Left {
     ToMenu,
+    /// Died in a dungeon: the save is loaded again.
+    Reload,
     /// The window is being closed.
     Quit,
 }
@@ -62,12 +99,21 @@ pub async fn run(
 ) -> Result<Left> {
     let idle = Animation::load(assets, IDLE_SPRITE)?;
     let walk = Animation::load(assets, WALK_SPRITE)?;
-    let scenery = Scenery::load(assets, session.world().map())?;
+    let scenery = Scenery::load(assets, session.world().map(), session.world().prototypes())?;
+    let status = Status::load(assets)?;
+    let marks = Marks::load(assets)?;
+    let sights = Sights::load(assets)?;
+    // The socket or statue the first player is choosing an item for.
+    let mut offering: Option<SocketPanel> = None;
+    let mut combat = Combat::load(assets)?;
+    let mut machines = Machines::load(assets)?;
+    // The shrine whose boons are shown to the first player.
+    let mut boons: Option<BoonPanel> = None;
     let mut icons = Icons::default();
     // Which way each local player last walked, which is where keys swing.
     let mut headings = [Vec2::X; 2];
     let mut effects = Effects::new(session.world().map().objects());
-    let held = Held::load(assets, session.world().tool())?;
+    let held = Held::load(assets)?;
     // What each local player would swing at without the mouse.
     let mut aims = [Vec2::ZERO; 2];
     let font = Font::load(assets)?;
@@ -87,26 +133,64 @@ pub async fn run(
         }
 
         if is_key_pressed(KeyCode::Escape) {
-            // Closes the recipes first.
-            if panel.take().is_none() {
+            // Closes the recipes, boons or offerings first.
+            if panel.take().is_none() && boons.take().is_none() && offering.take().is_none() {
                 break Left::ToMenu;
             }
         }
 
         if (is_key_pressed(KeyCode::E) || is_mouse_button_pressed(MouseButton::Right))
             && panel.take().is_none()
+            && boons.take().is_none()
+            && offering.take().is_none()
             && let Some(object) = session.aimed_at(0, aims[0])
         {
             let id = object.id;
 
             if let Some(job) = &object.job {
-                panel = Station::of(&object.name).map(|kind| Panel::open(id, kind, &job.last));
+                panel = Station::of(&object.name)
+                    .map(|kind| Panel::open(id, kind, &job.last, session.world()));
+            } else if session.world().takes_offering(object) {
+                offering = Some(SocketPanel::new(id));
             } else if usable(object) {
+                if object.name == SHRINE && object.upkeep.cooldown == 0 {
+                    boons = Some(BoonPanel::new(id));
+                }
+
                 session.use_object(0, id);
             }
         }
 
+        if is_key_pressed(KeyCode::R) {
+            let structure = panel.as_ref().map(|open| open.station).or_else(|| {
+                session
+                    .aimed_at(0, aims[0])
+                    .filter(|object| tends(object))
+                    .map(|object| object.id)
+            });
+
+            if let Some(structure) = structure {
+                session.toggle_droid(0, structure);
+            }
+        }
+
         let shared = session.local_players() > 1;
+
+        if panel.is_none() && boons.is_none() && offering.is_none() {
+            hotbar_input(&mut session);
+
+            let rolls: &[&[KeyCode]] = if shared {
+                &[&[KeyCode::LeftShift], &[KeyCode::RightShift]]
+            } else {
+                &[&[KeyCode::LeftShift, KeyCode::RightShift]]
+            };
+
+            for (index, keys) in rolls.iter().enumerate() {
+                if keys.iter().any(|&key| is_key_pressed(key)) {
+                    session.roll(index);
+                }
+            }
+        }
 
         // The mouse aims once it is moved or pressed; until then keys aim ahead.
         if mouse_delta_position() != Vec2::ZERO || is_mouse_button_down(MouseButton::Left) {
@@ -164,8 +248,33 @@ pub async fn run(
         let mut commands = commands;
 
         if let Some(open) = &mut panel {
-            if let Some(order) = open.input() {
+            if let Some(order) = open.input(session.world()) {
                 session.order(0, order.station, order.item, order.amount);
+            }
+
+            if let Some(first) = commands.first_mut() {
+                *first = Command::default();
+            }
+        }
+
+        // Standing still only while there is something to choose from.
+        if let Some(open) = &mut boons
+            && open.offer(session.world()).is_some()
+        {
+            if let Some(boon) = open.input(session.world()) {
+                session.choose_boon(0, open.shrine, boon);
+                boons = None;
+            }
+
+            if let Some(first) = commands.first_mut() {
+                *first = Command::default();
+            }
+        }
+
+        if let Some(open) = &mut offering {
+            if let Some(item) = open.input(session.world()) {
+                session.offer(0, open.socket, item);
+                offering = None;
             }
 
             if let Some(first) = commands.first_mut() {
@@ -178,16 +287,35 @@ pub async fn run(
         let now = get_time();
 
         for hit in session.take_hits() {
-            effects.hit(hit, &scenery, now);
+            effects.hit(hit, session.world().map().objects(), &scenery, now);
         }
 
         effects.update(session.world().drops().iter().map(|drop| drop.id), now);
+        combat.mourn(session.world().enemies(), &mut effects, now);
+
+        let fall = session.fall();
+
+        if let Some(fall) = fall
+            && fall.left <= GAME_OVER_AT
+        {
+            break if fall.in_dungeon {
+                Left::Reload
+            } else {
+                Left::ToMenu
+            };
+        }
 
         let world = session.world();
         let map = world.map();
         let players = session.players();
 
         view = camera(&players, map);
+
+        // Only what is drawn shakes; aiming goes by the steady view.
+        let steady = view;
+
+        view.x += effects.quake(now).x;
+        view.y += effects.quake(now).y;
 
         clear_background(GRASS);
         scenery.draw_ground(map, view, SCALE);
@@ -204,8 +332,15 @@ pub async fn run(
                     .map(|drop| (drop.position.y, Standing::Drop(drop))),
             )
             .chain(
+                world
+                    .enemies()
+                    .iter()
+                    .map(|enemy| (enemy.position.y, Standing::Enemy(enemy))),
+            )
+            .chain(
                 players
                     .iter()
+                    .filter(|player| player.dead == 0)
                     .map(|player| (player.position.y, Standing::Player(player))),
             )
             .collect();
@@ -218,22 +353,38 @@ pub async fn run(
                     let shift = effects.shake(object.id, now);
 
                     let working = object.job.as_ref().filter(|job| job.remaining > 0);
+                    let frame = working
+                        .map(|_| (now * WORKING_FRAMES_PER_SECOND) as u8)
+                        .or_else(|| Sights::frame(object, now))
+                        .or_else(|| Machines::frame(object, now));
 
-                    match working {
-                        Some(_) => {
+                    match frame {
+                        Some(frame) => {
                             let mut lit = object.clone();
 
-                            lit.frame = (now * WORKING_FRAMES_PER_SECOND) as u8;
+                            lit.frame = frame;
                             scenery.draw_object(&lit, shift, view, SCALE);
                         }
-                        None => scenery.draw_object(object, shift, view, SCALE),
+                        None => {
+                            let turned = scenery.animation(object).is_some_and(|animation| {
+                                Machines::draw(object, animation, shift, view, SCALE)
+                            });
+
+                            if !turned {
+                                scenery.draw_object(object, shift, view, SCALE);
+                            }
+                        }
                     }
+
+                    sights.draw_over(object, view, SCALE, now);
+                    machines.draw_over(object, view, SCALE, now);
                 }
                 Standing::Drop(drop) => {
                     let lifted = drop.position - vec2(0.0, effects.hop(drop.id, now));
 
                     icons.draw(assets, &drop.item, lifted - view.point(), SCALE);
                 }
+                Standing::Enemy(enemy) => combat.draw_enemy(enemy, view, SCALE),
                 Standing::Player(player) => {
                     let animation = if player.walking { &walk } else { &idle };
 
@@ -242,28 +393,58 @@ pub async fn run(
                         player.position - view.point(),
                         SCALE,
                         player.facing_left,
-                        TINTS[player.number as usize % TINTS.len()],
+                        tint(player),
                     );
-                    held.draw_swing(
+                    Combat::draw_over_player(
                         player.position,
-                        (player.swing_left, session.world().swing_seconds()),
-                        player.swing_angle,
+                        (player.hp, session.world().vitals().max_hp),
+                        player.draw,
                         view,
                         SCALE,
                     );
+
+                    let tool = session
+                        .world()
+                        .held_item(player.selected)
+                        .or_else(|| session.world().worn(PICKAXE));
+
+                    if let Some(tool) = tool.and_then(|item| icons.get(assets, item)) {
+                        Held::draw_swing(
+                            tool,
+                            player.position,
+                            (player.swing_left, session.world().swing_seconds()),
+                            player.swing_angle,
+                            view,
+                            SCALE,
+                        );
+                    }
                 }
             }
         }
 
+        combat.draw_scene(world.scene(), view, SCALE);
         effects.draw(&scenery, view, SCALE, now);
+        machines.draw_darkness(world, view, SCALE, get_frame_time());
+        Sights::draw_night(world, map, view, SCALE, now);
+        marks.draw(map, world.droids(), &font, view, SCALE);
 
         for (index, &aim) in aims.iter().enumerate().take(session.local_players()) {
-            if let Some(object) = session.aimed_at(index, aim) {
-                held.draw_cursor(object, view, SCALE);
+            match session.world().tool_for(session.selected(index)) {
+                Tool::Shovel(tier) => {
+                    held.draw_dig_cursor(aim, dig_size(tier), view, SCALE);
+                }
+                tool => {
+                    if let Some(object) = session
+                        .aimed_at(index, aim)
+                        .filter(|object| tool == Tool::Pickaxe || opens(object))
+                    {
+                        held.draw_cursor(object, view, SCALE);
+                    }
+                }
             }
         }
 
-        // What lies in the sockets of the graveyard tower.
+        // What lies in sockets and statues.
         for object in map.objects() {
             if let Some(item) = offered(object) {
                 let on_top = vec2(object.position.x, object.position.y - TILE);
@@ -290,11 +471,45 @@ pub async fn run(
             );
         }
 
-        icons.draw_inventory(assets, world.inventory());
+        let bottom = icons.draw_inventory(assets, world.inventory());
+
+        icons.draw_hotbar(assets, world, session.selected(0), bottom);
+
+        let mut vitals = *world.vitals();
+        let own = players.iter().find(|player| player.local);
+
+        if let Some(own) = own {
+            vitals.hp = own.hp;
+        }
+
+        status.draw(&vitals, &font);
+        machines.draw_card(&font);
+
+        if own.is_some_and(|own| own.dead > 0) {
+            let screen = vec2(screen_width(), screen_height());
+            let words = if fall.is_some() {
+                GAME_OVER
+            } else {
+                KNOCKED_OUT
+            };
+
+            draw_rectangle(0.0, 0.0, screen.x, screen.y, DEATH_SHADE);
+            font.draw(words, screen * 0.5, DEATH_SCALE, WHITE);
+        }
 
         if let Some(open) = &panel {
             open.draw(world, &font, &mut icons, assets);
         }
+
+        if let Some(open) = &boons {
+            open.draw(world, &status, &font);
+        }
+
+        if let Some(open) = &offering {
+            open.draw(world, &font, &mut icons, assets);
+        }
+
+        view = steady;
 
         let help = if shared { SHARED_HELP } else { SINGLE_HELP };
         let line = match session.status() {
@@ -313,11 +528,66 @@ pub async fn run(
         next_frame().await;
     };
 
-    session.save()?;
+    if left != Left::Reload {
+        session.save()?;
+    }
+
     // So that the key that left the game is not seen by the menu as well.
     next_frame().await;
 
     Ok(left)
+}
+
+/// By number, unless something happens to the player.
+fn tint(player: &Shown) -> Color {
+    if player.frozen > 0 {
+        FROZEN_TINT
+    } else if player.safe > 0 && (player.safe / BLINK_TICKS) % 2 == 1 {
+        HURT_TINT
+    } else {
+        TINTS[player.number as usize % TINTS.len()]
+    }
+}
+
+/// Whether E does something with it.
+fn opens(object: &Object) -> bool {
+    object.job.is_some() || usable(object)
+}
+
+/// Number keys and the wheel for the first player, comma and period for the second.
+fn hotbar_input(session: &mut Session) {
+    let places = |world: &World| world.hotbar().count();
+
+    if let Some(slot) = (0..)
+        .zip(NUMBER_KEYS)
+        .find_map(|(slot, key)| is_key_pressed(key).then_some(slot))
+    {
+        session.select(0, slot);
+    }
+
+    let wheel = mouse_wheel().1;
+    let steps = [
+        (wheel < 0.0, wheel > 0.0),
+        (
+            is_key_pressed(KeyCode::Period),
+            is_key_pressed(KeyCode::Comma),
+        ),
+    ];
+
+    for (index, (on, back)) in steps.into_iter().enumerate().take(session.local_players()) {
+        if !on && !back {
+            continue;
+        }
+
+        let count = places(session.world()).min(usize::from(u8::MAX) + 1);
+
+        if count > 0 {
+            let now = usize::from(session.selected(index)).min(count - 1);
+            let next = if on { now + 1 } else { now + count - 1 } % count;
+
+            session.select(index, next as u8);
+        }
+    }
 }
 
 /// The direction held on any of `keysets`.

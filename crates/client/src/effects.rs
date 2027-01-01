@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use forager_sim::Object;
+use forager_sim::{MUSHROOM, Object};
 use macroquad::prelude::*;
 
 use crate::scenery::Scenery;
@@ -24,6 +24,11 @@ const DEBRIS_SPEED: f32 = 45.0;
 const GRAVITY: f32 = 160.0;
 const HOP_SECONDS: f64 = 0.35;
 const HOP_HEIGHT: f32 = 10.0;
+/// How long and how far the screen shakes when a puzzle pays.
+const QUAKE_SECONDS: f64 = 0.5;
+const QUAKE_DISTANCE: f32 = 3.0;
+/// The colour of each mushroom, by its frame.
+const MUSHROOM_COLORS: [Color; 6] = [RED, YELLOW, PURPLE, BLUE, ORANGE, GREEN];
 
 struct Debris {
     from: Vec2,
@@ -43,6 +48,22 @@ struct Known {
     sprite: String,
     position: Vec2,
     middle: Vec2,
+    /// What flies off, where the sprite as a whole does not say.
+    color: Option<Color>,
+}
+
+fn remember(object: &Object) -> Option<(u32, Known)> {
+    let area = object.area();
+    let known = Known {
+        sprite: object.sprite.clone()?,
+        position: object.position,
+        middle: (area.min + area.max) * 0.5,
+        color: (object.name == MUSHROOM)
+            .then(|| MUSHROOM_COLORS.get(usize::from(object.frame)).copied())
+            .flatten(),
+    };
+
+    Some((object.id, known))
 }
 
 #[derive(Default)]
@@ -54,23 +75,13 @@ pub struct Effects {
     /// When each drop on the ground appeared.
     drops: BTreeMap<u32, f64>,
     started: bool,
+    /// Until when the screen shakes.
+    quaking: f64,
 }
 
 impl Effects {
     pub fn new(objects: &[Object]) -> Self {
-        let known = objects
-            .iter()
-            .filter_map(|object| {
-                let area = object.area();
-                let known = Known {
-                    sprite: object.sprite.clone()?,
-                    position: object.position,
-                    middle: (area.min + area.max) * 0.5,
-                };
-
-                Some((object.id, known))
-            })
-            .collect();
+        let known = objects.iter().filter_map(remember).collect();
 
         Self {
             known,
@@ -78,7 +89,7 @@ impl Effects {
         }
     }
 
-    pub fn hit(&mut self, hit: Hit, scenery: &Scenery, now: f64) {
+    pub fn hit(&mut self, hit: Hit, objects: &[Object], scenery: &Scenery, now: f64) {
         let (id, count) = match hit {
             Hit::Struck(id) => {
                 self.shaking.insert(id, now + SHAKE_SECONDS);
@@ -86,29 +97,58 @@ impl Effects {
                 (id, DEBRIS_PER_HIT)
             }
             Hit::Broke(id) => (id, DEBRIS_PER_BREAK),
+            Hit::Solved => {
+                self.quaking = now + QUAKE_SECONDS;
+
+                return;
+            }
+            Hit::Appeared(id) => {
+                self.known.extend(
+                    objects
+                        .iter()
+                        .find(|object| object.id == id)
+                        .and_then(remember),
+                );
+
+                return;
+            }
         };
         let Some(known) = self.known.get(&id) else {
             return;
         };
-        let color = scenery.color(&known.sprite);
+        let color = known.color.unwrap_or_else(|| scenery.color(&known.sprite));
+        let middle = known.middle;
 
-        for index in 0..count {
-            // Spread evenly upwards and sideways, at two speeds.
-            let angle = -std::f32::consts::PI * (index as f32 + 0.5) / count as f32;
-            let speed = DEBRIS_SPEED * if index % 2 == 0 { 1.0 } else { 0.6 };
+        self.scatter(middle, color, count, now);
 
-            self.debris.push(Debris {
-                from: known.middle,
-                velocity: vec2(angle.cos(), angle.sin()) * speed,
-                color,
-                born: now,
-            });
-        }
+        let Some(known) = self.known.get(&id) else {
+            return;
+        };
 
         if matches!(hit, Hit::Broke(_)) {
             self.collapses.push(Collapse {
                 sprite: known.sprite.clone(),
                 position: known.position,
+                born: now,
+            });
+        }
+    }
+
+    /// Bits flying from a point, for what leaves no picture behind.
+    pub fn burst(&mut self, at: Vec2, color: Color, now: f64) {
+        self.scatter(at, color, DEBRIS_PER_BREAK, now);
+    }
+
+    /// Spread evenly upwards and sideways, at two speeds.
+    fn scatter(&mut self, from: Vec2, color: Color, count: usize, now: f64) {
+        for index in 0..count {
+            let angle = -std::f32::consts::PI * (index as f32 + 0.5) / count as f32;
+            let speed = DEBRIS_SPEED * if index % 2 == 0 { 1.0 } else { 0.6 };
+
+            self.debris.push(Debris {
+                from,
+                velocity: vec2(angle.cos(), angle.sin()) * speed,
+                color,
                 born: now,
             });
         }
@@ -136,6 +176,15 @@ impl Effects {
     pub fn shake(&self, id: u32, now: f64) -> Vec2 {
         if self.shaking.contains_key(&id) {
             vec2((now * SHAKE_SPEED).sin() as f32 * SHAKE_DISTANCE, 0.0)
+        } else {
+            Vec2::ZERO
+        }
+    }
+
+    /// How far the whole picture is moved.
+    pub fn quake(&self, now: f64) -> Vec2 {
+        if self.quaking > now {
+            vec2(0.0, (now * SHAKE_SPEED).sin() as f32 * QUAKE_DISTANCE)
         } else {
             Vec2::ZERO
         }

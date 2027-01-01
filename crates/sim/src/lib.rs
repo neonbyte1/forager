@@ -4,36 +4,72 @@
 use std::collections::BTreeMap;
 
 use crate::rng::Rng;
-use crate::stats::skill;
 
 pub use glam::{Vec2, vec2};
 
-pub use crate::craft::{Job, NOTHING, Recipe, Station, Storage};
+pub use crate::boon::SHRINE;
+pub use crate::clock::Clock;
+pub use crate::combat::{
+    Ally, Beam, BeamKind, Blast, Blow, Bomb, Enemy, Fighter, FighterState, Impact, Pose, RodKind,
+    Scene, Shot, ShotKind, Species, Weapon,
+};
+pub use crate::craft::{Job, NOTHING, Offer, Recipe, Station, Storage};
+pub use crate::dig::{dig_reach, dig_size};
+pub use crate::droid::{Droid, tends};
+pub use crate::dungeon::{
+    BARRIER, CART, DOOR, DUNGEON_RECEPTOR, EMITTER, FAIRY, FIRE_BRAZIER, FROZEN_SMALL, Finds, KEY,
+    LANTERN, MIRROR, TURRET, Tint, VINE, WALL, WIRE, ZONE, dress, is_boss_zone,
+};
 pub use crate::gather::{
     AIM_SLACK, COIN, Change, DIG_SPOT, Drop, Inventory, PICKUP_RADIUS, REACH, damage, usable,
 };
+pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
 pub use crate::map::{
-    Area, Biome, Door, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object, ROOM_OBJECTS, Room,
-    TILE, Tile,
+    Area, Biome, Dirt, Door, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object, ROOM_OBJECTS,
+    Riddle, Room, TILE, Tile, Upkeep, cell,
 };
-pub use crate::player::{Player, SPEED, Swing};
-pub use crate::puzzle::{LANTERN_DOWN, offered};
+pub use crate::player::{Player, Swing};
+pub use crate::puzzle::{
+    BRAZIER, CHEST, CHEST_SMALL, CUBE, EYE, ICE, LANTERN_DOWN, MONOLITH, MUSHROOM, PROGRESS,
+    RAINBOW, RECEPTOR, SOCKET, STATUE, offered, shows_state,
+};
+pub use crate::spawn::SPAWNABLE;
 pub use crate::stats::Character;
+pub use crate::vitals::{BUFFS, Vitals, buff};
 
+mod boon;
+mod clock;
+mod combat;
+mod consume;
 mod craft;
+mod dig;
+mod droid;
+mod dungeon;
 mod gather;
+mod gear;
 mod loot;
 mod map;
 mod player;
+mod procs;
 mod puzzle;
 mod rng;
+mod spawn;
 mod stats;
+mod vitals;
 
 /// Seconds simulated by one [`World::step`].
 pub const TICK: f32 = 1.0 / TICKS_PER_SECOND;
 const TICKS_PER_SECOND: f32 = 60.0;
-/// The gear slot holding the pickaxe.
-pub const PICKAXE: &str = "Forager.Pickaxe";
+/// Energy a swing at something takes.
+const SWING_ENERGY: f32 = 0.35;
+/// What the dexterous boon multiplies walking speed and divides swing times by.
+const DEXTEROUS_SPEED: f32 = 1.9;
+const DEXTEROUS_SWING: f32 = 1.8;
+/// Experience of a plant's level obelisk and of the mining and lumberjacking ones.
+const OBELISK_EXPERIENCE: f32 = 1.5;
+const PLANT_SKILL_EXPERIENCE: f32 = 1.25;
+/// Ticks before something that comes by itself is gathered.
+const COLLECT_DELAY: u16 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PlayerId(u32);
@@ -63,21 +99,46 @@ pub struct World {
     /// What the players wear and wield, by category.
     gear: Vec<(String, String)>,
     character: Character,
+    toolbar: Toolbar,
+    /// Ticks left before each drop that comes by itself is gathered.
+    collecting: BTreeMap<u32, u16>,
     rng: Rng,
-    /// What lies in the graveyard tower's sockets.
-    sockets: [String; 4],
-    /// Pillars pushed in, in order.
-    pillars: u8,
+    riddles: puzzle::Riddles,
+    dungeon: dungeon::Dungeons,
+    clock: Clock,
     /// Where each player indoors came in from.
     outside: BTreeMap<PlayerId, Vec2>,
     next_drop: u32,
     players: BTreeMap<PlayerId, Player>,
     next_id: u32,
+    vitals: Vitals,
+    droids: Vec<Droid>,
+    /// Droids that tend a structure, here or elsewhere.
+    assigned: u16,
+    /// An example of each kind of object that can be spawned.
+    prototypes: BTreeMap<String, Object>,
+    /// The id the next spawned object gets; ids are never reused.
+    next_object: u32,
+    arena: combat::Arena,
 }
 
 impl World {
     pub fn new(map: Map) -> Self {
-        Self {
+        let next_object = map
+            .objects()
+            .iter()
+            .map(|object| object.id)
+            .filter(|&id| id < ROOM_OBJECTS)
+            .max()
+            .map_or(0, |last| last + 1);
+
+        let mut world = Self {
+            arena: combat::Arena::default(),
+            next_object,
+            vitals: Vitals::default(),
+            droids: Vec::new(),
+            assigned: 0,
+            prototypes: BTreeMap::new(),
             map,
             body: Area {
                 min: Vec2::ZERO,
@@ -91,14 +152,21 @@ impl World {
             changes: Vec::new(),
             gear: Vec::new(),
             character: Character::default(),
+            toolbar: Toolbar::default(),
+            collecting: BTreeMap::new(),
             rng: Rng::new(0),
-            sockets: std::array::from_fn(|_| NOTHING.to_owned()),
+            riddles: puzzle::Riddles::default(),
+            dungeon: dungeon::Dungeons::default(),
+            clock: Clock::default(),
             outside: BTreeMap::new(),
-            pillars: 0,
             next_drop: 0,
             players: BTreeMap::new(),
             next_id: 0,
-        }
+        };
+
+        world.muster();
+
+        world
     }
 
     /// Ids are never reused, so a late message cannot act for somebody else.
@@ -106,8 +174,17 @@ impl World {
         let id = PlayerId(self.next_id);
 
         self.next_id += 1;
-        self.players
-            .insert(id, Player::new(position.clamp(Vec2::ZERO, self.map.size())));
+
+        let position = position.clamp(Vec2::ZERO, self.map.size());
+        let mut player = Player::new(position);
+
+        player.fighter.hp = if self.players.is_empty() {
+            self.vitals.hp
+        } else {
+            self.vitals.max_hp
+        };
+        self.arena.home.get_or_insert(position);
+        self.players.insert(id, player);
 
         id
     }
@@ -190,11 +267,25 @@ impl World {
 
     /// Seconds a pickaxe swing takes.
     pub fn swing_seconds(&self) -> f32 {
-        self.character.attack_ticks / TICKS_PER_SECOND
+        let seconds = self.character.attack_ticks / TICKS_PER_SECOND;
+
+        if self.has_buff(buff::DEXTEROUS) {
+            seconds / DEXTEROUS_SWING
+        } else {
+            seconds
+        }
     }
 
-    /// Uses what the player stands at: goes through a door, digs up a secret or
-    /// presses a switch. `false` if there is nothing of the kind in reach.
+    /// World pixels walked per tick.
+    fn walking_speed(&self) -> f32 {
+        if self.has_buff(buff::DEXTEROUS) {
+            self.character.max_speed * DEXTEROUS_SPEED
+        } else {
+            self.character.max_speed
+        }
+    }
+
+    /// Uses what the player stands at: goes through a door or presses a switch. `false` if there is nothing of the kind in reach.
     pub fn use_object(&mut self, id: PlayerId, object: u32) -> bool {
         let Some(player) = self.players.get(&id) else {
             return false;
@@ -209,27 +300,24 @@ impl World {
             return false;
         };
 
-        if found.name == DIG_SPOT {
-            let position = found.position;
-            let land = (position / (LAND_TILES as f32 * TILE)).as_uvec2();
-            let biome = Biome::of_land(land.x as usize, land.y as usize);
-
-            for (item, count) in loot::dig(biome, &self.character, &mut self.rng) {
-                self.drop_item(item.to_owned(), count, position);
-            }
-
-            self.map.remove(object);
-            self.changes.push(Change::Removed(object));
-
-            return true;
-        }
-
         if puzzle::is_switch(&found.name) {
             let switch = found.clone();
 
             self.press(id, &switch);
 
             return true;
+        }
+
+        if found.name == boon::OBELISK {
+            let obelisk = found.clone();
+
+            return self.pray(&obelisk);
+        }
+
+        if found.name == boon::SHRINE {
+            let shrine = found.clone();
+
+            return self.open_shrine(&shrine);
         }
 
         let to = match found.door {
@@ -240,7 +328,11 @@ impl World {
 
                 self.outside.insert(id, from);
 
-                room.entry
+                let (entry, area) = (room.entry, room.area);
+
+                self.reset_room(area);
+
+                entry
             }
             Some(Door::Out) => {
                 let Some(outside) = self.outside.remove(&id) else {
@@ -287,12 +379,23 @@ impl World {
 
     /// Lays an item on the ground.
     pub fn drop_item(&mut self, item: String, count: u32, position: Vec2) {
+        self.lay(item, count, position, false);
+    }
+
+    /// As [`World::drop_item`]; with `collect` it comes to the players by itself.
+    pub fn lay(&mut self, item: String, count: u32, position: Vec2, collect: bool) {
+        let collect = collect || self.has_buff(buff::HOARDER);
         let drop = Drop {
             id: self.next_drop,
             item,
             count,
             position,
+            collect,
         };
+
+        if collect {
+            self.collecting.insert(drop.id, COLLECT_DELAY);
+        }
 
         self.next_drop += 1;
         self.changes.push(Change::Dropped(drop.clone()));
@@ -307,10 +410,22 @@ impl World {
     /// Takes over a change made to the world this one mirrors.
     pub fn apply(&mut self, change: Change) {
         match change {
-            Change::Struck(_) => {}
+            Change::Struck(_) | Change::Solved(_) => {}
+            Change::Reset(room) => self.refill_room(room),
+            Change::Moved(id, position) => {
+                if let Some(object) = self.map.object_by_id(id) {
+                    object.position = position;
+                }
+            }
+            Change::Riddle(id, riddle) => {
+                if let Some(object) = self.map.object_by_id(id) {
+                    object.riddle = riddle;
+                }
+            }
             Change::Switched(id, frame) => {
-                if let Some(object) = self.map.objects_mut().iter_mut().find(|o| o.id == id) {
+                if let Some(object) = self.map.object_by_id(id) {
                     object.frame = frame;
+                    dungeon::reframed(object);
                 }
             }
             Change::Removed(id) => self.map.remove(id),
@@ -327,56 +442,131 @@ impl World {
                     object.storage = storage;
                 }
             }
+            Change::Dug(at, dirt) => self.map.set_dirt(at, dirt),
+            Change::Equipped(category, item) => self.wear(&category, &item),
+            Change::Spawned(object) => self.take_over(object),
+            Change::Upkeep(id, upkeep) => {
+                if let Some(object) = self.map.object_by_id(id) {
+                    object.upkeep = upkeep;
+                }
+            }
         }
     }
 
     /// Players without an entry in `commands` stand still.
     pub fn step(&mut self, commands: &BTreeMap<PlayerId, Command>) {
         let seconds = self.swing_seconds();
-        let speed = self.character.craft_speed();
+        let speed = self.walking_speed();
+        // Items are used once per press, and only when that does something.
+        let usable: Vec<PlayerId> = self
+            .players
+            .iter()
+            .filter(|(id, player)| {
+                !player.pressing
+                    && match self.tool_for(player.selected) {
+                        Tool::Bomb => true,
+                        Tool::Use => self
+                            .held_item(player.selected)
+                            .is_some_and(|item| self.can_consume(**id, item)),
+                        _ => false,
+                    }
+            })
+            .map(|(&id, _)| id)
+            .collect();
 
         for (id, player) in &mut self.players {
-            let direction = commands
-                .get(id)
-                .map_or(Vec2::ZERO, |command| command.direction);
+            let held =
+                player.fighter.frozen > 0 || player.fighter.dead > 0 || player.fighter.riding;
+            let command = commands.get(id).filter(|_| !held);
+            let mut direction = command.map_or(Vec2::ZERO, |command| command.direction);
+            let mut pace = speed;
             let before = player.position;
 
-            player.update(direction, TICK, self.map.size());
+            player.fighter.heading = direction.normalize_or_zero();
+            player.fighter.roll_rest = player.fighter.roll_rest.saturating_sub(1);
+
+            if player.fighter.roll > 0 && !held {
+                player.fighter.roll -= 1;
+                direction = player.fighter.roll_way;
+                pace *= combat::ROLL_SPEED;
+            }
+
+            player.update(direction, pace, self.map.size());
             player.position = blocked(&self.map, self.body, before, player.position);
 
-            let aim = commands.get(id).and_then(|command| command.swing);
+            let aim = command.and_then(|command| command.swing);
+
+            player.pressing = aim.is_some();
+
+            let aim = aim.filter(|_| {
+                match gear::tool_in_hand(
+                    &self.toolbar,
+                    &self.gear,
+                    &self.inventory,
+                    player.selected,
+                    &self.character,
+                ) {
+                    Tool::Use | Tool::Bomb => usable.contains(id),
+                    // Bows and rods follow the button itself.
+                    Tool::Other | Tool::Bow(_) | Tool::Rod(..) => false,
+                    Tool::Pickaxe | Tool::Shovel(_) | Tool::Sword(_) | Tool::Obliterator => true,
+                }
+            });
 
             player.swing_towards(aim, seconds, TICK);
         }
 
         // Also in a mirror, so that progress is seen; finishing is the owner's.
-        for object in self.map.objects_mut() {
-            let station = Station::of(&object.name);
-
-            if let Some(job) = object.job.as_mut().filter(|job| job.remaining > 0)
-                && let Some(units) = station.and_then(|station| job.units(station))
-            {
-                job.progress = (job.progress + speed).min(units);
-            }
-        }
+        self.clock.tick();
+        self.work_stations();
+        self.run_timers();
     }
 
-    /// Swings pickaxes and picks items up. Only the world that owns the game does
-    /// this; a mirror learns the outcome through [`World::apply`].
+    /// Uses tools and picks items up. Only the world that owns the game does this; a
+    /// mirror learns the outcome through [`World::apply`].
     pub fn gather(&mut self, commands: &BTreeMap<PlayerId, Command>) {
-        let swings: Vec<(Vec2, Vec2)> = self
+        self.forget_impacts();
+
+        let swings: Vec<(PlayerId, Vec2, Vec2, u8)> = self
             .players
             .iter()
             .filter(|(_, player)| player.swing.started)
-            .filter_map(|(id, player)| Some((player.position, commands.get(id)?.swing?)))
+            .filter_map(|(&id, player)| {
+                Some((
+                    id,
+                    player.position,
+                    commands.get(&id)?.swing?,
+                    player.selected,
+                ))
+            })
             .collect();
 
-        for (from, aim) in swings {
-            self.strike(from, aim);
+        for (id, from, aim, selected) in swings {
+            match self.tool_for(selected) {
+                Tool::Pickaxe => self.strike(id, from, aim),
+                Tool::Shovel(tier) => self.dig(from, aim, tier),
+                tool @ (Tool::Sword(_) | Tool::Obliterator) => self.slash(id, from, aim, tool),
+                Tool::Bomb => self.drop_bomb(id),
+                Tool::Use => {
+                    if let Some(item) = self.held_item(selected).map(str::to_owned) {
+                        self.consume(id, &item);
+                    }
+                }
+                Tool::Bow(_) | Tool::Rod(..) | Tool::Other => {}
+            }
+        }
+
+        for ticks in self.collecting.values_mut() {
+            *ticks = ticks.saturating_sub(1);
         }
 
         self.pick_up();
+        self.work_droids();
+        self.fight(commands);
+        self.run_puzzles();
+        self.run_dungeons();
         self.finish_items();
+        self.live();
     }
 
     /// How much of an item the players have, in the inventory and in vaults.
@@ -398,64 +588,6 @@ impl World {
             .saturating_add(held(&self.inventory.slots))
     }
 
-    /// Orders `amount` of an item at a station the player stands by. The ingredients
-    /// are taken at once. `false` if that cannot be done, with nothing changed.
-    pub fn order(&mut self, player: PlayerId, station: u32, item: &str, amount: u32) -> bool {
-        let Some(from) = self.players.get(&player).map(|player| player.position) else {
-            return false;
-        };
-        let Some(object) = self
-            .map
-            .objects()
-            .iter()
-            .find(|object| object.id == station)
-        else {
-            return false;
-        };
-        let Some(recipe) = Station::of(&object.name).and_then(|kind| kind.recipe(item)) else {
-            return false;
-        };
-        let Some(job) = &object.job else {
-            return false;
-        };
-        // A station makes one kind of thing at a time.
-        let busy = job.remaining > 0 && job.item != item;
-        let affordable = recipe.ingredients.iter().all(|&(ingredient, each)| {
-            each.checked_mul(amount)
-                .is_some_and(|needed| self.stock(ingredient) >= needed)
-        });
-
-        if amount == 0 || busy || !affordable || object.area().distance(from) > REACH {
-            return false;
-        }
-
-        for &(ingredient, each) in recipe.ingredients {
-            self.take(ingredient, each * amount);
-        }
-
-        let Some(object) = self.map.object_by_id(station) else {
-            return false;
-        };
-        let Some(job) = &mut object.job else {
-            return false;
-        };
-
-        if job.remaining == 0 {
-            job.progress = 0.0;
-        }
-
-        job.item = recipe.item.to_owned();
-        job.last = recipe.item.to_owned();
-        job.remaining = job.remaining.saturating_add(amount);
-
-        let change = Change::Station(station, job.clone());
-
-        self.changes.push(change);
-        self.changes.push(Change::Inventory(self.inventory.clone()));
-
-        true
-    }
-
     /// Takes from the inventory first, then from vaults.
     fn take(&mut self, item: &str, mut needed: u32) {
         take_from(&mut self.inventory.slots, item, &mut needed);
@@ -472,9 +604,34 @@ impl World {
         }
     }
 
+    /// Whether [`World::stow`] would take the item.
+    fn has_room(&self, item: &str) -> bool {
+        let holds =
+            |slot: &Option<(String, u32)>| slot.as_ref().is_some_and(|(held, _)| held == item);
+
+        item == COIN
+            || self
+                .map
+                .objects()
+                .iter()
+                .any(|object| object.storage.iter().any(holds))
+            || self
+                .inventory
+                .slots
+                .iter()
+                .any(|slot| slot.is_none() || holds(slot))
+    }
+
     /// Puts items where the game does: into a vault that already holds them, else
     /// into the inventory. `false` if there is no room.
     fn stow(&mut self, item: &str, count: u32) -> bool {
+        if item == COIN {
+            self.inventory.coins += f64::from(count) * self.coin_multiplier();
+            self.changes.push(Change::Inventory(self.inventory.clone()));
+
+            return true;
+        }
+
         for object in self.map.objects_mut() {
             let Some((_, held)) = object
                 .storage
@@ -501,51 +658,42 @@ impl World {
         added
     }
 
-    fn finish_items(&mut self) {
-        let mut finished = Vec::new();
+    fn strike(&mut self, id: PlayerId, from: Vec2, aim: Vec2) {
+        let force = self.power(damage(self.tool(), &Character::default()));
+        let tier = gear::PICKAXES.tier(self.tool());
 
-        for object in self.map.objects_mut() {
-            let station = Station::of(&object.name);
-            let Some(job) = &mut object.job else {
-                continue;
-            };
-            let Some(recipe) = station.and_then(|station| station.recipe(&job.item)) else {
-                continue;
-            };
+        if self.strike_enemy_with_pickaxe(id, from, aim, tier, force) {
+            self.tire_of(id, SWING_ENERGY);
 
-            if job.remaining == 0 || job.progress < recipe.units() {
-                continue;
-            }
-
-            finished.push((job.item.clone(), recipe.output, object.position));
-            job.remaining -= 1;
-            job.progress = 0.0;
-
-            if job.remaining == 0 {
-                NOTHING.clone_into(&mut job.item);
-            }
-
-            self.changes.push(Change::Station(object.id, job.clone()));
+            return;
         }
 
-        for (item, mut count, position) in finished {
-            if self.character.has(skill::DOUBLE_CRAFT) && self.rng.percent(10) {
-                count *= 2;
-            }
-
-            if !self.stow(&item, count) {
-                self.drop_item(item, count, position);
-            }
-        }
-    }
-
-    fn strike(&mut self, from: Vec2, aim: Vec2) {
         let Some(index) = gather::target(self.map.objects(), from, aim)
             .filter(|&index| gather::breakable(&self.map.objects()[index]))
         else {
+            if self.puzzle_target(from, aim).is_some() {
+                self.tire_of(id, SWING_ENERGY);
+                self.report_pickaxe(from, aim);
+            }
+
             return;
         };
-        let force = damage(self.tool(), &self.character);
+
+        self.tire_of(id, SWING_ENERGY);
+
+        let position = self.map.objects()[index].position;
+
+        self.spit_venom(id, from, (aim - from).normalize_or_zero());
+        self.toss_greedy_coin(position);
+
+        if self.damage_object(index, force, true) {
+            self.proc_pickaxe(position);
+        }
+    }
+
+    /// Takes health from an object, breaking it once none is left. `by_player` says
+    /// whether a player's tool did it. Says whether it broke.
+    fn damage_object(&mut self, index: usize, force: f32, by_player: bool) -> bool {
         let object = self.map.object_mut(index);
 
         // Plants come up with one swing.
@@ -558,18 +706,57 @@ impl World {
         if object.health > 0.0 {
             self.changes.push(Change::Struck(object.id));
 
-            return;
+            return false;
         }
 
+        let multiplier = self.drop_multiplier();
+        let lucky = self.has_buff(buff::LUCKY);
+        let object = &self.map.objects()[index];
         let (id, position) = (object.id, object.position);
-        let loot = loot::resource(&object.name, object.frame, &self.character, &mut self.rng);
+        let experience = self.experience_of(object, by_player);
+        let loot = loot::resource(
+            &object.name,
+            object.frame,
+            &self.character,
+            loot::Luck { multiplier, lucky },
+            &mut self.rng,
+        );
+        // What nobody's tool broke comes by itself only with automation.
+        let collect = !by_player && self.character.has(stats::skill::AUTOMATION);
 
         for (item, count) in loot {
-            self.drop_item(item.to_owned(), count, position);
+            self.lay(item.to_owned(), count, position, collect);
         }
 
         self.map.remove(id);
         self.changes.push(Change::Removed(id));
+
+        if experience > 0.0 {
+            self.gain_experience(experience);
+        }
+
+        true
+    }
+
+    /// What breaking an object teaches, before what raises all experience.
+    fn experience_of(&self, object: &Object, by_player: bool) -> f32 {
+        let mut experience = object.xp as f32;
+
+        if object.kind == Kind::Plant && self.character.has(stats::skill::HARVEST) {
+            experience = (experience * PLANT_SKILL_EXPERIENCE).ceil();
+        }
+
+        if !by_player {
+            return (experience * 0.5).ceil();
+        }
+
+        let obelisk = loot::obelisk_of(&object.name);
+
+        if obelisk.is_some_and(|id| self.has_buff(id)) {
+            experience *= OBELISK_EXPERIENCE;
+        }
+
+        experience
     }
 
     fn pick_up(&mut self) {
@@ -577,19 +764,26 @@ impl World {
             .drops
             .iter()
             .filter(|drop| {
-                self.players
-                    .values()
-                    .any(|player| player.position.distance(drop.position) <= PICKUP_RADIUS)
+                self.collecting.get(&drop.id) == Some(&0)
+                    || self
+                        .players
+                        .values()
+                        .any(|player| player.position.distance(drop.position) <= PICKUP_RADIUS)
             })
             .cloned()
             .collect();
 
         for drop in near {
-            // Without room it stays on the ground.
-            if self.stow(&drop.item, drop.count) {
-                self.drops.retain(|other| other.id != drop.id);
-                self.changes.push(Change::Taken(drop.id));
+            // Gear is put on and needs no room; the rest stays where there is none.
+            if let Some(ladder) = gear::ladder_of(&drop.item) {
+                self.equip(ladder.category, &drop.item);
+            } else if !self.stow(&drop.item, drop.count) {
+                continue;
             }
+
+            self.drops.retain(|other| other.id != drop.id);
+            self.collecting.remove(&drop.id);
+            self.changes.push(Change::Taken(drop.id));
         }
     }
 }

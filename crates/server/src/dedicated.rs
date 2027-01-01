@@ -104,7 +104,7 @@ impl Dedicated {
 
     fn save(&mut self) -> Result<(), StoreError> {
         self.unsaved = 0.0;
-        self.store.save(self.server.world(), self.home)?;
+        self.store.save(self.server.world(), self.home, None)?;
         self.changed = false;
 
         Ok(())

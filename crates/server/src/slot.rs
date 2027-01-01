@@ -6,8 +6,9 @@ use std::{fs, io};
 use crate::store::Store;
 use forager_save::{Field, SaveFile, Value};
 use forager_sim::{
-    Area, Character, DIG_SPOT, Inventory, Job, Kind, Map, Object, Station, Storage, Tile, Vec2,
-    vec2,
+    Area, BUFFS, Character, Clock, DIG_SPOT, Dirt, Finds, ICE, Inventory, Job, Kind, LANTERN_DOWN,
+    MAP_TILES, Map, Object, PROGRESS, Riddle, Species, Station, Storage, Tile, Toolbar, Upkeep,
+    Vec2, Vitals, cell, vec2,
 };
 
 /// The slot's progress and character, below its folder.
@@ -22,12 +23,53 @@ pub(crate) const CHARACTER: [u8; 4] = *b"CHAR";
 pub(crate) const NOTHING: &str = ".";
 /// Saves list dig spots apart from other objects, without a name.
 pub(crate) const DIG_SPOTS: &str = "DigSpots";
-/// The global list of puzzle progress, whose first entry counts the pillars.
+/// The global list of puzzle progress.
 pub(crate) const PUZZLES: &str = "Puzzles";
+/// The global lists of the chests of rooms opened and the walls broken, by instance
+/// id, and how many chests that were.
+pub(crate) const CHESTS: &str = "Chests";
+pub(crate) const SECRETS: &str = "Secrets";
+pub(crate) const CHESTS_OPENED: &str = "ChestsOpened";
+/// Ticks into the time of day, and which it is.
+pub(crate) const TIMER: &str = "GameTimer";
+pub(crate) const LIGHT: &str = "LightState";
+/// Whether a pillar that is pushed in stays so.
+pub(crate) const DOWN: &str = "Down";
+/// The ice left on a frozen chest.
+pub(crate) const MELT: &str = "Melt";
+/// The objects whose records say whether they are pushed in.
+pub(crate) const PUSHED: [&str; 2] = ["objVolcanoPushDownPillar", "objRunicPillar"];
 /// The object that stores items.
 const VAULT: &str = "objVault";
 /// The list of gear below the character.
 pub(crate) const GEAR: &str = "GearData";
+/// The place in the hotbar of what the character has in hand.
+pub(crate) const SELECTED: &str = "ToolbarSelected";
+/// The looks of the droids that follow the players.
+pub(crate) const DROIDS: &str = "Droids";
+pub(crate) const ASSIGNED_DROIDS: &str = "AssignedDroids";
+/// A structure without a droid.
+pub(crate) const NO_DROID: i16 = -4;
+/// The list of dug tiles.
+pub(crate) const DIRT: &str = "Dirt";
+/// The dirt sprite of a tile, without and with water.
+pub(crate) const DIRT_SPRITES: [&str; 2] = ["sprDirt", "sprDirtIrrigated"];
+/// Lists of the cells that have each kind of floor.
+const FLOORS: [&str; 13] = [
+    "TilemapRoad",
+    "TilemapRailroad",
+    "TilemapBrick",
+    "TilemapCosmic",
+    "TilemapElectronic",
+    "TilemapGlass",
+    "TilemapIron",
+    "TilemapPlastic",
+    "TilemapRoyal",
+    "TilemapSlime",
+    "TilemapSteel",
+    "TilemapStone",
+    "TilemapVoid",
+];
 /// The global list of what lies in the graveyard tower's sockets.
 pub(crate) const SOCKETS: &str = "SkullGalaxy";
 /// Plants have no health of their own.
@@ -51,15 +93,24 @@ pub struct Slot {
     pub map: Map,
     pub player: Vec2,
     pub inventory: Inventory,
-    /// Item, count and place of what lies on the ground.
-    pub drops: Vec<(String, u32, Vec2)>,
+    /// Item, count and place of what lies on the ground, and whether it comes to the
+    /// players by itself.
+    pub drops: Vec<(String, u32, Vec2, bool)>,
     /// Every gear category and what is in it.
     pub gear: Vec<(String, String)>,
     pub character: Character,
+    pub toolbar: Toolbar,
     /// What lies in the graveyard tower's sockets.
     pub sockets: Vec<String>,
-    /// Pillars of the four-pillar puzzle pushed in.
-    pub pillars: u8,
+    /// The progress of the puzzles.
+    pub puzzles: [u8; PROGRESS],
+    /// What was found in dungeons and other rooms.
+    pub finds: Finds,
+    /// The time of day.
+    pub clock: Clock,
+    pub vitals: Vitals,
+    /// The looks of the free droids, and how many tend structures.
+    pub droids: (Vec<u16>, u16),
     /// Where progress goes; without one nothing is written.
     pub store: Option<Store>,
 }
@@ -131,19 +182,21 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
     let inventory = inventory(game, globals)?;
     let gear = gear(game)?;
     let character = character(game, globals)?;
+    let toolbar = toolbar(game)?;
+    let vitals = vitals(game, globals)?;
+    let droids = droids(game, globals);
     let sockets = match game.value(globals, SOCKETS) {
         Some(Value::Array { items, .. }) => items.iter().filter_map(string).collect(),
         _ => Vec::new(),
     };
-    let pillars = match game.value(globals, PUZZLES) {
-        Some(Value::Array { items, .. }) => match items.first() {
-            Some(&Value::U8(pressed)) => pressed,
-            _ => 0,
-        },
-        _ => 0,
-    };
+    let puzzles = puzzles(game, globals);
+    let clock = clock(game, globals);
+    let finds = finds(game, globals);
 
-    let map = Map::overworld(tiles, &bridges, objects).ok_or(SlotError::Missing("TerrainData"))?;
+    let mut map =
+        Map::overworld(tiles, &bridges, objects).ok_or(SlotError::Missing("TerrainData"))?;
+
+    dig_marks(overworld, zone, &mut map)?;
 
     Ok(Slot {
         map,
@@ -152,10 +205,82 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
         drops,
         gear,
         character,
+        toolbar,
         sockets,
-        pillars,
+        puzzles,
+        finds,
+        clock,
+        vitals,
+        droids,
         store: None,
     })
+}
+
+/// The progress of each puzzle; a save without the list has none.
+fn puzzles(game: &SaveFile, globals: &[Field]) -> [u8; PROGRESS] {
+    let mut progress = [0; PROGRESS];
+
+    if let Some(Value::Array { items, .. }) = game.value(globals, PUZZLES) {
+        for (entry, item) in progress.iter_mut().zip(items) {
+            if let Value::U8(value) = *item {
+                *entry = value;
+            }
+        }
+    }
+
+    progress
+}
+
+/// The chests opened and walls broken; a save without the lists has none.
+pub(crate) fn finds(game: &SaveFile, globals: &[Field]) -> Finds {
+    let list = |name| match game.value(globals, name) {
+        Some(Value::Array { items, .. }) => items
+            .iter()
+            .filter_map(|item| match *item {
+                Value::I32(instance) => Some(instance),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+
+    Finds {
+        chests: list(CHESTS),
+        secrets: list(SECRETS),
+        chests_opened: match game.value(globals, CHESTS_OPENED) {
+            Some(&Value::U8(count)) => count,
+            _ => 0,
+        },
+    }
+}
+
+/// The time of day; a save without one is in daylight.
+pub(crate) fn clock(game: &SaveFile, globals: &[Field]) -> Clock {
+    let timer = match game.value(globals, TIMER) {
+        Some(&Value::I32(timer)) => u32::try_from(timer).unwrap_or(0),
+        _ => 0,
+    };
+
+    match game.value(globals, LIGHT) {
+        Some(&Value::U8(state)) => Clock::new(state, timer).unwrap_or_default(),
+        _ => Clock::default(),
+    }
+}
+
+/// What a puzzle object's record says it remembers.
+pub(crate) fn riddle(save: &SaveFile, record: &[Field]) -> Riddle {
+    Riddle {
+        solved: matches!(save.value(record, "Solved"), Some(Value::Bool(1..))),
+        socket: save
+            .value(record, "Socket")
+            .and_then(string)
+            .filter(|item| item != NOTHING),
+        thawed: match save.value(record, MELT) {
+            Some(&Value::F32(left)) if left.is_finite() => (ICE - left).clamp(0.0, ICE),
+            _ => 0.0,
+        },
+        burn: 0,
+    }
 }
 
 fn inventory(game: &SaveFile, globals: &[Field]) -> Result<Inventory, SlotError> {
@@ -203,6 +328,82 @@ fn gear(game: &SaveFile) -> Result<Vec<(String, String)>, SlotError> {
         .collect()
 }
 
+/// Dug tiles and floors. A save without one of the lists has none of that.
+fn dig_marks(save: &SaveFile, zone: &[Field], map: &mut Map) -> Result<(), SlotError> {
+    if let Some(Value::Records(records)) = save.value(zone, DIRT) {
+        for record in records {
+            let position = save
+                .value(record, "Position")
+                .and_then(point)
+                .ok_or(SlotError::Missing(DIRT))?;
+            let irrigated =
+                save.value(record, "Sprite").and_then(string).as_deref() == Some(DIRT_SPRITES[1]);
+            let frame = match save.value(record, "Image") {
+                Some(&Value::U8(frame)) => frame,
+                _ => 0,
+            };
+
+            map.set_dirt(cell(position), Dirt { irrigated, frame });
+        }
+    }
+
+    for list in FLOORS {
+        let Some(Value::Array { items, .. }) = save.value(zone, list) else {
+            continue;
+        };
+
+        for item in items {
+            // Row, column and shape, a byte each.
+            if let Value::U32(packed) = *item {
+                let [row, column, ..] = packed.to_le_bytes();
+
+                if usize::from(row.max(column)) < MAP_TILES {
+                    map.set_floor((i32::from(column), i32::from(row)).into());
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// What the hotbar shows. A save without one of the lists shows nothing of that.
+fn toolbar(game: &SaveFile) -> Result<Toolbar, SlotError> {
+    let character = game
+        .chunk(CHARACTER)
+        .ok_or(SlotError::Missing("CHAR chunk"))?
+        .fields();
+    let list = |name| match game.value(character, name) {
+        Some(Value::Array { items, .. }) => items.as_slice(),
+        _ => &[],
+    };
+    let gear = records(game, character, GEAR)?;
+    // Gear records are in the order of the category numbers the list holds.
+    let shown = list("ToolbarGearWhitelist")
+        .iter()
+        .filter_map(|number| match *number {
+            Value::U16(number) => gear.get(usize::from(number)),
+            _ => None,
+        })
+        .filter(|record| {
+            matches!(
+                game.value(record, "Toolbar"),
+                Some(Value::Bool(1..) | Value::U8(1..))
+            )
+        })
+        .filter_map(|record| game.value(record, "Category").and_then(string))
+        .collect();
+
+    Ok(Toolbar {
+        gear: shown,
+        items: list("Toolbar").iter().filter_map(string).collect(),
+        selected: match game.value(character, SELECTED) {
+            Some(&Value::U8(selected)) => selected,
+            _ => 0,
+        },
+    })
+}
+
 /// What of the character the rules read. A value the save lacks stays at that of a
 /// new character.
 fn character(game: &SaveFile, globals: &[Field]) -> Result<Character, SlotError> {
@@ -219,11 +420,25 @@ fn character(game: &SaveFile, globals: &[Field]) -> Result<Character, SlotError>
         character.wrath = wrath;
     }
 
-    if let Some(&Value::F32(ticks)) = game.value(fields, "AttackSpeed")
-        && ticks.is_finite()
-        && ticks > 0.0
-    {
-        character.attack_ticks = ticks;
+    for (name, value) in [
+        ("AttackSpeed", &mut character.attack_ticks),
+        ("MaxSpeed", &mut character.max_speed),
+        ("Acceleration", &mut character.acceleration),
+        ("Friction", &mut character.friction),
+    ] {
+        if let Some(saved) = game.value(fields, name).and_then(positive) {
+            *value = saved;
+        }
+    }
+
+    if let Some(Value::Bits { len, bytes }) = game.value(fields, "ItemUnlocks") {
+        character.locked = (0..*len)
+            .filter(|&item| {
+                bytes
+                    .get(usize::from(item / 8))
+                    .is_some_and(|byte| byte & (1 << (item % 8)) == 0)
+            })
+            .collect();
     }
 
     if let Some(Value::Array { items, .. }) = game.value(globals, "SkillsUnlocked") {
@@ -239,6 +454,107 @@ fn character(game: &SaveFile, globals: &[Field]) -> Result<Character, SlotError>
     }
 
     Ok(character)
+}
+
+/// Hearts, energy, experience and buffs. A value the save lacks stays at that of a
+/// new character.
+pub(crate) fn vitals(game: &SaveFile, globals: &[Field]) -> Result<Vitals, SlotError> {
+    let fields = game
+        .chunk(CHARACTER)
+        .ok_or(SlotError::Missing("CHAR chunk"))?
+        .fields();
+    let mut vitals = Vitals::default();
+
+    for (name, value) in [("HP", &mut vitals.hp), ("MaxHP", &mut vitals.max_hp)] {
+        if let Some(&Value::U8(saved)) = game.value(fields, name) {
+            *value = saved;
+        }
+    }
+
+    for (name, value) in [
+        ("Energy", &mut vitals.energy),
+        ("MaxEnergy", &mut vitals.max_energy),
+        ("EnergyGain", &mut vitals.energy_gain),
+        // What the experience bar is still climbing to.
+        ("ExperienceGain", &mut vitals.experience),
+        ("ExperienceCap", &mut vitals.next_level),
+    ] {
+        if let Some(&Value::F32(saved)) = game.value(fields, name)
+            && saved.is_finite()
+        {
+            *value = saved.max(0.0);
+        }
+    }
+
+    vitals.next_level = vitals.next_level.max(1.0);
+
+    if let Some(Value::Array { items, .. }) = game.value(fields, "Buffs") {
+        for (left, item) in vitals.buffs.iter_mut().zip(items.iter().take(BUFFS)) {
+            if let Value::U16(ticks) = *item {
+                *left = ticks;
+            }
+        }
+    }
+
+    for (name, value) in [
+        ("PlayerLevel", &mut vitals.level),
+        ("PlayerPoints", &mut vitals.points),
+    ] {
+        if let Some(&Value::I32(saved)) = game.value(globals, name) {
+            *value = u32::try_from(saved).unwrap_or(0);
+        }
+    }
+
+    Ok(vitals)
+}
+
+/// The looks of the free droids, and how many tend structures.
+fn droids(game: &SaveFile, globals: &[Field]) -> (Vec<u16>, u16) {
+    let free = match game.value(globals, DROIDS) {
+        Some(Value::Array { items, .. }) => items
+            .iter()
+            .filter_map(|item| match *item {
+                Value::U16(skin) => Some(skin),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let assigned = match game.value(globals, ASSIGNED_DROIDS) {
+        Some(&Value::U16(assigned)) => assigned,
+        _ => 0,
+    };
+
+    (free, assigned)
+}
+
+/// A count of ticks as a structure's record holds it.
+pub(crate) fn ticks(save: &SaveFile, record: &[Field], name: &str) -> u32 {
+    match save.value(record, name) {
+        Some(&Value::I32(ticks)) => u32::try_from(ticks).unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// The droid, boost and rest of a structure.
+pub(crate) fn upkeep(save: &SaveFile, record: &[Field]) -> Upkeep {
+    Upkeep {
+        droid: match save.value(record, "Droid") {
+            Some(&Value::I16(skin)) => u16::try_from(skin).ok(),
+            _ => None,
+        },
+        boost: ticks(save, record, "Scroll"),
+        cooldown: ticks(save, record, "Cooldown"),
+        offer: None,
+    }
+}
+
+/// A stat as the save holds it, if it makes sense.
+pub(crate) fn positive(value: &Value) -> Option<f32> {
+    match *value {
+        Value::F32(value) if value.is_finite() && value > 0.0 => Some(value),
+        _ => None,
+    }
 }
 
 fn dig_spot(save: &SaveFile, record: &[Field], id: u32) -> Option<Object> {
@@ -260,6 +576,12 @@ fn dig_spot(save: &SaveFile, record: &[Field], id: u32) -> Option<Object> {
         job: None,
         storage: Storage::new(),
         door: None,
+        hidden: matches!(save.value(record, "Puzzle"), Some(Value::Bool(1..))),
+        riddle: Default::default(),
+        upkeep: Upkeep::default(),
+        xp: 0,
+        max_health: 0,
+        structure: false,
     })
 }
 
@@ -317,12 +639,14 @@ pub(crate) fn number(value: &Value) -> Option<f64> {
         .filter(|number: &f64| number.is_finite())
 }
 
-fn dropped(save: &SaveFile, record: &[Field]) -> Option<(String, u32, Vec2)> {
+fn dropped(save: &SaveFile, record: &[Field]) -> Option<(String, u32, Vec2, bool)> {
     let item = save.value(record, "Item").and_then(string)?;
     let count = save.value(record, "Stack").and_then(number)?;
     let position = save.value(record, "Position").and_then(point)?;
 
-    Some((item, count as u32, position))
+    let collect = matches!(save.value(record, "Collect"), Some(Value::Bool(1..)));
+
+    Some((item, count as u32, position, collect))
 }
 
 pub(crate) fn items<'a>(
@@ -373,7 +697,7 @@ fn object(save: &SaveFile, record: &[Field]) -> Option<Object> {
         Some(Value::Text(bytes)) => Some(String::from_utf8_lossy(bytes).into_owned()),
         _ => None,
     };
-    let frame = match save.value(record, "Image") {
+    let mut frame = match save.value(record, "Image") {
         Some(&Value::U8(frame)) => frame,
         _ => 0,
     };
@@ -384,6 +708,12 @@ fn object(save: &SaveFile, record: &[Field]) -> Option<Object> {
     };
 
     let name = text("Name")?;
+
+    if PUSHED.contains(&name.as_str()) && matches!(save.value(record, DOWN), Some(Value::Bool(1..)))
+    {
+        frame = LANTERN_DOWN;
+    }
+
     let job = Station::of(&name).and_then(|_| job(save, record));
     let storage = if name == VAULT {
         storage(save, record)?
@@ -396,6 +726,18 @@ fn object(save: &SaveFile, record: &[Field]) -> Option<Object> {
         job,
         storage,
         door: None,
+        hidden: false,
+        riddle: riddle(save, record),
+        upkeep: upkeep(save, record),
+        xp: ticks(save, record, "Experience"),
+        // Only enemies need to know how much they can have.
+        max_health: match save.value(record, "MaxHP") {
+            Some(&Value::F32(health)) if health >= 1.0 && Species::of(&name).is_some() => {
+                health as u32
+            }
+            _ => 0,
+        },
+        structure: false,
         health,
         kind: Kind::Other,
         extent: Area::default(),

@@ -75,9 +75,9 @@ pub fn open_slot(source: &Path, destination: Option<&Path>) -> Result<Slot, Stor
 pub fn check_slot(folder: &Path) -> Result<(), StoreError> {
     let original = read(folder)?;
     let slot = load_slot(&original.game, &original.overworld)?;
-    let player = slot.player;
+    let (player, selected) = (slot.player, slot.toolbar.selected);
     let world = stocked(slot);
-    let out = written_back(&original, &world, player)?;
+    let out = written_back(&original, &world, player, Some(selected))?;
 
     for (file, save) in [(GAME_FILE, out.game), (OVERWORLD_FILE, out.overworld)] {
         let before = fs::read(folder.join(file))?;
@@ -95,9 +95,15 @@ impl Store {
         &self.destination
     }
 
-    /// Writes the world's progress. Each file is replaced whole or not at all.
-    pub fn save(&mut self, world: &World, player: Vec2) -> Result<(), StoreError> {
-        let out = written_back(&self.original, world, player)?;
+    /// Writes the world's progress; `selected` is what the save's player has in hand,
+    /// if somebody plays them. Each file is replaced whole or not at all.
+    pub fn save(
+        &mut self,
+        world: &World,
+        player: Vec2,
+        selected: Option<u8>,
+    ) -> Result<(), StoreError> {
+        let out = written_back(&self.original, world, player, selected)?;
         let files = [
             (GAME_FILE, out.game.to_bytes()?),
             (OVERWORLD_FILE, out.overworld.to_bytes()?),
