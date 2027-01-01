@@ -237,7 +237,7 @@ pub(crate) fn finds(game: &SaveFile, globals: &[Field]) -> Finds {
         Some(Value::Array { items, .. }) => items
             .iter()
             .filter_map(|item| match *item {
-                Value::I32(instance) => Some(instance),
+                Value::U32(instance) => i32::try_from(instance).ok(),
                 _ => None,
             })
             .collect(),
@@ -257,7 +257,7 @@ pub(crate) fn finds(game: &SaveFile, globals: &[Field]) -> Finds {
 /// The time of day; a save without one is in daylight.
 pub(crate) fn clock(game: &SaveFile, globals: &[Field]) -> Clock {
     let timer = match game.value(globals, TIMER) {
-        Some(&Value::I32(timer)) => u32::try_from(timer).unwrap_or(0),
+        Some(&Value::U32(timer)) => timer,
         _ => 0,
     };
 
@@ -500,8 +500,8 @@ pub(crate) fn vitals(game: &SaveFile, globals: &[Field]) -> Result<Vitals, SlotE
         ("PlayerLevel", &mut vitals.level),
         ("PlayerPoints", &mut vitals.points),
     ] {
-        if let Some(&Value::I32(saved)) = game.value(globals, name) {
-            *value = u32::try_from(saved).unwrap_or(0);
+        if let Some(&Value::U32(saved)) = game.value(globals, name) {
+            *value = saved;
         }
     }
 
@@ -531,7 +531,7 @@ fn droids(game: &SaveFile, globals: &[Field]) -> (Vec<u16>, u16) {
 /// A count of ticks as a structure's record holds it.
 pub(crate) fn ticks(save: &SaveFile, record: &[Field], name: &str) -> u32 {
     match save.value(record, name) {
-        Some(&Value::I32(ticks)) => u32::try_from(ticks).unwrap_or(0),
+        Some(&Value::U32(ticks)) => ticks,
         _ => 0,
     }
 }
@@ -588,7 +588,7 @@ fn dig_spot(save: &SaveFile, record: &[Field], id: u32) -> Option<Object> {
 /// What a station's record says it is doing.
 pub(crate) fn job(save: &SaveFile, record: &[Field]) -> Option<Job> {
     let text = |name| save.value(record, name).and_then(string);
-    let Some(&Value::I32(progress)) = save.value(record, "CraftTime") else {
+    let Some(&Value::U32(progress)) = save.value(record, "CraftTime") else {
         return None;
     };
 

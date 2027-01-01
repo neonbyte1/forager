@@ -54,10 +54,13 @@ pub(super) fn found(
         if now != before
             && let Some(Value::Array { kind, .. }) = original.value(fields, name)
         {
-            let items = now.iter().map(|&instance| Value::I32(instance)).collect();
+            let items = now
+                .iter()
+                .map(|&instance| Value::U32(instance as u32))
+                .collect();
             // An empty list does not say what it holds.
             let kind = if before.is_empty() {
-                Value::I32(0).kind()
+                Value::U32(0).kind()
             } else {
                 *kind
             };

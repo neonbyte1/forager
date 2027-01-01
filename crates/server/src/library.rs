@@ -21,7 +21,7 @@ pub struct SlotInfo {
     /// Whether it has been played here, so that `progress` is what loads.
     pub continued: bool,
     pub coins: u64,
-    pub level: i32,
+    pub level: u32,
     pub lands: u32,
 }
 
@@ -52,7 +52,7 @@ fn slot(number: u32, source: PathBuf, progress: PathBuf) -> Option<SlotInfo> {
     let save = SaveFile::parse(&fs::read(folder.join(GAME_FILE)).ok()?).ok()?;
     let globals = save.chunk(GLOBALS)?.fields();
     let coins = save.value(globals, "Coins").and_then(crate::slot::number)?;
-    let Some(&Value::I32(level)) = save.value(globals, "PlayerLevel") else {
+    let Some(&Value::U32(level)) = save.value(globals, "PlayerLevel") else {
         return None;
     };
     let Some(Value::Bits { bytes, .. }) = save.value(globals, "LandsOwned") else {

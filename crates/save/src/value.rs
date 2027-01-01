@@ -11,8 +11,9 @@ mod code {
     pub(super) const I8: u8 = 0x02;
     pub(super) const U16: u8 = 0x03;
     pub(super) const I16: u8 = 0x04;
-    pub(super) const I32: u8 = 0x05;
-    pub(super) const U32: u8 = 0x06;
+    // GameMaker's `buffer_u32` and `buffer_s32`.
+    pub(super) const U32: u8 = 0x05;
+    pub(super) const I32: u8 = 0x06;
     pub(super) const F32: u8 = 0x08;
     pub(super) const BOOL: u8 = 0x0a;
     pub(super) const TEXT: u8 = 0x0b;

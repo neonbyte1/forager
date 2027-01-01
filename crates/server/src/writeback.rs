@@ -21,7 +21,7 @@ use crate::slot::{
 mod progress;
 
 /// The colour of what was not dyed.
-const UNDYED: i32 = 0x00FF_FFFF;
+const UNDYED: u32 = 0x00FF_FFFF;
 /// Where the game keeps what moves.
 const ENEMY_LIST: &str = "Entities";
 
@@ -156,7 +156,7 @@ fn daytime(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(),
     }
 
     if before.timer() != now.timer() && original.value(fields, TIMER).is_some() {
-        let timer = Value::I32(i32::try_from(now.timer()).unwrap_or(i32::MAX));
+        let timer = Value::U32(now.timer());
 
         replace(original, out, GLOBALS, TIMER, timer)?;
     }
@@ -510,18 +510,18 @@ fn place(position: Vec2) -> Value {
 fn new_enemy(original: &SaveFile, enemy: &Enemy) -> Result<Vec<Field>, SlotError> {
     let text = |value: &str| Value::Text(value.as_bytes().to_vec());
     // The counts of the save are whole and small.
-    let experience = i32::try_from(enemy.xp).unwrap_or_default();
+    let experience = enemy.xp;
     let mut record = [
         ("Name", text(enemy.species.object_name())),
         ("Sprite", text(enemy.species.sprite())),
         ("Image", Value::U8(0)),
         ("Position", place(enemy.position)),
-        ("Rainbow", Value::I32(0)),
-        ("Experience", Value::I32(experience)),
+        ("Rainbow", Value::U32(0)),
+        ("Experience", Value::U32(experience)),
         ("HP", Value::F32(enemy.health)),
         ("MaxHP", Value::F32(enemy.max_health)),
-        ("Pet", Value::I32(0)),
-        ("Dye", Value::I32(UNDYED)),
+        ("Pet", Value::U32(0)),
+        ("Dye", Value::U32(UNDYED)),
     ]
     .into_iter()
     .map(|(name, value)| original.field(name, value))
@@ -551,13 +551,10 @@ fn new_record(
     let sprite = ("Sprite", text(object.sprite.as_deref().unwrap_or_default()));
     let image = ("Image", Value::U8(object.frame));
     // The counts of the save are whole and small.
-    let experience = (
-        "Experience",
-        Value::I32(i32::try_from(object.xp).unwrap_or_default()),
-    );
+    let experience = ("Experience", Value::U32(object.xp));
     let health = ("HP", Value::F32(object.health));
     let full = ("MaxHP", Value::F32(object.max_health as f32));
-    let dye = ("Dye", Value::I32(UNDYED));
+    let dye = ("Dye", Value::U32(UNDYED));
     let position = ("Position", position);
     let values = match list {
         DIG_SPOTS => vec![position, image, ("Puzzle", Value::Bool(0))],
@@ -567,11 +564,11 @@ fn new_record(
             sprite,
             image,
             position,
-            ("Rainbow", Value::I32(0)),
+            ("Rainbow", Value::U32(0)),
             experience,
             health,
             full,
-            ("Pet", Value::I32(0)),
+            ("Pet", Value::U32(0)),
             dye,
         ],
         _ => vec![
@@ -580,7 +577,7 @@ fn new_record(
             image,
             ("Speed", Value::F32(0.0)),
             position,
-            ("Rainbow", Value::I32(0)),
+            ("Rainbow", Value::U32(0)),
             experience,
             health,
             full,
@@ -588,9 +585,9 @@ fn new_record(
             ("CraftItem", none()),
             ("CraftOrig", none()),
             ("CraftCount", text("0")),
-            ("CraftTime", Value::I32(0)),
+            ("CraftTime", Value::U32(0)),
             ("CraftInf", Value::Bool(0)),
-            ("Scroll", Value::I32(0)),
+            ("Scroll", Value::U32(0)),
             ("Solved", Value::Bool(u8::from(object.riddle.solved))),
             (
                 "Socket",
@@ -600,7 +597,7 @@ fn new_record(
                     .as_deref()
                     .map_or_else(none, |item| Value::Id(item.as_bytes().to_vec())),
             ),
-            ("Cooldown", Value::I32(0)),
+            ("Cooldown", Value::U32(0)),
             ("Droid", Value::I16(NO_DROID)),
             dye,
         ],
@@ -642,7 +639,7 @@ fn structure(original: &SaveFile, record: &mut [Field], object: &Object) -> bool
         if ticks(original, record, name) != now
             && let Some(value) = field_mut(original, record, name)
         {
-            *value = Value::I32(i32::try_from(now).unwrap_or(i32::MAX));
+            *value = Value::U32(now);
             changed = true;
         }
     }
@@ -702,7 +699,7 @@ fn living(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(), 
         ("PlayerPoints", now.points, before.points),
     ] {
         if now != before {
-            let value = Value::I32(i32::try_from(now).unwrap_or(i32::MAX));
+            let value = Value::U32(now);
 
             replace(original, out, GLOBALS, name, value)?;
         }
@@ -733,7 +730,7 @@ fn station(original: &SaveFile, record: &mut [Field], object: &Object) -> Result
             "CraftCount",
             Value::Text(now.remaining.to_string().into_bytes()),
         ),
-        ("CraftTime", Value::I32(now.progress as i32)),
+        ("CraftTime", Value::U32(now.progress as u32)),
     ] {
         *field_mut(original, record, name).ok_or(SlotError::Missing("station field"))? = value;
     }
