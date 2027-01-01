@@ -11,6 +11,8 @@ const GRIP: f32 = 0.15;
 
 /// The skills that change something here, by their number in the skill grid.
 pub(crate) mod skill {
+    /// Building teaches something.
+    pub const BUILDING: u16 = 0;
     /// Structures are cheaper and sturdier, and vaults hold more.
     pub const ARCHITECTURE: u16 = 23;
     /// A tenth of what stations make comes out twice.

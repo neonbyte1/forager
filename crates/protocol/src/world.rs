@@ -46,6 +46,8 @@ pub(crate) struct ObjectData {
     pub(crate) job: Option<JobData>,
     pub(crate) storage: Storage,
     pub(crate) locks: Vec<Option<String>>,
+    /// What a market offers.
+    pub(crate) stock: Vec<(u16, u32, u32)>,
     pub(crate) name: String,
     pub(crate) sprite: Option<String>,
     pub(crate) frame: u8,
@@ -111,6 +113,10 @@ impl WorldData {
                     job: object.job.as_ref().map(JobData::from),
                     storage: object.storage.clone(),
                     locks: object.locks.clone(),
+                    stock: world
+                        .building(object.id)
+                        .map(|building| building.stock.clone())
+                        .unwrap_or_default(),
                     name: object.name.clone(),
                     sprite: object.sprite.clone(),
                     frame: object.frame,

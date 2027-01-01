@@ -70,6 +70,8 @@ impl World {
             if self.puzzle_target(centre, aim).is_some() {
                 self.tire_of(id, SWING_ENERGY);
                 self.report_pickaxe(centre, aim);
+            } else if self.pry(centre, aim) == Some(true) {
+                self.tire_of(id, SWING_ENERGY);
             }
 
             return;

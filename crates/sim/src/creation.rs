@@ -1,19 +1,13 @@
 //! What a thing is like when it turns up: health, experience and picture, as the
 //! creation code of each object in Forager 4.1.9 sets them.
 
-use crate::craft::{Job, Station};
 use crate::gather::{Change, DIG_SPOT};
-use crate::items::VAULT;
 use crate::map::{Biome, Kind, Object};
-use crate::stats::skill;
 use crate::{CHEST, CHEST_SMALL, Vec2, World};
 
 const PUSH_PILLAR: &str = "objPushDownPillar";
 const TREE: &str = "objTree";
 const ROCK: &str = "objRock";
-const SPIKES: &str = "objSpikes";
-const VAULT_SLOTS: usize = 6;
-const ARCHITECT_SLOTS: usize = 3;
 const OBELISK: &str = "objObelisk";
 const DUMMY: &str = "objDummy";
 const PILLAR_SPRITES: [&str; 4] = [
@@ -184,95 +178,5 @@ impl World {
         }
 
         Some(id)
-    }
-
-    pub(crate) fn vault_capacity(&self) -> usize {
-        if self.character.has(skill::ARCHITECTURE) {
-            VAULT_SLOTS + ARCHITECT_SLOTS
-        } else {
-            VAULT_SLOTS
-        }
-    }
-
-    /// Health of a fresh structure of this object.
-    fn structure_health(&self, name: &str) -> f32 {
-        let architect = if self.character.has(skill::ARCHITECTURE) {
-            2.0
-        } else {
-            1.0
-        };
-        let blow = crate::gather::damage(self.tool(), &self.character);
-        let blows = match name {
-            "objTorch" | "objSprinkler" => 3.0,
-            "objBrazier" | "objFishTrap" => 5.0,
-            "objQuarry" => 30.0,
-            "objFurnace"
-            | "objForge"
-            | "objSewingStation"
-            | "objFlowerPress"
-            | "objFactory"
-            | "objPowerPlant"
-            | "objBallista"
-            | "objMiningRod"
-            | "objMill"
-            | "objCookpot"
-            | "objLighthouse"
-            | "objSlotMachine"
-            | "objInscriptionTable"
-            | "objCauldron"
-            | "objSpiritCrystal"
-            | "objCarpentryStation"
-            | "objMasonryTable"
-            | "objSigilMaker"
-            | "objVault"
-            | "objMarket"
-            | "objBank"
-            | "objOffshoreDrill"
-            | "objShrine" => 10.0,
-            _ => return 10.0 * architect,
-        };
-
-        blows * blow * architect
-    }
-
-    /// Gives a structure just put on the map what it starts with.
-    pub(crate) fn furnish_structure(&mut self, id: u32) {
-        let Some(object) = self.map.objects().iter().find(|object| object.id == id) else {
-            return;
-        };
-        let name = object.name.clone();
-        let spikes = name == SPIKES;
-        let health = if spikes {
-            crate::Species::Spikes.stats().health
-        } else {
-            self.structure_health(&name)
-        };
-
-        let capacity = self.vault_capacity();
-        let job = Station::of(&name).map(|_| Job::default());
-        let Some(object) = self.map.object_by_id(id) else {
-            return;
-        };
-
-        object.health = health;
-        object.max_health = health as u32;
-        object.xp = 0;
-
-        if name == VAULT {
-            object.storage = vec![None; capacity];
-            object.locks = vec![None; capacity];
-        }
-
-        object.job = job;
-
-        let (job, storage) = (object.job.clone(), object.storage.clone());
-
-        if let Some(job) = job {
-            self.changes.push(Change::Station(id, job));
-        }
-
-        if !storage.is_empty() {
-            self.changes.push(Change::Storage(id, storage));
-        }
     }
 }

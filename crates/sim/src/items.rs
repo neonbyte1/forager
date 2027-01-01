@@ -1,10 +1,13 @@
 //! What the menus do with what the players carry. Rules are those of Forager 4.1.9.
 
+use glam::{IVec2, Vec2};
+
+use crate::build::VAULT;
 use crate::gather::Change;
+use crate::map::TILE;
 use crate::registry::{self, ItemType, id};
 use crate::{PlayerId, World};
 
-pub(crate) const VAULT: &str = "objVault";
 const STORAGE_LINK: u16 = 22;
 
 impl World {
@@ -87,6 +90,34 @@ impl World {
         if self.carried(item) > 0 {
             self.consume(id, item);
         }
+    }
+
+    /// Builds the structure a carried item stands for, with its top left tile at
+    /// `corner`.
+    pub fn put_down(&mut self, id: PlayerId, item: &str, corner: IVec2) -> bool {
+        let Some((key, number)) =
+            registry::item_of(item).and_then(|item| Some((item.key, item.structure?)))
+        else {
+            return false;
+        };
+
+        if self.player(id).is_none() || self.carried(key) == 0 || !self.can_place(number, corner) {
+            return false;
+        }
+
+        let Some(structure) = registry::structure_number(number) else {
+            return false;
+        };
+        let at = corner.as_vec2() * TILE + Vec2::splat(f32::from(structure.size) * TILE * 0.5);
+
+        if !self.erect_item(structure, at) {
+            return false;
+        }
+
+        self.use_up(key);
+        self.report_inventory();
+
+        true
     }
 
     /// Whether the item in hand of an inventory is one that is used up.

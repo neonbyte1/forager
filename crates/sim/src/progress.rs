@@ -3,12 +3,12 @@
 
 use std::collections::BTreeSet;
 
-use crate::World;
 use crate::craft::Storage;
 use crate::gather::{COIN, Change};
 use crate::map::LANDS;
 use crate::registry;
 use crate::stats::skill;
+use crate::{World, build};
 
 /// A skill nobody next to which was learned yet.
 pub const SKILL_HIDDEN: i8 = -1;
@@ -183,7 +183,7 @@ impl World {
         let mut widened: Vec<(u32, Storage)> = Vec::new();
 
         for object in self.map.objects_mut() {
-            if object.name == crate::items::VAULT && object.storage.len() < capacity {
+            if object.name == build::VAULT && object.storage.len() < capacity {
                 object.storage.resize(capacity, None);
                 object.locks.resize(capacity, None);
                 widened.push((object.id, object.storage.clone()));

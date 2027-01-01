@@ -170,6 +170,19 @@ impl Hosting {
                 }
                 Event::Message {
                     peer,
+                    message:
+                        ClientMessage::Build {
+                            structure,
+                            column,
+                            row,
+                        },
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.build(guest.id, structure, column, row);
+                    }
+                }
+                Event::Message {
+                    peer,
                     message: ClientMessage::Menu(action),
                 } => {
                     if let Some(guest) = self.guests.get(&peer) {

@@ -9,8 +9,6 @@ use glam::{IVec2, Vec2};
 
 use crate::craft::{Job, Storage};
 
-/// Floors by the number of their list in a save; rails do not speed walking up.
-pub const FLOOR_KINDS: u8 = 13;
 /// Pixels along the side of a tile.
 pub const TILE: f32 = 16.0;
 /// Tiles along the side of a land.

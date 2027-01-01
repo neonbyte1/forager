@@ -91,6 +91,12 @@ pub enum ClientMessage {
     LearnSkill {
         skill: u8,
     },
+    /// Build a structure with its top left corner on this tile.
+    Build {
+        structure: u8,
+        column: i32,
+        row: i32,
+    },
     /// Something done in a menu.
     Menu(MenuAction),
 }
@@ -107,6 +113,12 @@ pub enum MenuAction {
     Sort,
     /// Eat, drink or read one of a carried item.
     Use(String),
+    /// Build the structure a carried item stands for.
+    PutDown {
+        item: String,
+        column: i32,
+        row: i32,
+    },
     /// Keep the hotbar as it is, or not any more.
     LockToolbar(bool),
     /// Give a gear category a place of the hotbar, or take it away.

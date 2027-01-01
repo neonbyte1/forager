@@ -1,16 +1,21 @@
+use std::collections::BTreeMap;
+
 use crate::{
-    Area, Inventory, Kind, MAP_TILES, Map, Object, PlayerId, Progress, SKILL_HIDDEN, SKILL_OPEN,
-    Tile, Upkeep, Vec2, Vitals, World, vec2,
+    Area, IVec2, Inventory, Kind, MAP_TILES, Map, Object, PlayerId, Progress, SKILL_HIDDEN,
+    SKILL_LEARNED, SKILL_OPEN, Tile, Upkeep, Vec2, Vitals, World, vec2,
 };
 
-use super::gathering::BODY;
+use super::gathering::{BODY, tick};
 
 /// The land a game starts on, and its first tile.
 const HOME: (usize, usize) = (3, 3);
+const HOME_CORNER: IVec2 = IVec2::new(36, 36);
 /// In the middle of the home land, clear of the tiles the tests build on.
 const PLAYER_AT: Vec2 = vec2(680.0, 680.0);
 const WOOD: &str = "Forager.wood";
 const STONE: &str = "Forager.stone";
+const BRIDGE: u8 = 11;
+const FURNACE: u8 = 1;
 const SLOTS: usize = 16;
 
 fn thing(name: &str, kind: Kind, solid: bool, half: f32) -> Object {
@@ -87,6 +92,16 @@ fn island() -> (World, PlayerId) {
     (world, id)
 }
 
+fn cost_of(world: &World, structure: u8) -> Vec<(u16, u32)> {
+    world.structure_cost(structure)
+}
+
+fn rest(world: &mut World) {
+    for _ in 0..20 {
+        tick(world, &BTreeMap::new());
+    }
+}
+
 #[test]
 fn a_skill_costs_a_point_and_opens_its_neighbours() {
     let (mut world, _) = island();
@@ -126,4 +141,66 @@ fn gathering_and_economy_give_slots_and_coins_at_once() {
     assert!(world.learn(32));
     assert!(world.learn(33));
     assert_eq!(world.inventory().slots.len(), SLOTS + 4);
+}
+
+#[test]
+fn building_takes_the_cost_and_makes_the_next_one_dearer() {
+    let (mut world, id) = island();
+
+    assert_eq!(cost_of(&world, FURNACE), [(1, 10)]);
+    assert!(world.build(id, FURNACE, HOME_CORNER));
+
+    assert_eq!(world.stock(STONE), 190);
+    // 11.5 rounds to the even.
+    assert_eq!(cost_of(&world, FURNACE), [(1, 12)]);
+
+    let furnace = &world.map().objects()[0];
+
+    assert_eq!(furnace.position, vec2(592.0, 592.0));
+    assert_eq!(furnace.structure, Some(FURNACE));
+    assert!(furnace.job.is_some());
+    // Ten blows of the basic pickaxe.
+    assert_eq!(furnace.health, 10.0);
+}
+
+#[test]
+fn a_discount_skill_takes_a_quarter_of_the_base_cost() {
+    let (mut world, _) = island();
+    let mut progress = world.progress().clone();
+
+    progress.skills[2] = SKILL_LEARNED;
+    world.set_progress(progress);
+
+    assert_eq!(cost_of(&world, FURNACE), [(1, 8)]);
+}
+
+#[test]
+fn nothing_is_built_on_water_on_others_on_players_or_while_locked() {
+    let (mut world, id) = island();
+    let locked = 21;
+
+    // Far outside, as a forged message could ask.
+    assert!(!world.can_place(FURNACE, IVec2::MAX));
+    // Half over water.
+    assert!(!world.build(id, FURNACE, HOME_CORNER - IVec2::X));
+    assert!(!world.build(id, locked, HOME_CORNER));
+    // Over the player.
+    assert!(!world.build(id, FURNACE, crate::cell(PLAYER_AT)));
+    assert!(world.build(id, FURNACE, HOME_CORNER));
+    rest(&mut world);
+    // Over the furnace.
+    assert!(!world.build(id, FURNACE, HOME_CORNER));
+    assert_eq!(world.stock(STONE), 190);
+}
+
+#[test]
+fn only_bridges_go_over_water() {
+    let (mut world, id) = island();
+    let water = IVec2::new(35, 40);
+
+    assert!(!world.can_place(BRIDGE, HOME_CORNER));
+    assert!(world.build(id, BRIDGE, water));
+    assert!(world.map().bridged(water));
+    assert!(!world.can_place(BRIDGE, water));
+    assert_eq!(world.stock(WOOD), 196);
 }

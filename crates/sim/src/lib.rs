@@ -11,6 +11,7 @@ pub use glam::{IVec2, Vec2, vec2};
 
 pub use crate::altar::{ALTAR, BOONS as ALTAR_BOONS};
 pub use crate::boon::SHRINE;
+pub use crate::build::{BUILD_MENU, BuildOffer, Building, FLOOR_KINDS};
 pub use crate::clock::Clock;
 pub use crate::combat::{
     Beam, BeamKind, Blast, Blow, Bomb, Enemy, Fighter, FighterState, GAME_OVER_LEAD,
@@ -28,8 +29,8 @@ pub use crate::gather::{COIN, Change, DIG_SPOT, Drop, Inventory, REACH, damage, 
 pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
 pub use crate::leniency::Leniency;
 pub use crate::map::{
-    Area, Biome, Dirt, Door, FLOOR_KINDS, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object,
-    ROOM_OBJECTS, Riddle, Room, TILE, Tile, Upkeep, cell,
+    Area, Biome, Dirt, Door, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object, ROOM_OBJECTS,
+    Riddle, Room, TILE, Tile, Upkeep, cell,
 };
 pub use crate::mask::{ENEMY_SPRITES, Mask, Outline, Shape, Silhouette};
 pub use crate::player::{Player, Swing};
@@ -45,6 +46,7 @@ pub use crate::vitals::{BUFFS, Vitals, buff};
 mod altar;
 mod apply;
 mod boon;
+mod build;
 mod clock;
 mod combat;
 mod consume;
@@ -168,8 +170,13 @@ pub struct World {
     leniency: Leniency,
     save_wanted: bool,
     progress: Progress,
+    /// What is kept about each structure, by its object's id.
+    buildings: BTreeMap<u32, Building>,
     /// Ticks until each struck giant beet starts growing back.
     wounded_beets: BTreeMap<u32, u16>,
+    /// Structures whose scaling changed, and items unlocked, since the world was
+    /// made.
+    rescaled: BTreeSet<u8>,
     unlocked_items: BTreeSet<u16>,
 
     /// Ticks each structure a thunder rod shone on still works the harder.
@@ -198,7 +205,9 @@ impl World {
             leniency: Leniency::default(),
             save_wanted: false,
             progress: Progress::default(),
+            buildings: BTreeMap::new(),
             wounded_beets: BTreeMap::new(),
+            rescaled: BTreeSet::new(),
             unlocked_items: BTreeSet::new(),
             charged: BTreeMap::new(),
             next_object,
@@ -615,13 +624,14 @@ impl World {
             );
             let aim = aim.filter(|_| match tool {
                 Tool::Use | Tool::Bomb | Tool::Apply => usable.contains(&id),
+                Tool::Place => true,
                 // Bows and the thunder rod follow the button itself.
                 Tool::Other | Tool::Bow(_) => false,
                 Tool::Rod(kind, _) => kind.swings() && player.fighter.charged(kind),
                 Tool::Pickaxe | Tool::Shovel(_) | Tool::Sword(_) | Tool::Obliterator => true,
             });
             let seconds = match tool {
-                Tool::Apply => PLACE_SECONDS,
+                Tool::Place | Tool::Apply => PLACE_SECONDS,
                 Tool::Rod(RodKind::Ice, _) => seconds * ICE_SWING,
                 _ => seconds,
             };
@@ -662,6 +672,11 @@ impl World {
                 tool @ (Tool::Sword(_) | Tool::Obliterator) => self.slash(id, from, aim, tool),
                 Tool::Bomb => self.drop_bomb(id),
                 Tool::Apply => {}
+                Tool::Place => {
+                    if let Some(item) = self.held_item(from, selected).map(str::to_owned) {
+                        self.place_held(id, from, aim, &item);
+                    }
+                }
                 Tool::Use => {
                     if let Some(item) = self.held_item(from, selected).map(str::to_owned) {
                         self.consume(id, &item);

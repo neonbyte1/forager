@@ -8,7 +8,7 @@ use crate::gather::{Change, Inventory};
 use crate::registry::{self, Category, Item, ItemType, Subtype, id};
 use crate::stats::{Character, skill};
 use crate::vitals::buff;
-use crate::{PlayerId, Vec2, World};
+use crate::{PlayerId, Vec2, World, build};
 
 pub const PICKAXE: &str = "Forager.Pickaxe";
 pub const SHOVEL: &str = "Forager.Shovel";
@@ -134,6 +134,8 @@ pub enum Tool {
     Obliterator,
     /// Put down when pressed.
     Bomb,
+    /// A floor, a structure or landfill, put down when pressed.
+    Place,
     /// Used on what is pointed at when pressed.
     Apply,
     /// Nothing yet.
@@ -226,6 +228,7 @@ pub(crate) fn tool_in_hand(
         Some(item) if Some(item) == worn(gear, OBLITERATOR) => Tool::Obliterator,
         Some(BOMB | EMP) => Tool::Bomb,
         Some(item) if item == registry::key(id::ATOMIC_BOMB) => Tool::Bomb,
+        Some(item) if build::placeable(item) => Tool::Place,
         Some(item) if is_consumable(item, character) => Tool::Use,
         Some(item) => RodKind::ALL
             .into_iter()

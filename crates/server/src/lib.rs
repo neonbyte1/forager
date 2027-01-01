@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use forager_protocol::MenuAction;
-use forager_sim::{Change, Command, Map, PlayerId, TICK, Vec2, World};
+use forager_sim::{Change, Command, IVec2, Map, PlayerId, TICK, Vec2, World};
 
 pub use crate::dedicated::{Dedicated, MAX_PLAYERS, server_key};
 pub use crate::furnish::{add_rooms, furnish, player_body, prototypes, world_of};
@@ -97,6 +97,11 @@ impl Server {
         }
     }
 
+    /// Builds a structure; see [`World::build`].
+    pub fn build(&mut self, id: PlayerId, structure: u8, column: i32, row: i32) {
+        self.world.build(id, structure, IVec2::new(column, row));
+    }
+
     /// Does what a player's menu asked for.
     pub fn menu(&mut self, id: PlayerId, action: &MenuAction) {
         let world = &mut self.world;
@@ -107,6 +112,9 @@ impl Server {
             &MenuAction::Swap(from, to) => world.swap_slots(from, to),
             MenuAction::Sort => world.sort_inventory(),
             MenuAction::Use(item) => world.use_item(id, item),
+            MenuAction::PutDown { item, column, row } => {
+                world.put_down(id, item, IVec2::new(*column, *row));
+            }
             &MenuAction::LockToolbar(lock) => world.lock_toolbar(lock),
             MenuAction::ToggleGear(category) => world.toggle_gear(category),
         }

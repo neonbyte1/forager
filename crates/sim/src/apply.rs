@@ -28,6 +28,7 @@ impl World {
         };
 
         self.remove_object(target);
+        self.buildings.remove(&target);
         self.drop_item(item.key.to_owned(), 1, at);
 
         true

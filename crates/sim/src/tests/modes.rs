@@ -6,8 +6,11 @@ use crate::map::Biome;
 use crate::registry::{self, id};
 use crate::rng::Rng;
 
+use super::gathering::{TREE_AT, tree, world};
+
 const CLASSIC: u8 = 0;
 const SINGLE_ISLAND: u8 = 1;
+const BRIDGE: u8 = 11;
 /// Enough rolls for a one percent find to come up many times.
 const ROLLS: u64 = 4000;
 
@@ -68,6 +71,22 @@ fn plain_rock_holds_gems_only_with_some_land_or_on_a_single_island() {
     assert!(gems_from("objRock", &of_mode(CLASSIC, 3)));
     assert!(gems_from("objRock", &of_mode(SINGLE_ISLAND, 1)));
     assert!(gems_from("objDesertRock", &of_mode(CLASSIC, 1)));
+}
+
+#[test]
+fn a_single_island_has_no_bridge_to_build() {
+    for (mode, offered) in [(CLASSIC, true), (SINGLE_ISLAND, false)] {
+        let (mut world, _) = world(vec![tree(1, TREE_AT)]);
+
+        world.set_character(of_mode(mode, 1));
+
+        let listed = world
+            .build_menu()
+            .iter()
+            .any(|offer| offer.structure.number == BRIDGE);
+
+        assert_eq!(listed, offered);
+    }
 }
 
 #[test]

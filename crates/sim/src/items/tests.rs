@@ -67,3 +67,11 @@ fn only_real_items_are_flagged_for_the_hotbar_and_once() {
 
     assert!(world.toolbar().items.is_empty());
 }
+
+#[test]
+fn putting_down_what_is_not_carried_builds_nothing() {
+    let (mut world, player) = world();
+
+    assert!(!world.put_down(player, "Forager.furnace", crate::IVec2::ZERO));
+    assert!(world.map().objects().is_empty());
+}
