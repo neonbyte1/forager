@@ -78,6 +78,26 @@ pub enum ClientMessage {
         shrine: u32,
         boon: u8,
     },
+    /// Something done in a menu.
+    Menu(MenuAction),
+}
+
+/// What a player's menus ask of the world, besides what has messages of its own.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum MenuAction {
+    /// Throw away everything carried of an item.
+    Discard(String),
+    /// Let an item take a place of the hotbar, or not any more.
+    Flag(String, bool),
+    /// Exchange two places of the inventory.
+    Swap(u8, u8),
+    Sort,
+    /// Eat, drink or read one of a carried item.
+    Use(String),
+    /// Keep the hotbar as it is, or not any more.
+    LockToolbar(bool),
+    /// Give a gear category a place of the hotbar, or take it away.
+    ToggleGear(String),
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -118,6 +138,8 @@ pub enum WireChange {
     Moved(u32, f32, f32),
     Solved(f32, f32),
     Reset(u32),
+    Flagged(String, bool),
+    Bar(Vec<String>, Option<Vec<String>>),
 }
 
 /// The shared character on the wire.
@@ -509,6 +531,8 @@ impl From<&Change> for WireChange {
             Change::Moved(id, at) => Self::Moved(*id, at.x, at.y),
             Change::Solved(at) => Self::Solved(at.x, at.y),
             Change::Reset(room) => Self::Reset(*room),
+            Change::Flagged(item, flagged) => Self::Flagged(item.clone(), *flagged),
+            Change::Bar(gear, locked) => Self::Bar(gear.clone(), locked.clone()),
         }
     }
 }
@@ -546,6 +570,13 @@ impl WireChange {
                 let at = vec2(x, y);
 
                 Change::Solved(at.is_finite().then_some(at)?)
+            }
+            Self::Flagged(item, flagged) => Change::Flagged(item, flagged),
+            Self::Bar(gear, locked) => {
+                let long = gear.len() > MAX_GEAR
+                    || locked.as_ref().is_some_and(|bar| bar.len() > MAX_SLOTS);
+
+                Change::Bar((!long).then_some(gear)?, locked)
             }
         })
     }
@@ -597,6 +628,8 @@ pub struct WorldData {
     gear: Vec<(String, String)>,
     /// The gear categories and items of the hotbar.
     toolbar: (Vec<String>, Vec<String>),
+    /// What a locked hotbar holds.
+    locked_bar: Option<Vec<String>>,
     /// Ticks a swing takes, walking speed, acceleration and friction.
     stats: [f32; 4],
     skills: Vec<u16>,
@@ -641,6 +674,7 @@ impl WorldData {
                 .map(|(category, item)| (category.to_owned(), item.to_owned()))
                 .collect(),
             toolbar: (world.toolbar().gear.clone(), world.toolbar().items.clone()),
+            locked_bar: world.locked_bar().map(<[String]>::to_vec),
             stats: {
                 let character = world.character();
 
@@ -691,6 +725,7 @@ impl WorldData {
         let gear = std::mem::take(&mut self.gear);
         let (bar_gear, bar_items) = std::mem::take(&mut self.toolbar);
         let stats = self.stats;
+        let locked_bar = std::mem::take(&mut self.locked_bar);
         let skills = std::mem::take(&mut self.skills);
         let locked = std::mem::take(&mut self.locked);
         let inventory = std::mem::replace(&mut self.inventory, (&Inventory::default()).into());
@@ -726,6 +761,8 @@ impl WorldData {
             items: bar_items,
             selected: 0,
         });
+
+        world.set_locked_bar(locked_bar.filter(|bar| bar.len() <= MAX_ITEMS));
 
         for (category, item) in gear {
             world.set_gear(&category, &item);

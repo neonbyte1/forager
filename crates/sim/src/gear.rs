@@ -147,8 +147,10 @@ fn worn<'a>(gear: &'a [(String, String)], category: &str) -> Option<&'a str> {
 
 /// Where a hotbar is looked at, which leaves some things out of it.
 #[derive(Clone, Copy)]
-pub(crate) struct Surroundings {
+pub(crate) struct Surroundings<'a> {
     pub(crate) indoors: bool,
+    /// The hotbar as it was when it was locked, which nothing changes.
+    pub(crate) locked: Option<&'a [String]>,
 }
 
 /// What the hotbar of somebody holds: the shown gear, then the flagged items in the
@@ -157,7 +159,7 @@ fn hotbar<'a>(
     toolbar: &'a Toolbar,
     gear: &'a [(String, String)],
     inventory: &'a Inventory,
-    Surroundings { indoors }: Surroundings,
+    Surroundings { indoors, locked }: Surroundings<'a>,
 ) -> impl Iterator<Item = &'a str> {
     let shown = move |category: &&String| !(indoors && category.as_str() == NECRO_ROD);
     let geared = toolbar
@@ -184,7 +186,13 @@ fn hotbar<'a>(
         .filter(kept)
         .take(places);
 
-    geared.chain(carried)
+    let open = locked.is_none();
+
+    locked
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .chain(geared.chain(carried).filter(move |_| open))
 }
 
 /// The item at `selected`, or the last one once the hotbar has become shorter.
@@ -192,7 +200,7 @@ fn held<'a>(
     toolbar: &'a Toolbar,
     gear: &'a [(String, String)],
     inventory: &'a Inventory,
-    around: Surroundings,
+    around: Surroundings<'a>,
     selected: u8,
 ) -> Option<&'a str> {
     hotbar(toolbar, gear, inventory, around)
@@ -232,10 +240,75 @@ impl World {
         self.toolbar = toolbar;
     }
 
-    pub(crate) fn surroundings(&self, at: Vec2) -> Surroundings {
+    pub(crate) fn surroundings(&self, at: Vec2) -> Surroundings<'_> {
         Surroundings {
             indoors: !self.outdoors(at),
+            locked: self.locked_bar.as_deref(),
         }
+    }
+
+    pub const fn toolbar_locked(&self) -> bool {
+        self.locked_bar.is_some()
+    }
+
+    /// What a locked hotbar shows.
+    pub fn locked_bar(&self) -> Option<&[String]> {
+        self.locked_bar.as_deref()
+    }
+
+    /// The box "lock toolbar": what the hotbar holds now stays, whatever is picked
+    /// up, used up or flagged.
+    pub fn lock_toolbar(&mut self, lock: bool) {
+        if lock == self.toolbar_locked() {
+            return;
+        }
+
+        // The save's player stands outdoors, where nothing is left out.
+        let bar = lock.then(|| {
+            let around = Surroundings {
+                indoors: false,
+                locked: None,
+            };
+
+            hotbar(&self.toolbar, &self.gear, &self.inventory, around)
+                .map(str::to_owned)
+                .collect()
+        });
+
+        self.set_locked_bar(bar);
+        self.report_bar();
+    }
+
+    /// For a mirror, which is told what is locked.
+    pub fn set_locked_bar(&mut self, bar: Option<Vec<String>>) {
+        self.locked_bar = bar;
+    }
+
+    /// The box of a gear category: whether it takes a place of the hotbar.
+    pub fn toggle_gear(&mut self, category: &str) {
+        let allowed = (0..=u8::MAX)
+            .map_while(registry::category_number)
+            .any(|known| known.key == category && known.hotbar);
+
+        if !allowed {
+            return;
+        }
+
+        match self.toolbar.gear.iter().position(|shown| shown == category) {
+            Some(place) => {
+                self.toolbar.gear.remove(place);
+            }
+            None => self.toolbar.gear.push(category.to_owned()),
+        }
+
+        self.report_bar();
+    }
+
+    fn report_bar(&mut self) {
+        self.changes.push(Change::Bar(
+            self.toolbar.gear.clone(),
+            self.locked_bar.clone(),
+        ));
     }
 
     /// What the hotbar of somebody standing at `at` holds, in order.

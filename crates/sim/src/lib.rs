@@ -48,6 +48,7 @@ mod droid;
 mod dungeon;
 mod gather;
 mod gear;
+mod items;
 mod loot;
 mod map;
 mod mask;
@@ -108,6 +109,8 @@ pub struct World {
     toolbar: Toolbar,
     /// Ticks left before each drop that comes by itself is gathered.
     collecting: BTreeMap<u32, u16>,
+    /// What a locked hotbar holds.
+    locked_bar: Option<Vec<String>>,
     /// Ticks the owner has run, which paces the stations.
     ticks: u32,
     rng: Rng,
@@ -170,6 +173,7 @@ impl World {
             character: Character::default(),
             toolbar: Toolbar::default(),
             collecting: BTreeMap::new(),
+            locked_bar: None,
             ticks: 0,
             rng: Rng::new(0),
             riddles: puzzle::Riddles::default(),
@@ -439,7 +443,20 @@ impl World {
     /// Takes over a change made to the world this one mirrors.
     pub fn apply(&mut self, change: Change) {
         match change {
+            Change::Bar(gear, locked) => {
+                let mut toolbar = self.toolbar().clone();
+
+                toolbar.gear = gear;
+                self.set_toolbar(toolbar);
+                self.set_locked_bar(locked);
+            }
             Change::Struck(_) | Change::Solved(_) => {}
+            Change::Flagged(item, flagged) => {
+                self.flag_item(&item, flagged);
+                // A mirror has nobody to tell.
+                self.changes
+                    .pop_if(|change| matches!(change, Change::Flagged(..)));
+            }
             Change::Reset(room) => self.refill_room(room),
             Change::Moved(id, position) => {
                 if let Some(object) = self.map.object_by_id(id) {
@@ -539,6 +556,7 @@ impl World {
                     (&self.toolbar, &self.gear, &self.inventory),
                     gear::Surroundings {
                         indoors: indoors.contains(id),
+                        locked: self.locked_bar.as_deref(),
                     },
                     player.selected,
                     &self.character,

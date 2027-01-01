@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use forager_protocol::MenuAction;
 use forager_sim::{Change, Command, Map, PlayerId, TICK, Vec2, World};
 
 pub use crate::dedicated::{Dedicated, MAX_PLAYERS, server_key};
@@ -87,6 +88,21 @@ impl Server {
     /// Takes one of the boons a shrine offers; see [`World::choose_boon`].
     pub fn choose_boon(&mut self, id: PlayerId, shrine: u32, boon: u8) {
         self.world.choose_boon(id, shrine, boon);
+    }
+
+    /// Does what a player's menu asked for.
+    pub fn menu(&mut self, id: PlayerId, action: &MenuAction) {
+        let world = &mut self.world;
+
+        match action {
+            MenuAction::Discard(item) => world.discard(id, item),
+            MenuAction::Flag(item, flagged) => world.flag_item(item, *flagged),
+            &MenuAction::Swap(from, to) => world.swap_slots(from, to),
+            MenuAction::Sort => world.sort_inventory(),
+            MenuAction::Use(item) => world.use_item(id, item),
+            &MenuAction::LockToolbar(lock) => world.lock_toolbar(lock),
+            MenuAction::ToggleGear(category) => world.toggle_gear(category),
+        }
     }
 
     /// Puts a droid into a structure or takes it out; see [`World::toggle_droid`].

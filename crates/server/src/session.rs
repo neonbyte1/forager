@@ -144,6 +144,14 @@ impl Hosting {
                         server.choose_boon(guest.id, shrine, boon);
                     }
                 }
+                Event::Message {
+                    peer,
+                    message: ClientMessage::Menu(action),
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.menu(guest.id, &action);
+                    }
+                }
                 // A second hello changes nothing.
                 Event::Message { .. } => {}
                 Event::Left { peer } => {

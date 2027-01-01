@@ -1,0 +1,100 @@
+//! What the menus do with what the players carry. Rules are those of Forager 4.1.9.
+
+use crate::gather::Change;
+use crate::registry::{self, ItemType, id};
+use crate::{PlayerId, World};
+
+pub(crate) const VAULT: &str = "objVault";
+const STORAGE_LINK: u16 = 22;
+
+impl World {
+    /// Whether items can be sent to a vault from the inventory.
+    pub fn can_send_to_vault(&self) -> bool {
+        self.character.has(STORAGE_LINK)
+            && self.map.objects().iter().any(|object| object.name == VAULT)
+    }
+
+    fn carried(&self, item: &str) -> u32 {
+        self.inventory
+            .slots
+            .iter()
+            .flatten()
+            .filter(|(held, _)| held == item)
+            .map(|&(_, count)| count)
+            .sum()
+    }
+
+    fn drop_all(&mut self, item: &str) -> u32 {
+        let count = self.carried(item);
+        let mut needed = count;
+
+        crate::take_from(&mut self.inventory.slots, item, &mut needed);
+
+        count
+    }
+
+    /// Throws away everything carried of an item.
+    pub fn discard(&mut self, id: PlayerId, item: &str) {
+        if self.player(id).is_some() && self.drop_all(item) > 0 {
+            self.report_inventory();
+        }
+    }
+
+    /// Lets an item take a place of the hotbar while carried, or not any more.
+    pub fn flag_item(&mut self, item: &str, flagged: bool) {
+        if self.toolbar_locked() {
+            return;
+        }
+
+        let place = self.toolbar.items.iter().position(|held| held == item);
+
+        match (place, flagged) {
+            (None, true) if registry::item_of(item).is_some() => {
+                self.toolbar.items.push(item.to_owned());
+            }
+            (Some(place), false) => {
+                self.toolbar.items.remove(place);
+            }
+            _ => return,
+        }
+
+        self.changes.push(Change::Flagged(item.to_owned(), flagged));
+    }
+
+    /// Exchanges two places of the inventory.
+    pub fn swap_slots(&mut self, from: u8, to: u8) {
+        let (from, to) = (usize::from(from), usize::from(to));
+
+        if from != to && from.max(to) < self.inventory.slots.len() {
+            self.inventory.slots.swap(from, to);
+            self.report_inventory();
+        }
+    }
+
+    /// Orders the inventory by item, highest number first, free places last.
+    pub fn sort_inventory(&mut self) {
+        self.inventory.slots.sort_by_key(|slot| {
+            std::cmp::Reverse(
+                slot.as_ref()
+                    .map(|(item, _)| registry::item_of(item).map_or(0, |item| item.number)),
+            )
+        });
+        self.report_inventory();
+    }
+
+    /// Eats, drinks or reads one of a carried item, if that does anything now.
+    pub fn use_item(&mut self, id: PlayerId, item: &str) {
+        if self.carried(item) > 0 {
+            self.consume(id, item);
+        }
+    }
+
+    /// Whether the item in hand of an inventory is one that is used up.
+    pub fn is_usable_item(&self, item: &str) -> bool {
+        registry::item_of(item).is_some_and(|item| item.kind == ItemType::Consumable)
+            && item != registry::key(id::LANDFILL)
+    }
+}
+
+#[cfg(test)]
+mod tests;
