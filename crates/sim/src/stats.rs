@@ -15,6 +15,8 @@ pub(crate) mod skill {
     pub const BUILDING: u16 = 0;
     /// Structures are cheaper and sturdier, and vaults hold more.
     pub const ARCHITECTURE: u16 = 23;
+    /// Lands are cheaper.
+    pub const COLONIZATION: u16 = 30;
     /// A tenth of what stations make comes out twice.
     pub const DOUBLE_CRAFT: u16 = 3;
     /// Digging also turns up coal.

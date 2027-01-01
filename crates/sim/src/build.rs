@@ -8,7 +8,7 @@ use glam::{IVec2, Vec2};
 use crate::craft::{Job, Station};
 use crate::creation::{ANIMALS, CRITTERS, PEOPLE};
 use crate::gather::{Change, REACH, pointed};
-use crate::map::{Area, Biome, Kind, LAND_TILES, MAP_TILES, Object, TILE, Tile, cell};
+use crate::map::{Area, Kind, MAP_TILES, Object, TILE, cell};
 use crate::registry::{self, Structure, id};
 use crate::stats::skill;
 use crate::vitals::buff;
@@ -39,9 +39,6 @@ const SCALING: f64 = 1.15;
 const DISCOUNT: f64 = 25.0;
 /// Ticks between two things put down.
 const PLACE_TICKS: f32 = 15.0;
-/// Percent of the new ground that is decorated, and the pictures drawn among.
-const DETAIL_PERCENT: u32 = 12;
-const DETAILS: u32 = 24;
 const BUILD_EXPERIENCE: (u32, u32) = (5, 15);
 const PLACE_ENERGY: f32 = 0.35;
 const VAULT_SLOTS: usize = 6;
@@ -87,58 +84,6 @@ pub(crate) fn placeable(item: &str) -> bool {
     })
 }
 
-/// The shape of ground from which of its neighbours are ground too: up, right,
-/// down and left, and the corners between two of those.
-pub(crate) fn shape(set: impl Fn(i32, i32) -> bool) -> u8 {
-    let (up, right, down, left) = (set(0, -1), set(1, 0), set(0, 1), set(-1, 0));
-    let (up_right, down_right) = (set(1, -1), set(1, 1));
-    let (down_left, up_left) = (set(-1, 1), set(-1, -1));
-    // Which of the corners of a shape are filled picks among its variants.
-    let pick = |corners: &[bool], shapes: &[u8]| {
-        let filled = corners
-            .iter()
-            .rev()
-            .fold(0, |filled, &corner| filled * 2 + usize::from(corner));
-
-        shapes[filled]
-    };
-
-    match (up, right, down, left) {
-        (false, false, false, false) => 44,
-        (false, false, false, true) => 3,
-        (false, false, true, false) => 2,
-        (false, false, true, true) => pick(&[down_left], &[6, 10]),
-        (false, true, false, false) => 1,
-        (false, true, false, true) => 46,
-        (false, true, true, false) => pick(&[down_right], &[5, 9]),
-        (false, true, true, true) => pick(&[down_right, down_left], &[13, 19, 20, 21]),
-        (true, false, false, false) => 47,
-        (true, false, false, true) => pick(&[up_left], &[7, 11]),
-        (true, false, true, false) => 45,
-        (true, false, true, true) => pick(&[down_left, up_left], &[14, 22, 23, 24]),
-        (true, true, false, false) => pick(&[up_right], &[4, 8]),
-        (true, true, false, true) => pick(&[up_right, up_left], &[15, 25, 26, 27]),
-        (true, true, true, false) => pick(&[up_right, down_right], &[12, 16, 17, 18]),
-        (true, true, true, true) => pick(
-            &[up_right, down_right, down_left, up_left],
-            &[
-                28, 29, 30, 33, 31, 37, 34, 39, 32, 36, 38, 40, 35, 41, 42, 43,
-            ],
-        ),
-    }
-}
-
-/// The biome of the land a tile is in.
-fn biome_of_tile(at: IVec2) -> Biome {
-    let land = at.as_uvec2() / LAND_TILES as u32;
-
-    Biome::of_land(land.x as usize, land.y as usize)
-}
-
-fn within_map(at: IVec2) -> bool {
-    at.cmpge(IVec2::ZERO).all() && at.cmplt(IVec2::splat(MAP_TILES as i32)).all()
-}
-
 impl World {
     pub fn set_building(&mut self, id: u32, building: Building) {
         self.buildings.insert(id, building);
@@ -146,6 +91,12 @@ impl World {
 
     pub fn building(&self, id: u32) -> Option<&Building> {
         self.buildings.get(&id)
+    }
+
+    pub(crate) fn write_sign(&mut self, id: u32, message: String) {
+        if let Some(building) = self.buildings.get_mut(&id) {
+            building.message = message;
+        }
     }
 
     pub(crate) fn vault_capacity(&self) -> usize {
@@ -656,6 +607,18 @@ impl World {
         Some(false)
     }
 
+    /// Removes a bridge, which leaves what it costs.
+    pub(crate) fn break_bridge(&mut self, at: IVec2) {
+        self.map.set_bridge(at, false);
+        self.changes.push(Change::Bridge(at, false));
+
+        let position = (at.as_vec2() + 0.5) * TILE;
+
+        for (item, count) in self.structure_cost(BRIDGE) {
+            self.drop_item(registry::key(item).to_owned(), count, position);
+        }
+    }
+
     /// Where scaling stands for the structures of a save, as the original works it
     /// out after loading: by how many of each stand.
     pub fn recount_scaling(&mut self) {
@@ -680,66 +643,5 @@ impl World {
                 *entry = scaling;
             }
         }
-    }
-
-    /// Redraws the edges of all ground; the new land from `origin` on is also
-    /// decorated.
-    pub(crate) fn shape_ground(&mut self, decorate: Option<IVec2>) {
-        for column in 0..MAP_TILES as i32 {
-            for row in 0..MAP_TILES as i32 {
-                let at = IVec2::new(column, row);
-                let tile = self.map.tile_at(at);
-
-                if tile.ground == 0 || self.map.bridged(at) {
-                    continue;
-                }
-
-                let biome = biome_of_tile(at);
-                let ground = shape(|across, down| {
-                    let other = at + IVec2::new(across, down);
-
-                    within_map(other)
-                        && biome_of_tile(other) == biome
-                        && self.map.tile_at(other).ground != 0
-                });
-                let mut detail = tile.detail;
-
-                // The first row and column past the land are decorated too.
-                if let Some(origin) = decorate
-                    && at.cmpge(origin).all()
-                    && at.cmple(origin + LAND_TILES as i32).all()
-                    && self.rng.percent(DETAIL_PERCENT)
-                {
-                    detail = self.rng.range(0, DETAILS) as u8;
-                }
-
-                self.map.set_tile(at, Tile { ground, detail });
-            }
-        }
-    }
-
-    /// Tells mirrors which tiles differ from `before`.
-    pub(crate) fn report_tiles(&mut self, before: &[Tile]) {
-        let changed: Vec<(u16, Tile)> = (0..)
-            .zip(self.map.tiles().iter().zip(before))
-            .filter(|(_, (now, before))| now != before)
-            .map(|(index, (&now, _))| (index, now))
-            .collect();
-
-        if !changed.is_empty() {
-            self.changes.push(Change::Tiles(changed));
-        }
-    }
-
-    /// Whether the `size` tiles a side from `corner` on hold no solid object, plant
-    /// or bridge.
-    pub(crate) fn unoccupied(&self, corner: IVec2, size: i32) -> bool {
-        (0..size).all(|across| {
-            (0..size).all(|down| {
-                let at = corner + IVec2::new(across, down);
-
-                within_map(at) && !self.tile_taken(at)
-            })
-        })
     }
 }

@@ -162,6 +162,14 @@ impl Hosting {
                 }
                 Event::Message {
                     peer,
+                    message: ClientMessage::BuyLand { column, row },
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.buy_land(guest.id, column, row);
+                    }
+                }
+                Event::Message {
+                    peer,
                     message: ClientMessage::LearnSkill { skill },
                 } => {
                     if let Some(guest) = self.guests.get(&peer) {

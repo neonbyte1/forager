@@ -90,6 +90,11 @@ impl Server {
         self.world.choose_boon(id, shrine, boon);
     }
 
+    /// Buys a land; see [`World::buy_land`].
+    pub fn buy_land(&mut self, id: PlayerId, column: u8, row: u8) {
+        self.world.buy_land(id, column.into(), row.into());
+    }
+
     /// Learns a skill; see [`World::learn`].
     pub fn learn(&mut self, id: PlayerId, skill: u8) {
         if self.world.player(id).is_some() {

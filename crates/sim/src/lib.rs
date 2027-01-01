@@ -27,6 +27,7 @@ pub use crate::dungeon::{
 };
 pub use crate::gather::{COIN, Change, DIG_SPOT, Drop, Inventory, REACH, damage, usable};
 pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
+pub use crate::land::{LandOffer, Layouts};
 pub use crate::leniency::Leniency;
 pub use crate::map::{
     Area, Biome, Dirt, Door, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object, ROOM_OBJECTS,
@@ -60,6 +61,7 @@ mod gather;
 mod gear;
 mod helpers;
 mod items;
+mod land;
 mod leniency;
 mod loot;
 mod map;
@@ -171,6 +173,7 @@ pub struct World {
     leniency: Leniency,
     save_wanted: bool,
     progress: Progress,
+    layouts: Layouts,
     /// What is kept about each structure, by its object's id.
     buildings: BTreeMap<u32, Building>,
     /// Plants that grow, with how far they are to their next picture.
@@ -211,6 +214,7 @@ impl World {
             leniency: Leniency::default(),
             save_wanted: false,
             progress: Progress::default(),
+            layouts: Layouts::default(),
             buildings: BTreeMap::new(),
             sprouts: BTreeMap::new(),
             frames: BTreeMap::new(),

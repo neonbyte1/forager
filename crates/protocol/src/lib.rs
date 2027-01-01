@@ -87,6 +87,11 @@ pub enum ClientMessage {
         shrine: u32,
         boon: u8,
     },
+    /// Buy the land in this column and row.
+    BuyLand {
+        column: u8,
+        row: u8,
+    },
     /// Spend a point on a skill of the grid.
     LearnSkill {
         skill: u8,

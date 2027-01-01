@@ -546,6 +546,20 @@ impl World {
         self.arena.scene.enemies.push(enemy);
     }
 
+    /// A skeleton of a layout stays when day breaks; one of them is the big kind.
+    pub(crate) fn harden_skeleton(&mut self, id: u32, big: bool) {
+        if let Some(enemy) = self
+            .arena
+            .scene
+            .enemies
+            .iter_mut()
+            .find(|enemy| enemy.id == id)
+        {
+            enemy.mind.survives_day = true;
+            enemy.big |= big;
+        }
+    }
+
     /// Takes away every enemy of the overworld within `radius`.
     pub(crate) fn vaporize(&mut self, around: Vec2, radius: f32) {
         self.arena

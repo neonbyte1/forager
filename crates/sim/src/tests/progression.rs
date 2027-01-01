@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Area, IVec2, Inventory, Kind, MAP_TILES, Map, Object, PlayerId, Progress, SKILL_HIDDEN,
-    SKILL_LEARNED, SKILL_OPEN, Tile, Upkeep, Vec2, Vitals, World, vec2,
+    Area, Change, IVec2, Inventory, Kind, Layouts, MAP_TILES, Map, Object, PlayerId, Progress,
+    SKILL_HIDDEN, SKILL_LEARNED, SKILL_OPEN, Tile, Upkeep, Vec2, Vitals, World, vec2,
 };
 
 use super::gathering::{BODY, tick};
@@ -17,6 +17,13 @@ const STONE: &str = "Forager.stone";
 const BRIDGE: u8 = 11;
 const FURNACE: u8 = 1;
 const SLOTS: usize = 16;
+
+pub(super) fn layouts() -> Layouts {
+    let block = "............\n".repeat(12);
+    let text = vec![block; 54].join("#\n");
+
+    Layouts::parse(&text, ["first", "second"]).unwrap()
+}
 
 fn thing(name: &str, kind: Kind, solid: bool, half: f32) -> Object {
     Object {
@@ -59,6 +66,7 @@ fn island() -> (World, PlayerId) {
     let mut world = World::new(Map::overworld(tiles, &[], Vec::new()).unwrap());
 
     world.set_body(BODY);
+    world.set_layouts(layouts());
     world.set_prototypes(vec![
         thing("objFurnace", Kind::Other, true, 15.0),
         thing("objBridge", Kind::Other, false, 8.0),
@@ -100,6 +108,71 @@ fn rest(world: &mut World) {
     for _ in 0..20 {
         tick(world, &BTreeMap::new());
     }
+}
+
+#[test]
+fn land_costs_its_base_price_by_biome_and_less_with_colonization() {
+    let (mut world, _) = island();
+
+    // The desert land at column 5 is 4 times its base of 14.
+    assert_eq!(world.land_price(5, 3), 140 * 4);
+    assert_eq!(world.land_price(2, 3), 50);
+
+    let mut progress = world.progress().clone();
+
+    progress.skills[30] = SKILL_LEARNED;
+    world.set_progress(progress);
+
+    assert_eq!(world.land_price(2, 3), 35);
+}
+
+#[test]
+fn only_lands_beside_an_owned_one_are_offered() {
+    let (world, _) = island();
+    let offered: Vec<(usize, usize)> = world
+        .land_offers()
+        .iter()
+        .map(|offer| (offer.column, offer.row))
+        .collect();
+
+    assert_eq!(offered, [(2, 3), (3, 2), (3, 4), (4, 3)]);
+}
+
+#[test]
+fn buying_a_land_takes_the_price_and_grounds_it() {
+    let (mut world, id) = island();
+
+    assert!(world.buy_land(id, 2, 3));
+
+    assert_eq!(world.inventory().coins, 950.0);
+    assert!(world.progress().owns_land(2, 3));
+    assert_ne!(world.map().tile(30, 40).unwrap().ground, 0);
+    assert!(
+        world
+            .take_changes()
+            .iter()
+            .any(|change| matches!(change, Change::Tiles(_)))
+    );
+    assert!(world.take_save_request());
+}
+
+#[test]
+fn a_land_is_not_sold_for_too_little_or_from_within_or_away_from_the_others() {
+    let (mut world, id) = island();
+
+    assert!(!world.buy_land(id, 0, 0));
+    assert!(!world.buy_land(id, HOME.0, HOME.1));
+
+    world.place(id, vec2(2.5 * 192.0, 3.5 * 192.0));
+
+    assert!(!world.buy_land(id, 2, 3));
+
+    world.place(id, PLAYER_AT);
+    world.set_inventory(Inventory::empty(SLOTS));
+
+    assert!(!world.buy_land(id, 2, 3));
+    assert!(!world.progress().owns_land(2, 3));
+    assert_eq!(world.map().tile(30, 40).unwrap().ground, 0);
 }
 
 #[test]
