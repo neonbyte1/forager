@@ -4,6 +4,7 @@ use forager_sim::{World, damage, registry};
 use macroquad::prelude::*;
 
 use super::Order;
+use crate::audio::ui;
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::{CHALK, elastic, wave};
 use crate::strings::Strings;
@@ -278,7 +279,7 @@ impl Gear {
                 gui.sprite(place.ring, step, place.at + vec2(0.0, 3.0), 1.0, tint);
                 gui.item(item, place.at - vec2(0.0, 8.0), 4.0, tint);
 
-                if gui::hovering(slot) {
+                if gui.point_at(slot, ui::HOVER) {
                     let swing = 8.0 * wave(1.0, 1.8, 1.0, now);
                     let cursor = Rect::new(
                         slot.x - swing,
@@ -427,7 +428,9 @@ impl Gear {
                 tint,
             );
 
-            if gui::hovering(button) && gui::clicked() {
+            if gui.point_at(button, ui::HOVER) && gui::clicked() {
+                gui.play(ui::CONFIRM);
+
                 return Some(order);
             }
         }

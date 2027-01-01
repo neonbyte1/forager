@@ -7,6 +7,7 @@ use forager_sim::registry::{self, Item, ItemType};
 use macroquad::prelude::*;
 
 use super::Order;
+use crate::audio::ui;
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::CHALK;
 use crate::input::{self, action};
@@ -160,7 +161,8 @@ impl Items {
             let cell = vec2((place % COLUMNS) as f32, (place / COLUMNS) as f32);
             let corner = grid.point() + cell * CELL;
             let centre = corner + CELL * 0.5;
-            let hover = !walled && gui::hovering(Rect::new(corner.x, corner.y, CELL, CELL));
+            let hover =
+                !walled && gui.point_at(Rect::new(corner.x, corner.y, CELL, CELL), ui::HOVER);
 
             let target = if hover { SWELL } else { 0.0 };
 
@@ -227,6 +229,7 @@ impl Items {
                 }
                 Some(_) => {
                     self.chosen = held.map(|(item, _)| item.clone());
+                    gui.select();
                 }
                 None => {}
             }

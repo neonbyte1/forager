@@ -9,7 +9,7 @@ use macroquad::prelude::*;
 use self::controls::Hands;
 use self::overlays::{draw_death, draw_fps, draw_jobs};
 use self::screens::{Screens, sight};
-use crate::Shell;
+use crate::audio::ui;
 use crate::camera::{self, Camera};
 use crate::combat::Combat;
 use crate::details::Details;
@@ -31,6 +31,7 @@ use crate::scenery::Scenery;
 use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
 use crate::status::Status;
+use crate::{Shell, hear};
 
 pub mod screens;
 
@@ -135,17 +136,31 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         // Standing still only while there is something to choose from.
         if let Some(open) = &mut screens.boons
             && open.offer(session.world()).is_some()
-            && let Some(boon) = open.input(session.world())
         {
-            session.choose_boon(0, open.shrine, boon);
-            screens.boons = None;
+            let before = open.selected();
+
+            if let Some(boon) = open.input(session.world()) {
+                session.choose_boon(0, open.shrine, boon);
+                screens.boons = None;
+            } else if open.selected() != before {
+                gui.play(ui::MOVE);
+            }
         }
 
-        if let Some(open) = &mut screens.offering
-            && let Some(item) = open.input(session.world())
-        {
-            session.offer(0, open.socket, item);
-            screens.offering = None;
+        if std::mem::take(&mut screens.dismissed) {
+            gui.play(ui::DIALOGUE);
+        }
+
+        if let Some(open) = &mut screens.offering {
+            let before = open.selected();
+
+            if let Some(item) = open.input(session.world()) {
+                session.offer(0, open.socket, item);
+                gui.play(ui::SCROLL);
+                screens.offering = None;
+            } else if open.selected() != before {
+                gui.play(ui::TYPING);
+            }
         }
 
         let elapsed = get_frame_time();
@@ -420,7 +435,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                 placement.draw(&mut gui, world, lens);
 
                 if confirmed {
-                    orders.extend(placement.confirm(world));
+                    orders.extend(placement.confirm(&mut gui, world));
                 }
             }
         } else {
@@ -584,6 +599,8 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         {
             screens.placing = None;
         }
+
+        hear(&mut gui, shell);
 
         next_frame().await;
     };

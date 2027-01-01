@@ -75,6 +75,11 @@ impl BoonPanel {
             .offer
     }
 
+    /// Which choice the cursor is on.
+    pub const fn selected(&self) -> usize {
+        self.selected
+    }
+
     /// Takes this frame's keys and mouse, and says what was chosen.
     pub fn input(&mut self, world: &World) -> Option<u8> {
         let offer = self.offer(world)?;

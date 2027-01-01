@@ -5,6 +5,7 @@ use forager_sim::{Area, LAND_TILES, LandOffer, TILE, World};
 use macroquad::prelude::*;
 
 use super::Order;
+use crate::audio::ui;
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::{CHALK, wave};
 use crate::placement::Lens;
@@ -112,6 +113,10 @@ pub fn signs(
         );
 
         let chosen = gui::clicked() || is_key_pressed(KeyCode::E) && gui::pointer().is_none();
+
+        if chosen && free && !affordable {
+            gui.play(ui::CANCEL);
+        }
 
         if chosen
             && free

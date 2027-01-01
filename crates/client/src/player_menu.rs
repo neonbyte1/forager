@@ -5,6 +5,7 @@ use forager_protocol::MenuAction;
 use forager_sim::{IVec2, World};
 use macroquad::prelude::*;
 
+use crate::audio::ui;
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::{CHALK, elastic, wave};
 use crate::input::{self, action};
@@ -226,7 +227,7 @@ impl PlayerMenu {
             let (picture, key) = tab.look();
             let chosen = tab == self.tab;
             let area = Rect::new(x - 32.0, y - 32.0, 64.0, 64.0);
-            let hover = gui::hovering(area);
+            let hover = gui.point_at(area, ui::HOVER);
             let scale =
                 grown + if hover { 0.4 } else { 0.0 } - if chosen { 0.0 } else { SCALE / 4.0 };
             let tint = if chosen {
@@ -252,6 +253,7 @@ impl PlayerMenu {
             }
 
             if hover && gui::clicked() {
+                gui.select();
                 self.choose(tab);
             }
         }
@@ -265,6 +267,7 @@ impl PlayerMenu {
         {
             let next = (at + tabs.len()).saturating_add_signed(turn.into()) % tabs.len();
 
+            gui.select();
             self.choose(tabs[next].0);
         }
     }

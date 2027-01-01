@@ -5,6 +5,7 @@ use forager_sim::{BUILD_MENU, BuildOffer, World};
 use macroquad::prelude::*;
 
 use super::Order;
+use crate::audio::ui;
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::CHALK;
 use crate::input::{self, action};
@@ -50,7 +51,8 @@ impl Build {
 
         for (tab, numbers) in BUILD_MENU.iter().enumerate() {
             let area = lui::place(screen, vec2(END, START), vec2(-20.0, top), CATEGORY);
-            let clicked = lui::button(gui, area, "", tab, 1.0, true);
+            let clicked =
+                lui::button_with(gui, area, "", tab, 1.0, true, (ui::CATEGORY_HOVER, None));
 
             gui.sprite(
                 ICONS_SPRITE,
@@ -76,6 +78,14 @@ impl Build {
             );
 
             if clicked {
+                if self.open.is_some() {
+                    gui.play(ui::BUILD_CLOSE);
+                }
+
+                if self.open != Some(tab) {
+                    gui.play(ui::BUILD_OPEN);
+                }
+
                 self.open = (self.open != Some(tab)).then_some(tab);
                 self.unfolded = 0.0;
             }
@@ -100,8 +110,13 @@ impl Build {
                     ITEM.y,
                 );
 
-                if self.item(gui, strings, offer, item, tab) && offer.affordable {
-                    orders.push(Order::Place(Placement::of_menu(number)));
+                if self.item(gui, strings, offer, item, tab) {
+                    if offer.affordable {
+                        gui.play(ui::CONFIRM);
+                        orders.push(Order::Place(Placement::of_menu(number)));
+                    } else {
+                        gui.play(ui::CANCEL);
+                    }
                 }
 
                 if gui::hovering(item) && !offer.locked {
@@ -115,7 +130,9 @@ impl Build {
         if let Some((offer, item, tab)) = pointed {
             describe(gui, strings, world, offer, item, tab);
 
-            if input::menu().pressed(action::MISC) {}
+            if input::menu().pressed(action::MISC) {
+                gui.play(ui::CONFIRM);
+            }
         }
     }
 
@@ -128,7 +145,15 @@ impl Build {
         area: Rect,
         colour: usize,
     ) -> bool {
-        let clicked = lui::button(gui, area, "", colour, 1.0, !offer.locked);
+        let clicked = lui::button_with(
+            gui,
+            area,
+            "",
+            colour,
+            1.0,
+            !offer.locked,
+            (ui::BUILD_HOVER, None),
+        );
         let tint = faded(if offer.locked { DIM } else { WHITE }, self.unfolded);
         let icon = if offer.locked {
             Some(UNKNOWN_SPRITE.to_owned())

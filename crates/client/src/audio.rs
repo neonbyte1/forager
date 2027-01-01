@@ -1,0 +1,126 @@
+//! Everything that is heard: the recordings of the player's own game files, mixed
+//! here and handed to the speakers.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use forager_assets::Assets;
+use macroquad::rand::gen_range;
+
+pub use self::cues::{Cue, Pitch, ui};
+
+use self::decode::Recording;
+use self::device::Device;
+use self::mixer::{Mixer, Track};
+
+mod cues;
+mod decode;
+mod device;
+mod mixer;
+
+const EFFECTS_GROUP: usize = 0;
+/// The rate mixed for where there are no speakers.
+const SILENT_RATE: u32 = 44_100;
+
+/// How loud sounds and music are, each from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Volumes {
+    pub sound: f32,
+}
+
+pub struct Audio {
+    mixer: Arc<Mutex<Mixer>>,
+    /// Dropped, the speakers fall silent.
+    _output: Option<cpal::Stream>,
+    volumes: Volumes,
+}
+
+impl Audio {
+    /// Silent, with a line on the terminal, if the sounds cannot be read or there
+    /// are no speakers.
+    pub fn load(assets: &Assets, volumes: Volumes) -> Self {
+        let tracks = tracks(assets).unwrap_or_else(|error| {
+            eprintln!("No sound: {error:#}");
+
+            Vec::new()
+        });
+        let device = Device::default_output()
+            .inspect_err(|error| eprintln!("No sound: {error:#}"))
+            .ok();
+        let rate = device.as_ref().map_or(SILENT_RATE, Device::rate);
+        let mut mixer = Mixer::new(tracks, rate);
+
+        // The game sets the groups' gains to the volumes of its options.
+        mixer.set_group(EFFECTS_GROUP, volumes.sound);
+
+        let mixer = Arc::new(Mutex::new(mixer));
+        let output = device.and_then(|device| {
+            device
+                .start(mixer.clone())
+                .inspect_err(|error| eprintln!("No sound: {error:#}"))
+                .ok()
+        });
+
+        Self {
+            mixer,
+            _output: output,
+            volumes,
+        }
+    }
+
+    fn mixer(&self) -> MutexGuard<'_, Mixer> {
+        self.mixer.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `audio_group_set_gain` for both groups.
+    pub fn set_volumes(&mut self, volumes: Volumes) {
+        if volumes == self.volumes {
+            return;
+        }
+
+        self.volumes = volumes;
+
+        let mut mixer = self.mixer();
+
+        mixer.set_group(EFFECTS_GROUP, volumes.sound);
+    }
+
+    /// Plays a cue at `now`, in seconds.
+    pub fn play(&mut self, cue: &Cue) {
+        let Some(&number) = cue.sounds.get(gen_range(0, cue.sounds.len())) else {
+            return;
+        };
+        let sound = usize::from(number);
+
+        let mut mixer = self.mixer();
+        let voice_pitch = match cue.pitch {
+            Pitch::Sound(low, high) => {
+                mixer.set_pitch(sound, gen_range(low, high));
+
+                1.0
+            }
+        };
+
+        mixer.play(sound, false, 1.0, voice_pitch);
+    }
+}
+
+fn tracks(assets: &Assets) -> anyhow::Result<Vec<Track>> {
+    Ok(assets
+        .sounds()?
+        .into_iter()
+        .map(|sound| {
+            let recording = Recording::read(sound.data)
+                .inspect_err(|error| eprintln!("Sound {}: {error:#}", sound.name))
+                .ok();
+
+            Track {
+                recording,
+                volume: sound.volume,
+                group: sound.group,
+            }
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests;

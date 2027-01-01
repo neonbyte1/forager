@@ -11,6 +11,7 @@ use crate::input::Route;
 
 pub use self::text::{Align, Face};
 
+use crate::audio::{Cue, ui};
 use crate::input::{self};
 
 use self::text::Fonts;
@@ -36,6 +37,11 @@ pub struct Gui<'a> {
     /// Sprite names of items, as the data file spells them.
     icons: BTreeMap<String, Option<String>>,
     fonts: Fonts,
+    /// What the screens drawn with this want heard.
+    heard: Vec<Cue>,
+    /// What the pointer is over in this frame and was in the last.
+    over: Option<(i32, i32)>,
+    was_over: Option<(i32, i32)>,
 }
 
 /// Screen pixels per unit.
@@ -147,6 +153,9 @@ impl<'a> Gui<'a> {
             sprites: BTreeMap::new(),
             icons: BTreeMap::new(),
             fonts,
+            heard: Vec::new(),
+            over: None,
+            was_over: None,
         })
     }
 
@@ -157,6 +166,41 @@ impl<'a> Gui<'a> {
 
     pub const fn western(&self) -> bool {
         self.fonts.western()
+    }
+
+    /// Wants a sound of the interface heard.
+    pub fn play(&mut self, cue: Cue) {
+        self.heard.push(cue);
+    }
+
+    /// Whether the mouse is over `area`, which is heard once when it gets there.
+    pub fn point_at(&mut self, area: Rect, cue: Cue) -> bool {
+        if !hovering(area) {
+            return false;
+        }
+
+        // By height and width, as lists slide sideways.
+        let place = (area.y.round() as i32, area.w.round() as i32);
+
+        if self.was_over != Some(place) {
+            self.heard.push(cue);
+        }
+
+        self.over = Some(place);
+
+        true
+    }
+
+    /// Ends the frame and hands over what is to be heard of it.
+    pub fn take_sounds(&mut self) -> std::vec::Drain<'_, Cue> {
+        self.was_over = self.over.take();
+
+        self.heard.drain(..)
+    }
+
+    /// A button pressed on its own.
+    pub fn select(&mut self) {
+        self.play(ui::SELECT);
     }
 
     fn sprite_data(&mut self, name: &str) -> Option<&Sprite> {

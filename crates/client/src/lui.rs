@@ -3,6 +3,7 @@
 
 use macroquad::prelude::*;
 
+use crate::audio::{Cue, ui};
 use crate::gui::{self, Face, Gui};
 
 pub const BOX_SPRITE: &str = "sprTextBox";
@@ -39,6 +40,27 @@ pub fn button(
     scale: f32,
     enabled: bool,
 ) -> bool {
+    button_with(
+        gui,
+        area,
+        label,
+        colour,
+        scale,
+        enabled,
+        (ui::HOVER, Some(ui::SELECT)),
+    )
+}
+
+/// As [`button`], with its own sounds for the pointer reaching it and for the click.
+pub fn button_with(
+    gui: &mut Gui<'_>,
+    area: Rect,
+    label: &str,
+    colour: usize,
+    scale: f32,
+    enabled: bool,
+    (hover, click): (Cue, Option<Cue>),
+) -> bool {
     let (sprite, tint) = if enabled {
         (BOX_SPRITE, WHITE)
     } else {
@@ -55,5 +77,12 @@ pub fn button(
         tint,
     );
 
-    enabled && gui::hovering(area) && gui::clicked()
+    let pointed = enabled && gui.point_at(area, hover);
+    let clicked = pointed && gui::clicked();
+
+    if let Some(cue) = click.filter(|_| clicked) {
+        gui.play(cue);
+    }
+
+    clicked
 }

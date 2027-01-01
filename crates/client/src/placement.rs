@@ -3,6 +3,7 @@
 use forager_sim::{IVec2, MAP_TILES, TILE, World, registry};
 use macroquad::prelude::*;
 
+use crate::audio::ui;
 use crate::gui::{self, Gui, faded};
 use crate::hud::elastic;
 use crate::player_menu::Order;
@@ -124,7 +125,7 @@ impl Placement {
     }
 
     /// Puts it down where it is, if there is room.
-    pub fn confirm(&mut self, world: &World) -> Option<Order> {
+    pub fn confirm(&mut self, gui: &mut Gui<'_>, world: &World) -> Option<Order> {
         if self.pause > 0.0 || !self.remains(world) {
             return None;
         }
@@ -133,6 +134,8 @@ impl Placement {
         self.pause = PAUSE;
 
         if !world.can_place(self.structure, self.corner) {
+            gui.play(ui::CANCEL);
+
             return None;
         }
 

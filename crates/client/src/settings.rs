@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use forager_save::config::{Config, Secrets, option};
 
+use crate::audio::Volumes;
 use crate::strings::LANGUAGES;
 
 const CONFIG_FILE: &str = "config.txt";
@@ -114,6 +115,14 @@ impl Settings {
 
     pub fn language(&self) -> &str {
         self.config.text(option::LANGUAGE)
+    }
+
+    pub fn volumes(&self) -> Volumes {
+        let volume = |place| self.config.number(place).clamp(0.0, 1.0) as f32;
+
+        Volumes {
+            sound: volume(option::SOUND),
+        }
     }
 
     /// Whether the first player plays with a controller.

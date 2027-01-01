@@ -25,6 +25,9 @@ pub struct Screens {
     /// is being chosen for, both to the first player.
     pub boons: Option<BoonPanel>,
     pub offering: Option<SocketPanel>,
+    /// A panel of `objSocketMenu` or the wardrobe was backed out of, which is
+    /// heard.
+    pub dismissed: bool,
     /// Something got is being shown, which everybody waits for.
     pub showing: bool,
 }
@@ -83,10 +86,9 @@ impl Screens {
             if menu.back() {
                 self.menu = None;
             }
-        } else if self.offering.take().is_none()
-            && self.craft.take().is_none()
-            && self.boons.take().is_none()
-        {
+        } else if self.offering.take().is_some() {
+            self.dismissed = true;
+        } else if self.craft.take().is_none() && self.boons.take().is_none() {
             self.menu = Some(PlayerMenu::open(player));
         }
     }

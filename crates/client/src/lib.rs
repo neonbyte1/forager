@@ -12,6 +12,7 @@ use macroquad::prelude::*;
 
 pub use crate::launch::{Request, SlotChoice};
 
+use crate::audio::Audio;
 use crate::clipboard::Clipboard;
 use crate::game::Left;
 use crate::gui::Gui;
@@ -23,6 +24,7 @@ use crate::settings::Settings;
 use crate::strings::Strings;
 use forager_sim::Leniency;
 
+mod audio;
 mod boon_panel;
 mod camera;
 mod clipboard;
@@ -80,6 +82,7 @@ struct Shell {
     settings: Settings,
     strings: Strings,
     input: Input,
+    audio: Audio,
     clipboard: Clipboard,
     /// The language the texts are in, and whether the window fills the screen.
     language: String,
@@ -110,6 +113,7 @@ impl Shell {
             set_fullscreen(fullscreen);
         }
 
+        self.audio.set_volumes(self.settings.volumes());
         hud::set_bouncing(self.settings.flag(option::BOUNCE));
         self.strings.abbreviates = self.settings.secrets.on(Secret::NumberAbbreviations);
     }
@@ -165,6 +169,7 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
     let mut shell = Shell {
         strings: Strings::load(&assets, &language)?,
         input: Input::new(),
+        audio: Audio::load(&assets, settings.volumes()),
         clipboard: Clipboard::new(),
         language,
         fullscreen: settings.flag(option::FULLSCREEN),
@@ -278,6 +283,13 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
     }
 }
 
+/// Plays what the screens drawn want heard, and fades the music on.
+fn hear(gui: &mut Gui<'_>, shell: &mut Shell) {
+    for cue in gui.take_sounds() {
+        shell.audio.play(&cue);
+    }
+}
+
 /// What the menu led to.
 enum Chosen {
     Play(Request),
@@ -340,6 +352,7 @@ async fn choose(
 
         let action = view.frame(&loading.font, gui, shell, menu, available);
 
+        hear(gui, shell);
         next_frame().await;
 
         match action {

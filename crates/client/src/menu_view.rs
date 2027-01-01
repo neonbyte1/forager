@@ -7,6 +7,7 @@ use forager_server::SlotInfo;
 use macroquad::prelude::*;
 
 use crate::Shell;
+use crate::audio::ui;
 use crate::font::Font;
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::{CHALK, wave};
@@ -168,6 +169,7 @@ impl MenuView {
         }
 
         if input::menu().pressed(action::MENU) || is_key_pressed(KeyCode::Escape) {
+            gui.play(ui::CANCEL);
             // Leaving a kind looked at leads back to it.
             self.selected = match menu.screen {
                 Screen::NewGame {
@@ -207,6 +209,7 @@ impl MenuView {
             .filter(|button| !matches!(button.choice, Choice::Delete(_)))
             .collect();
         let count = walked.len();
+        let was = self.selected;
 
         self.selected = STEPS
             .into_iter()
@@ -252,6 +255,16 @@ impl MenuView {
             chosen = Some(Choice::Delete(slot));
         }
 
+        if self.selected != was {
+            gui.play(ui::MOVE);
+        }
+
+        match chosen {
+            Some(Choice::Slot(_)) => gui.play(ui::SELECT),
+            Some(_) => gui.play(ui::CONFIRM),
+            None => {}
+        }
+
         if let Some(button) = marked {
             cursor(gui, button.area);
 
@@ -294,6 +307,7 @@ impl MenuView {
 
         if controls.stepped(action::LEFT) || controls.stepped(action::RIGHT) {
             self.yes = !self.yes;
+            gui.play(ui::MOVE);
         }
 
         let mut chosen = None;
@@ -331,6 +345,11 @@ impl MenuView {
 
         // The next question is marked on `No` again.
         self.yes = false;
+        gui.play(if choice == Choice::Yes {
+            ui::CONFIRM
+        } else {
+            ui::CANCEL
+        });
 
         menu.choose(choice)
     }

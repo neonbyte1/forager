@@ -23,6 +23,7 @@ anyhow = "1.0.105"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 blake3 = "1.8"
 clap = { version = "4.6.10", features = ["derive"] }
+cpal = "0.18"
 dirs = "6"
 ctrlc = { version = "3.5", features = ["termination"] }
 flate2 = "1"
@@ -31,6 +32,7 @@ iroh = "1.7"
 iroh-tickets = "1.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 gilrs = "0.11.2"
+lewton = "0.10"
 libgm = "0.8.2"
 macroquad = "0.4.16"
 postcard = { version = "1", features = ["use-std"] }
@@ -50,3 +52,10 @@ dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
 unwrap_used = "warn"
+
+# Vorbis is decoded while it plays, which unoptimised code barely keeps up with.
+[profile.dev.package.lewton]
+opt-level = 3
+
+[profile.dev.package.ogg]
+opt-level = 3

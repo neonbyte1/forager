@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 arboard.workspace = true
+cpal.workspace = true
 forager-assets.workspace = true
 forager-net.workspace = true
 forager-protocol.workspace = true
@@ -17,6 +18,7 @@ forager-save.workspace = true
 forager-server.workspace = true
 forager-sim.workspace = true
 gilrs.workspace = true
+lewton.workspace = true
 macroquad.workspace = true
 serde_json.workspace = true
 sys-locale.workspace = true

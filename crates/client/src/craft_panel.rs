@@ -5,6 +5,7 @@ use forager_sim::registry::ItemType;
 use forager_sim::{NOTHING, Offer, Station, World};
 use macroquad::prelude::*;
 
+use crate::audio::ui;
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::CHALK;
 use crate::input::{self, action};
@@ -97,6 +98,7 @@ impl Panel {
             gui.prompt(action::MISC, stop.point() + stop.size(), 0.4, WHITE);
 
             if pressed {
+                gui.play(ui::CANCEL);
                 orders.push(Order::CancelCraft(self.station));
             }
         }
