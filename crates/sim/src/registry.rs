@@ -203,6 +203,32 @@ const fn skill(
     }
 }
 
+/// Items the rules name one by one.
+pub(crate) mod id {
+    pub(crate) const COIN: u16 = 111;
+    pub(crate) const COAL: u16 = 4;
+    pub(crate) const COAL_ALTERNATIVE: u16 = 5;
+    pub(crate) const STEEL: u16 = 28;
+    pub(crate) const STEEL_ALTERNATIVE: u16 = 29;
+    pub(crate) const RUBY: u16 = 31;
+    pub(crate) const EMERALD: u16 = 32;
+    pub(crate) const TOPAZ: u16 = 33;
+    pub(crate) const AMETHYST: u16 = 34;
+    pub(crate) const TRANSMUTATION: u16 = 43;
+    pub(crate) const BOTTLED_WATER: u16 = 53;
+    pub(crate) const BOTTLED_FAIRY: u16 = 63;
+    pub(crate) const BOTTLE: u16 = 112;
+    pub(crate) const DROID: u16 = 113;
+    pub(crate) const BASIC_PICKAXE: u16 = 114;
+    pub(crate) const BASIC_BACKPACK: u16 = 148;
+    pub(crate) const BASIC_WALLET: u16 = 154;
+    pub(crate) const LANDFILL: u16 = 186;
+    pub(crate) const NUCLEAR_MACHINERY: u16 = 315;
+    pub(crate) const ATOMIC_BOMB: u16 = 316;
+
+    pub(crate) const GEMS: [u16; 4] = [RUBY, EMERALD, TOPAZ, AMETHYST];
+}
+
 static BY_KEY: LazyLock<HashMap<&str, &Item>> =
     LazyLock::new(|| items::ITEMS.iter().map(|item| (item.key, item)).collect());
 
@@ -233,6 +259,11 @@ pub fn item_of(key: &str) -> Option<&'static Item> {
 
 pub fn item_number(number: u16) -> Option<&'static Item> {
     items::ITEMS.get(usize::from(number))
+}
+
+/// The id of an item the game's list is known to hold.
+pub(crate) fn key(number: u16) -> &'static str {
+    items::ITEMS[usize::from(number)].key
 }
 
 pub fn category_of(key: &str) -> Option<&'static Category> {

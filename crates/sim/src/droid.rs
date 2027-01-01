@@ -4,8 +4,9 @@
 use crate::combat::{Blow, Species, Weapon};
 use crate::gather::{Change, Drop, breakable};
 use crate::map::{Object, ROOM_OBJECTS};
+use crate::registry::{self, ItemType};
 use crate::stats::skill;
-use crate::{PlayerId, REACH, TILE, Vec2, World, gear, loot, vec2};
+use crate::{PlayerId, REACH, TILE, Vec2, World, loot, vec2};
 
 /// How far from their owner droids look for work.
 const RANGE: f32 = 192.0;
@@ -258,7 +259,8 @@ impl World {
 
     /// Whether there is room for it. Gear is for the players to put on.
     fn fetchable(&self, drop: &Drop) -> bool {
-        gear::ladder_of(&drop.item).is_none() && self.has_room(&drop.item)
+        registry::item_of(&drop.item).is_none_or(|item| item.kind != ItemType::Gear)
+            && self.has_room(&drop.item)
     }
 
     fn work(&mut self, droid: &mut Droid, perch: Vec2) {

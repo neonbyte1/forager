@@ -405,7 +405,7 @@ pub async fn run(
 
                     let tool = session
                         .world()
-                        .held_item(player.selected)
+                        .held_item(player.position, player.selected)
                         .or_else(|| session.world().worn(PICKAXE));
 
                     if let Some(tool) = tool.and_then(|item| icons.get(assets, item)) {
@@ -429,7 +429,10 @@ pub async fn run(
         marks.draw(map, world.droids(), &font, view, SCALE);
 
         for (index, &aim) in aims.iter().enumerate().take(session.local_players()) {
-            match session.world().tool_for(session.selected(index)) {
+            match session
+                .world()
+                .tool_for(session.position(index), session.selected(index))
+            {
                 Tool::Shovel(tier) => {
                     held.draw_dig_cursor(aim, dig_size(tier), view, SCALE);
                 }
@@ -473,7 +476,12 @@ pub async fn run(
 
         let bottom = icons.draw_inventory(assets, world.inventory());
 
-        icons.draw_hotbar(assets, world, session.selected(0), bottom);
+        icons.draw_hotbar(
+            assets,
+            world,
+            (session.position(0), session.selected(0)),
+            bottom,
+        );
 
         let mut vitals = *world.vitals();
         let own = players.iter().find(|player| player.local);
@@ -556,7 +564,8 @@ fn opens(object: &Object) -> bool {
 
 /// Number keys and the wheel for the first player, comma and period for the second.
 fn hotbar_input(session: &mut Session) {
-    let places = |world: &World| world.hotbar().count();
+    let at = session.position(0);
+    let places = |world: &World| world.hotbar(at).count();
 
     if let Some(slot) = (0..)
         .zip(NUMBER_KEYS)

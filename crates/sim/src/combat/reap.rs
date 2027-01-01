@@ -118,7 +118,7 @@ impl World {
     }
 
     fn scatter_loot(&mut self, enemy: &Enemy, blow: Blow, by_tool: bool) {
-        let multiplier = self.drop_multiplier();
+        let multiplier = self.drop_multiplier(enemy.position);
         let collect = !by_tool && self.character.has(skill::AUTOMATION);
         let mut stacks: Vec<(&str, u32)> = enemy
             .species

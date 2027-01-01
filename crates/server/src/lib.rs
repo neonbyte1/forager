@@ -75,8 +75,13 @@ impl Server {
     }
 
     /// Orders items at a station; see [`World::order`].
-    pub fn order(&mut self, id: PlayerId, station: u32, item: &str, amount: u32) {
+    pub fn order(&mut self, id: PlayerId, station: u32, item: &str, amount: Option<u32>) {
         self.world.order(id, station, item, amount);
+    }
+
+    /// Stops what a station is doing; see [`World::cancel`].
+    pub fn cancel(&mut self, id: PlayerId, station: u32) {
+        self.world.cancel(id, station);
     }
 
     /// Takes one of the boons a shrine offers; see [`World::choose_boon`].

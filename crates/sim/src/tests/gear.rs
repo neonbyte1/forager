@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::registry::ItemType;
 use crate::{
     COIN, Change, Character, DIG_SPOT, Inventory, Job, Kind, NOTHING, Object, PICKAXE, PlayerId,
     SHOVEL, Station, TICK, TILE, Tool, Toolbar, Vec2, World, cell, vec2,
@@ -58,11 +59,19 @@ fn run(world: &mut World, seconds: f32) {
     }
 }
 
+fn forge() -> Station {
+    Station::of("objForge").unwrap()
+}
+
+fn sewing() -> Station {
+    Station::of("objSewingStation").unwrap()
+}
+
 fn offered(world: &World, kind: Station) -> Vec<&'static str> {
     world
         .offers(kind)
         .iter()
-        .map(|offer| offer.recipe.item)
+        .map(|offer| offer.item.key)
         .collect()
 }
 
@@ -80,19 +89,23 @@ fn only_the_next_tier_is_offered_and_ordered_once() {
     world.set_inventory(stocked(&materials));
     wear(&mut world, &[(PICKAXE, "Forager.basicpickaxe")]);
 
-    assert!(offered(&world, Station::Forge).contains(&"Forager.slimepickaxe"));
+    assert!(offered(&world, forge()).contains(&"Forager.slimepickaxe"));
     assert!(
-        !world.order(id, 0, "Forager.goldenpickaxe", 1),
+        !world.order(id, 0, "Forager.goldenpickaxe", Some(1)),
         "skips a tier"
     );
-    assert!(
-        !world.order(id, 0, "Forager.slimepickaxe", 2),
-        "two at once"
+    assert!(world.order(id, 0, "Forager.slimepickaxe", Some(2)));
+    assert_eq!(
+        world.map().objects()[0].job.as_ref().unwrap().remaining,
+        1,
+        "gear is made one at a time"
     );
-    assert!(world.order(id, 0, "Forager.slimepickaxe", 1));
-    assert!(!world.order(id, 0, "Forager.slimepickaxe", 1), "on its way");
+    assert!(
+        !world.order(id, 0, "Forager.slimepickaxe", Some(1)),
+        "on its way"
+    );
 
-    let offers = offered(&world, Station::Forge);
+    let offers = offered(&world, forge());
 
     assert!(!offers.iter().any(|item| item.ends_with("pickaxe")));
     assert_eq!(world.stock("Forager.ironingot"), 985);
@@ -109,14 +122,14 @@ fn a_locked_recipe_is_shown_but_refused() {
         ..Character::default()
     });
 
-    let offers = world.offers(Station::Forge);
+    let offers = world.offers(forge());
     let amulet = offers
         .iter()
-        .find(|offer| offer.recipe.item == "Forager.slimeamulet")
+        .find(|offer| offer.item.key == "Forager.slimeamulet")
         .unwrap();
 
-    assert!(amulet.locked && amulet.gear);
-    assert!(!world.order(id, 0, "Forager.slimeamulet", 1));
+    assert!(amulet.locked && amulet.item.kind == ItemType::Gear);
+    assert!(!world.order(id, 0, "Forager.slimeamulet", Some(1)));
     assert_eq!(world.inventory(), &inventory);
 }
 
@@ -128,7 +141,7 @@ fn a_station_drops_gear_which_is_put_on_when_picked_up() {
     wear(&mut world, &[(BACKPACK, "Forager.basicbackpack")]);
     world.place(id, TREE_AT - vec2(20.0, 0.0));
 
-    assert!(world.order(id, 0, "Forager.smallbackpack", 1));
+    assert!(world.order(id, 0, "Forager.smallbackpack", Some(1)));
 
     // Out of the way while it is made.
     world.place(id, vec2(600.0, 600.0));
@@ -140,7 +153,7 @@ fn a_station_drops_gear_which_is_put_on_when_picked_up() {
     assert_eq!(drop.position, TREE_AT + vec2(0.0, TILE));
     assert!(!drop.collect);
     assert_eq!(world.worn(BACKPACK), Some("Forager.basicbackpack"));
-    assert!(!offered(&world, Station::Sewing).contains(&"Forager.mediumbackpack"));
+    assert!(!offered(&world, sewing()).contains(&"Forager.mediumbackpack"));
 
     world.place(id, TREE_AT);
     tick(&mut world, &BTreeMap::new());
@@ -148,7 +161,7 @@ fn a_station_drops_gear_which_is_put_on_when_picked_up() {
     assert!(world.drops().is_empty());
     assert_eq!(world.worn(BACKPACK), Some("Forager.smallbackpack"));
     assert_eq!(world.inventory().slots.len(), 20);
-    assert!(offered(&world, Station::Sewing).contains(&"Forager.mediumbackpack"));
+    assert!(offered(&world, sewing()).contains(&"Forager.mediumbackpack"));
 }
 
 #[test]
@@ -161,10 +174,10 @@ fn with_automation_the_output_comes_by_itself() {
             skills: skills.iter().copied().collect(),
             ..Character::default()
         });
-        assert!(world.order(id, 0, "Forager.coal", 1));
+        assert!(world.order(id, 0, "Forager.coal", Some(1)));
 
         world.place(id, vec2(600.0, 600.0));
-        run(&mut world, 6.0);
+        run(&mut world, 8.0);
 
         assert_eq!(world.stock("Forager.coal") == 1, gathered);
         assert_eq!(world.drops().is_empty(), gathered);
@@ -283,7 +296,7 @@ fn digger(objects: Vec<Object>) -> (World, PlayerId) {
 #[test]
 fn the_hotbar_holds_gear_and_what_is_carried_and_sets_the_tool() {
     let (mut world, id) = digger(Vec::new());
-    let bar: Vec<&str> = world.hotbar().collect();
+    let bar: Vec<&str> = world.hotbar(PLAYER_AT).collect();
 
     assert_eq!(
         bar,
@@ -293,9 +306,9 @@ fn the_hotbar_holds_gear_and_what_is_carried_and_sets_the_tool() {
             "Forager.stone"
         ]
     );
-    assert_eq!(world.tool_for(0), Tool::Pickaxe);
-    assert_eq!(world.tool_for(1), Tool::Shovel(1));
-    assert_eq!(world.tool_for(2), Tool::Other);
+    assert_eq!(world.tool_for(PLAYER_AT, 0), Tool::Pickaxe);
+    assert_eq!(world.tool_for(PLAYER_AT, 1), Tool::Shovel(1));
+    assert_eq!(world.tool_for(PLAYER_AT, 2), Tool::Other);
 
     world.select(id, 3);
 

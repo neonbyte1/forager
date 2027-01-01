@@ -301,6 +301,7 @@ fn furnace() -> Object {
         name: "objFurnace".to_owned(),
         kind: Kind::Other,
         job: Some(Job {
+            infinite: false,
             item: "Forager.brick".to_owned(),
             last: NOTHING.to_owned(),
             remaining: 1,
@@ -320,8 +321,15 @@ fn a_droid_in_a_station_speeds_it_and_can_be_taken_back() {
     assert!(world.toggle_droid(id, 0));
     assert_eq!((world.droids().len(), world.assigned_droids()), (0, 1));
 
-    tick(&mut world, &BTreeMap::new());
-    assert_eq!(world.map().objects()[0].job.as_ref().unwrap().progress, 2.0);
+    // Work is done once in twenty ticks, at twice the speed.
+    for _ in 0..20 {
+        tick(&mut world, &BTreeMap::new());
+    }
+
+    assert_eq!(
+        world.map().objects()[0].job.as_ref().unwrap().progress,
+        40.0
+    );
 
     assert!(world.toggle_droid(id, 0));
     assert_eq!(world.droids()[0].skin, 7);
@@ -344,12 +352,11 @@ fn each_droid_owned_makes_the_next_dearer() {
     world.set_droids(vec![Droid::new(0, PLAYER_AT)], 1);
 
     // Two owned: six of each.
-    assert!(!world.order(id, 0, "Forager.droid", 1));
+    assert!(!world.order(id, 0, "Forager.droid", Some(1)));
 
     world.set_droids(vec![Droid::new(0, PLAYER_AT)], 0);
 
-    assert!(!world.order(id, 0, "Forager.droid", 2), "one at a time");
-    assert!(world.order(id, 0, "Forager.droid", 1));
+    assert!(world.order(id, 0, "Forager.droid", Some(1)));
     assert_eq!(world.stock("Forager.electronics"), 2);
 }
 

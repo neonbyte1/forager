@@ -231,6 +231,17 @@ impl Session {
         })
     }
 
+    /// Where the local player `index` stands.
+    pub fn position(&self, index: usize) -> Vec2 {
+        let (server, id) = match &self.role {
+            Role::Owner { server, local, .. } => (server, local.get(index).copied()),
+            Role::Guest { prediction, me, .. } => (prediction, Some(*me)),
+        };
+
+        id.and_then(|id| server.world().player(id))
+            .map_or(Vec2::ZERO, |player| player.position)
+    }
+
     /// Has the local player `index` roll.
     pub fn roll(&mut self, index: usize) {
         match &mut self.role {
@@ -335,13 +346,13 @@ impl Session {
         match &mut self.role {
             Role::Owner { server, local, .. } => {
                 if let Some(&id) = local.get(index) {
-                    server.order(id, station, item, amount);
+                    server.order(id, station, item, Some(amount));
                 }
             }
             Role::Guest { link, .. } => link.send(&ClientMessage::Order {
                 station,
                 item: item.to_owned(),
-                amount,
+                amount: Some(amount),
             }),
         }
     }

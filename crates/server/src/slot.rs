@@ -546,6 +546,7 @@ pub(crate) fn upkeep(save: &SaveFile, record: &[Field]) -> Upkeep {
         boost: ticks(save, record, "Scroll"),
         cooldown: ticks(save, record, "Cooldown"),
         offer: None,
+        ..Upkeep::default()
     }
 }
 
@@ -582,7 +583,7 @@ fn dig_spot(save: &SaveFile, record: &[Field], id: u32) -> Option<Object> {
         upkeep: Upkeep::default(),
         xp: 0,
         max_health: 0,
-        structure: false,
+        structure: None,
     })
 }
 
@@ -598,6 +599,7 @@ pub(crate) fn job(save: &SaveFile, record: &[Field]) -> Option<Job> {
         last: text("CraftOrig")?,
         remaining: number(save.value(record, "CraftCount")?)? as u32,
         progress: progress as f32,
+        infinite: false,
     })
 }
 
@@ -738,7 +740,7 @@ fn object(save: &SaveFile, record: &[Field]) -> Option<Object> {
             }
             _ => 0,
         },
-        structure: false,
+        structure: None,
         health,
         kind: Kind::Other,
         extent: Area::default(),

@@ -166,6 +166,11 @@ pub struct Upkeep {
     pub cooldown: u32,
     /// The two boons a shrine shows.
     pub offer: Option<[u8; 2]>,
+    /// Turned into a nuclear machine, which runs on fuel cells.
+    pub nuclear: bool,
+    pub fuel_cells: u16,
+    /// Ticks the cell in use still lasts; below zero when none is left.
+    pub fuel_timer: i32,
 }
 
 /// What a puzzle object remembers besides the picture it shows.
@@ -213,8 +218,9 @@ pub struct Object {
     pub xp: u32,
     /// Full health, for what was spawned and has to be saved whole.
     pub max_health: u32,
-    /// A building, which the builder scroll speeds up.
-    pub structure: bool,
+    /// The number of the structure a building is, which the builder scroll speeds
+    /// up.
+    pub structure: Option<u8>,
 }
 
 impl Object {

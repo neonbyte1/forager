@@ -89,8 +89,14 @@ impl Icons {
 
     /// The hotbar, centred above `bottom`. A long one shows the stretch around what
     /// is selected. Items that are carried show how many there are.
-    pub fn draw_hotbar(&mut self, assets: &mut Assets, world: &World, selected: u8, bottom: f32) {
-        let items: Vec<&str> = world.hotbar().collect();
+    pub fn draw_hotbar(
+        &mut self,
+        assets: &mut Assets,
+        world: &World,
+        (at, selected): (forager_sim::Vec2, u8),
+        bottom: f32,
+    ) {
+        let items: Vec<&str> = world.hotbar(at).collect();
 
         if items.is_empty() {
             return;

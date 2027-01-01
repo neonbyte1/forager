@@ -36,7 +36,7 @@ fn foe(id: u32, species: Species, position: Vec2) -> Object {
         upkeep: Upkeep::default(),
         xp: 0,
         max_health: 0,
-        structure: false,
+        structure: None,
     }
 }
 

@@ -13,7 +13,7 @@ pub use crate::combat::{
     Ally, Beam, BeamKind, Blast, Blow, Bomb, Enemy, Fighter, FighterState, Impact, Pose, RodKind,
     Scene, Shot, ShotKind, Species, Weapon,
 };
-pub use crate::craft::{Job, NOTHING, Offer, Recipe, Station, Storage};
+pub use crate::craft::{Job, NOTHING, Offer, Station, Storage};
 pub use crate::dig::{dig_reach, dig_size};
 pub use crate::droid::{Droid, tends};
 pub use crate::dungeon::{
@@ -71,6 +71,9 @@ const DEXTEROUS_SWING: f32 = 1.8;
 /// Experience of a plant's level obelisk and of the mining and lumberjacking ones.
 const OBELISK_EXPERIENCE: f32 = 1.5;
 const PLANT_SKILL_EXPERIENCE: f32 = 1.25;
+/// How near a structure's side a player has to stand to use it, besides half of
+/// it.
+const STRUCTURE_REACH: f32 = 8.0;
 /// Ticks before something that comes by itself is gathered.
 const COLLECT_DELAY: u16 = 30;
 
@@ -105,6 +108,8 @@ pub struct World {
     toolbar: Toolbar,
     /// Ticks left before each drop that comes by itself is gathered.
     collecting: BTreeMap<u32, u16>,
+    /// Ticks the owner has run, which paces the stations.
+    ticks: u32,
     rng: Rng,
     riddles: puzzle::Riddles,
     dungeon: dungeon::Dungeons,
@@ -153,10 +158,19 @@ impl World {
                 coins: 0.0,
             },
             changes: Vec::new(),
-            gear: Vec::new(),
+            gear: gear::STARTING_GEAR
+                .iter()
+                .filter_map(|&number| {
+                    let item = registry::item_number(number)?;
+                    let category = registry::category_of_item(item)?;
+
+                    Some((category.key.to_owned(), item.key.to_owned()))
+                })
+                .collect(),
             character: Character::default(),
             toolbar: Toolbar::default(),
             collecting: BTreeMap::new(),
+            ticks: 0,
             rng: Rng::new(0),
             riddles: puzzle::Riddles::default(),
             dungeon: dungeon::Dungeons::default(),
@@ -223,6 +237,16 @@ impl World {
 
     pub const fn set_body(&mut self, body: Area) {
         self.body = body;
+    }
+
+    /// Whether a player stands near enough to use a structure.
+    pub(crate) fn within_reach(&self, player: PlayerId, object: &Object) -> bool {
+        let size = registry::structure_of_object(&object.name).map_or(1, |found| found.size);
+
+        self.players.get(&player).is_some_and(|player| {
+            object.area().gap(self.body.at(player.position))
+                <= STRUCTURE_REACH * (1.0 + f32::from(size))
+        })
     }
 
     /// The pickaxe, empty if there is none.
@@ -294,12 +318,14 @@ impl World {
             return false;
         };
         let from = player.position;
-        let Some(found) = self
-            .map
-            .objects()
-            .iter()
-            .find(|found| found.id == object && found.area().distance(from) <= REACH)
-        else {
+        let Some(found) = self.map.objects().iter().find(|found| {
+            found.id == object
+                && if found.structure.is_some() {
+                    self.within_reach(id, found)
+                } else {
+                    found.area().distance(from) <= REACH
+                }
+        }) else {
             return false;
         };
 
@@ -466,14 +492,21 @@ impl World {
             .iter()
             .filter(|(id, player)| {
                 !player.pressing
-                    && match self.tool_for(player.selected) {
+                    && match self.tool_for(player.position, player.selected) {
                         Tool::Bomb => true,
                         Tool::Use => self
-                            .held_item(player.selected)
+                            .held_item(player.position, player.selected)
                             .is_some_and(|item| self.can_consume(**id, item)),
                         _ => false,
                     }
             })
+            .map(|(&id, _)| id)
+            .collect();
+
+        let indoors: Vec<PlayerId> = self
+            .players
+            .iter()
+            .filter(|(_, player)| !self.outdoors(player.position))
             .map(|(&id, _)| id)
             .collect();
 
@@ -503,9 +536,10 @@ impl World {
 
             let aim = aim.filter(|_| {
                 match gear::tool_in_hand(
-                    &self.toolbar,
-                    &self.gear,
-                    &self.inventory,
+                    (&self.toolbar, &self.gear, &self.inventory),
+                    gear::Surroundings {
+                        indoors: indoors.contains(id),
+                    },
                     player.selected,
                     &self.character,
                 ) {
@@ -519,9 +553,9 @@ impl World {
             player.swing_towards(aim, seconds, TICK);
         }
 
-        // Also in a mirror, so that progress is seen; finishing is the owner's.
+        // Also in a mirror, so that progress is seen.
         self.clock.tick();
-        self.work_stations();
+
         self.run_timers();
     }
 
@@ -545,13 +579,13 @@ impl World {
             .collect();
 
         for (id, from, aim, selected) in swings {
-            match self.tool_for(selected) {
+            match self.tool_for(from, selected) {
                 Tool::Pickaxe => self.strike(id, from, aim),
                 Tool::Shovel(tier) => self.dig(from, aim, tier),
                 tool @ (Tool::Sword(_) | Tool::Obliterator) => self.slash(id, from, aim, tool),
                 Tool::Bomb => self.drop_bomb(id),
                 Tool::Use => {
-                    if let Some(item) = self.held_item(selected).map(str::to_owned) {
+                    if let Some(item) = self.held_item(from, selected).map(str::to_owned) {
                         self.consume(id, &item);
                     }
                 }
@@ -563,17 +597,31 @@ impl World {
             *ticks = ticks.saturating_sub(1);
         }
 
+        self.ticks = self.ticks.wrapping_add(1);
+
+        if self.ticks.is_multiple_of(craft::WORK_PERIOD) {
+            self.work_stations();
+        }
+
         self.pick_up();
         self.work_droids();
         self.fight(commands);
         self.run_puzzles();
         self.run_dungeons();
-        self.finish_items();
         self.live();
     }
 
-    /// How much of an item the players have, in the inventory and in vaults.
+    /// How much of an item the players have, in the inventory and in vaults. Coins
+    /// are their own count, droids those that were built.
     pub fn stock(&self, item: &str) -> u32 {
+        if item == COIN {
+            return self.inventory.coins.max(0.0) as u32;
+        }
+
+        if item == registry::key(registry::id::DROID) {
+            return self.owned_droids();
+        }
+
         let held = |slots: &[Option<(String, u32)>]| {
             slots
                 .iter()
@@ -589,22 +637,6 @@ impl World {
             .map(|object| held(&object.storage))
             .sum::<u32>()
             .saturating_add(held(&self.inventory.slots))
-    }
-
-    /// Takes from the inventory first, then from vaults.
-    fn take(&mut self, item: &str, mut needed: u32) {
-        take_from(&mut self.inventory.slots, item, &mut needed);
-
-        for object in self.map.objects_mut() {
-            if needed == 0 {
-                break;
-            }
-
-            if take_from(&mut object.storage, item, &mut needed) {
-                self.changes
-                    .push(Change::Storage(object.id, object.storage.clone()));
-            }
-        }
     }
 
     /// Whether [`World::stow`] would take the item.
@@ -663,7 +695,7 @@ impl World {
 
     fn strike(&mut self, id: PlayerId, from: Vec2, aim: Vec2) {
         let force = self.power(damage(self.tool(), &Character::default()));
-        let tier = gear::PICKAXES.tier(self.tool());
+        let tier = gear::tier(self.tool());
 
         if self.strike_enemy_with_pickaxe(id, from, aim, tier, force) {
             self.tire_of(id, SWING_ENERGY);
@@ -712,7 +744,7 @@ impl World {
             return false;
         }
 
-        let multiplier = self.drop_multiplier();
+        let multiplier = self.drop_multiplier(self.map.objects()[index].position);
         let lucky = self.has_buff(buff::LUCKY);
         let object = &self.map.objects()[index];
         let (id, position) = (object.id, object.position);
@@ -778,9 +810,11 @@ impl World {
 
         for drop in near {
             // Gear is put on and needs no room; the rest stays where there is none.
-            if let Some(ladder) = gear::ladder_of(&drop.item) {
-                self.equip(ladder.category, &drop.item);
-            } else if !self.stow(&drop.item, drop.count) {
+            if drop.item == registry::key(registry::id::DROID) {
+                for _ in 0..drop.count {
+                    self.build_droid(drop.position);
+                }
+            } else if !self.equip(&drop.item) && !self.stow(&drop.item, drop.count) {
                 continue;
             }
 

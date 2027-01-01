@@ -318,7 +318,7 @@ impl World {
             .objects()
             .iter()
             .filter(|object| {
-                object.structure
+                object.structure.is_some()
                     && object.id < ROOM_OBJECTS
                     && object.position.distance(position) <= SCROLL_RADIUS
             })

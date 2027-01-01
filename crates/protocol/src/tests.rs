@@ -31,7 +31,7 @@ fn overworld() -> Map {
         upkeep: Upkeep::default(),
         xp: 0,
         max_health: 0,
-        structure: false,
+        structure: None,
         position: vec2(24.0, 40.0),
     };
 

@@ -16,7 +16,7 @@ mod fight;
 
 /// Raised whenever a message changes. Stays the first field of [`ClientMessage::Hello`],
 /// so that any two versions can tell that they differ.
-pub const VERSION: u16 = 5;
+pub const VERSION: u16 = 6;
 /// Far above any vault in the game.
 const MAX_VAULT: usize = 64;
 /// Far above the size of the skill grid.
@@ -59,11 +59,15 @@ pub enum ClientMessage {
     Use {
         object: u32,
     },
-    /// Craft `amount` of an item at `station`.
+    /// Craft `amount` of an item at `station`, without end if there is none.
     Order {
         station: u32,
         item: String,
-        amount: u32,
+        amount: Option<u32>,
+    },
+    /// Stop what a station is doing.
+    Cancel {
+        station: u32,
     },
     /// Put a droid into this structure, or take it out.
     ToggleDroid {
@@ -262,7 +266,7 @@ impl SpawnData {
             upkeep: Upkeep::default(),
             xp: 0,
             max_health: 0,
-            structure: false,
+            structure: None,
         })
     }
 }
@@ -273,6 +277,9 @@ pub struct UpkeepData {
     boost: u32,
     cooldown: u32,
     offer: Option<[u8; 2]>,
+    nuclear: bool,
+    fuel_cells: u16,
+    fuel_timer: i32,
 }
 
 impl From<Upkeep> for UpkeepData {
@@ -282,6 +289,9 @@ impl From<Upkeep> for UpkeepData {
             boost: upkeep.boost,
             cooldown: upkeep.cooldown,
             offer: upkeep.offer,
+            nuclear: upkeep.nuclear,
+            fuel_cells: upkeep.fuel_cells,
+            fuel_timer: upkeep.fuel_timer,
         }
     }
 }
@@ -293,6 +303,9 @@ impl From<UpkeepData> for Upkeep {
             boost: data.boost,
             cooldown: data.cooldown,
             offer: data.offer,
+            nuclear: data.nuclear,
+            fuel_cells: data.fuel_cells,
+            fuel_timer: data.fuel_timer,
         }
     }
 }
@@ -378,6 +391,7 @@ pub struct JobData {
     last: String,
     remaining: u32,
     progress: f32,
+    infinite: bool,
 }
 
 impl From<&Job> for JobData {
@@ -387,6 +401,7 @@ impl From<&Job> for JobData {
             last: job.last.clone(),
             remaining: job.remaining,
             progress: job.progress,
+            infinite: job.infinite,
         }
     }
 }
@@ -398,6 +413,7 @@ impl JobData {
             last: self.last,
             remaining: self.remaining,
             progress: self.progress,
+            infinite: self.infinite,
         })
     }
 }
@@ -765,7 +781,7 @@ impl WorldData {
                     upkeep: object.upkeep.into(),
                     xp: 0,
                     max_health: 0,
-                    structure: false,
+                    structure: None,
                     health: 0.0,
                     kind: forager_sim::Kind::Other,
                     extent: Area::default(),

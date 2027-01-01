@@ -56,7 +56,7 @@ impl World {
         if let Some((category, item)) = reward
             && !self.owns(category)
         {
-            self.equip(category, item);
+            self.equip(item);
 
             return;
         }
@@ -72,7 +72,9 @@ impl World {
         self.rng = rng;
 
         match found {
-            Some((category, item)) => self.equip(category, item),
+            Some((_, item)) => {
+                self.equip(item);
+            }
             None => self.drop_item(SPIRIT_ORB.to_owned(), 1, chest.position),
         }
     }

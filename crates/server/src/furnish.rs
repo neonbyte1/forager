@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use forager_assets::Assets;
 use forager_sim::{
     Area, Biome, Door, Droid, Kind, LAND_TILES, LANTERN_DOWN, Layer, Map, Object, ROOM_OBJECTS,
-    Room, SPAWNABLE, TILE, Upkeep, Vec2, World, ZONE, dress, vec2,
+    Room, SPAWNABLE, TILE, Upkeep, Vec2, World, ZONE, dress, registry, vec2,
 };
 
 use crate::Slot;
@@ -283,7 +283,7 @@ fn zone_marker(position: Vec2, half: Vec2, id: u32) -> Object {
         upkeep: Upkeep::default(),
         xp: 0,
         max_health: 0,
-        structure: false,
+        structure: None,
     }
 }
 
@@ -326,7 +326,7 @@ fn room_object(
         upkeep: Upkeep::default(),
         xp: 0,
         max_health: 0,
-        structure: false,
+        structure: None,
     };
 
     (object.solid || object.sprite.is_some() || object.door.is_some()).then_some(object)
@@ -347,7 +347,11 @@ pub fn furnish(map: &mut Map, assets: &Assets) {
 
         object.kind = kind(&info.ancestors);
         object.solid = info.ancestors.contains(&SOLID);
-        object.structure = info.ancestors.contains(&STRUCTURE);
+
+        if object.structure.is_none() && info.ancestors.contains(&STRUCTURE) {
+            object.structure =
+                registry::structure_of_object(&object.name).map(|structure| structure.number);
+        }
 
         // The save keeps no experience for plants.
         if object.kind == Kind::Plant {
@@ -387,7 +391,9 @@ pub fn prototypes(assets: &Assets) -> Vec<Object> {
                 upkeep: Upkeep::default(),
                 xp: 0,
                 max_health: 0,
-                structure: false,
+                structure: registry::structure_of_object(name)
+                    .filter(|_| info.ancestors.contains(&STRUCTURE))
+                    .map(|structure| structure.number),
             })
         })
         .collect()

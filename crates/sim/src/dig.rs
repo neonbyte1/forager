@@ -188,7 +188,7 @@ impl World {
         for (id, position, hidden) in spots {
             if !hidden {
                 let luck = loot::Luck {
-                    multiplier: self.drop_multiplier(),
+                    multiplier: self.drop_multiplier(position),
                     lucky: self.has_buff(buff::LUCKY),
                 };
                 let loot = loot::dig(biome(position), &self.character, luck, &mut self.rng);

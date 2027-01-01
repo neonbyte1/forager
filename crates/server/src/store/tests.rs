@@ -368,10 +368,12 @@ fn a_job_under_way_and_the_vault_it_used_are_found_again() {
     let (mut world, mut store) = world_of(open_slot(&source, Some(&destination)).unwrap());
     let player = world.join(START);
 
-    assert!(world.order(player, 1, "Forager.coal", 3));
+    assert!(world.order(player, 1, "Forager.coal", Some(3)));
 
-    for _ in 0..10 {
+    // One round of work.
+    for _ in 0..20 {
         world.step(&std::collections::BTreeMap::new());
+        world.gather(&std::collections::BTreeMap::new());
     }
 
     store.save(&world, START, None).unwrap();
@@ -380,8 +382,8 @@ fn a_job_under_way_and_the_vault_it_used_are_found_again() {
     let job = again.map().objects()[1].job.clone().unwrap();
 
     assert_eq!((job.item.as_str(), job.remaining), ("Forager.coal", 3));
-    // Ten ticks of work without skills.
-    assert_eq!(job.progress, 10.0);
+    // Twenty ticks of work without skills.
+    assert_eq!(job.progress, 20.0);
     assert_eq!(again.stock("Forager.wood"), 3);
 }
 
@@ -424,7 +426,7 @@ fn with_chests(source: &Path, destination: &Path) -> (World, super::Store, Playe
                 upkeep: Default::default(),
                 xp: 0,
                 max_health: 0,
-                structure: false,
+                structure: None,
             }
         })
         .to_vec();
@@ -755,7 +757,7 @@ fn what_puzzles_remember_is_found_again() {
                 upkeep: Default::default(),
                 xp: 0,
                 max_health: 10,
-                structure: false,
+                structure: None,
             })
             .to_vec(),
     );

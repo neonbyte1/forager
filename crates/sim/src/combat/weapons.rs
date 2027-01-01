@@ -390,7 +390,12 @@ impl World {
                     .and_then(|command| command.swing)
                     .filter(|_| player.fighter.frozen == 0);
 
-                (id, player.position, self.tool_for(player.selected), aim)
+                (
+                    id,
+                    player.position,
+                    self.tool_for(player.position, player.selected),
+                    aim,
+                )
             })
             .collect();
 

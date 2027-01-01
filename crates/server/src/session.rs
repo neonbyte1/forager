@@ -90,6 +90,14 @@ impl Hosting {
                 }
                 Event::Message {
                     peer,
+                    message: ClientMessage::Cancel { station },
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.cancel(guest.id, station);
+                    }
+                }
+                Event::Message {
+                    peer,
                     message: ClientMessage::Use { object },
                 } => {
                     if let Some(guest) = self.guests.get(&peer) {

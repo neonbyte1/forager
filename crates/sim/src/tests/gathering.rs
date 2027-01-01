@@ -41,7 +41,7 @@ pub(super) fn tree(id: u32, position: Vec2) -> Object {
         upkeep: Upkeep::default(),
         xp: 0,
         max_health: 0,
-        structure: false,
+        structure: None,
     }
 }
 
@@ -77,6 +77,21 @@ pub(super) fn swing(id: PlayerId, aim: Vec2) -> BTreeMap<PlayerId, Command> {
 pub(super) fn tick(world: &mut World, commands: &BTreeMap<PlayerId, Command>) {
     world.step(commands);
     world.gather(commands);
+}
+
+/// How many of an item lie on the ground.
+pub(crate) fn lying(world: &World, item: &str) -> u32 {
+    world
+        .drops()
+        .iter()
+        .filter(|drop| drop.item == item)
+        .map(|drop| drop.count)
+        .sum()
+}
+
+/// How many of an item lie on the ground or were picked up already.
+pub(crate) fn owned(world: &World, item: &str) -> u32 {
+    lying(world, item) + world.stock(item)
 }
 
 /// Long enough for one more swing.
@@ -212,6 +227,7 @@ fn furnace(id: u32) -> Object {
         name: "objFurnace".to_owned(),
         kind: Kind::Other,
         job: Some(Job::default()),
+        structure: Some(1),
         ..tree(id, TREE_AT)
     }
 }
@@ -238,12 +254,17 @@ fn an_order_takes_ingredients_and_delivers_to_the_vault() {
     assert!(inventory.add("Forager.goldore", 1));
     world.set_inventory(inventory);
 
-    assert!(world.order(id, 0, "Forager.goldingot", 2));
+    world.set_character(Character {
+        // Brings what a station makes to the players.
+        skills: [11].into(),
+        ..Character::default()
+    });
+    assert!(world.order(id, 0, "Forager.goldingot", Some(2)));
     assert_eq!(world.stock("Forager.goldore"), 2);
     assert_eq!(world.stock("Forager.coal"), 0);
 
     // A gold ingot takes six seconds.
-    for _ in 0..(2.0 * 6.0 / TICK) as usize + 4 {
+    for _ in 0..(2.0 * 7.0 / TICK) as usize {
         tick(&mut world, &BTreeMap::new());
     }
 
@@ -265,12 +286,11 @@ fn an_order_that_cannot_be_filled_changes_nothing() {
     world.set_inventory(inventory.clone());
 
     for (station, item, amount) in [
-        (0, "Forager.coal", 3),
-        (0, "Forager.coal", 0),
-        (0, "Forager.coal", u32::MAX),
-        (0, "Forager.key", 1),
-        (1, "Forager.coal", 1),
-        (9, "Forager.coal", 1),
+        (0, "Forager.coal", Some(0)),
+        (0, "Forager.brick", Some(1)),
+        (0, "Forager.key", Some(1)),
+        (1, "Forager.coal", Some(1)),
+        (9, "Forager.coal", Some(1)),
     ] {
         assert!(!world.order(id, station, item, amount), "{station} {item}");
     }
@@ -280,7 +300,7 @@ fn an_order_that_cannot_be_filled_changes_nothing() {
 }
 
 #[test]
-fn a_busy_station_takes_only_more_of_the_same() {
+fn a_new_order_cancels_the_running_one_and_returns_its_ingredients() {
     let (mut world, id) = world(vec![furnace(0)]);
     let mut inventory = Inventory::empty(SLOTS);
 
@@ -288,10 +308,50 @@ fn a_busy_station_takes_only_more_of_the_same() {
     assert!(inventory.add("Forager.stone", 10));
     world.set_inventory(inventory);
 
-    assert!(world.order(id, 0, "Forager.coal", 1));
-    assert!(!world.order(id, 0, "Forager.brick", 1));
-    assert!(world.order(id, 0, "Forager.coal", 2));
-    assert_eq!(world.map().objects()[0].job.as_ref().unwrap().remaining, 3);
+    // More than can be paid is cut to what can.
+    assert!(world.order(id, 0, "Forager.coal", Some(99)));
+    assert_eq!(world.map().objects()[0].job.as_ref().unwrap().remaining, 5);
+    assert_eq!(world.stock("Forager.wood"), 0);
+
+    // Brick needs coal, which there is none of: the order only cancels.
+    assert!(!world.order(id, 0, "Forager.brick", Some(1)));
+
+    let job = world.map().objects()[0].job.as_ref().unwrap();
+
+    assert_eq!((job.item.as_str(), job.remaining), (".", 0));
+    assert_eq!(lying(&world, "Forager.wood"), 10);
+}
+
+#[test]
+fn an_endless_order_starts_over_while_the_stock_lasts() {
+    let (mut world, id) = world(vec![furnace(0)]);
+    let mut inventory = Inventory::empty(SLOTS);
+
+    assert!(inventory.add("Forager.wood", 4));
+    world.set_inventory(inventory);
+    assert!(world.order(id, 0, "Forager.coal", None));
+
+    for _ in 0..(11.0 / TICK) as usize {
+        tick(&mut world, &BTreeMap::new());
+    }
+
+    let job = world.map().objects()[0].job.as_ref().unwrap();
+
+    assert_eq!((job.item.as_str(), job.remaining), ("Forager.coal", 0));
+    assert_eq!(owned(&world, "Forager.coal"), 2);
+
+    // More wood starts it again by itself.
+    let mut inventory = Inventory::empty(SLOTS);
+
+    assert!(inventory.add("Forager.wood", 2));
+    world.set_inventory(inventory);
+
+    for _ in 0..20 {
+        tick(&mut world, &BTreeMap::new());
+    }
+
+    assert_eq!(world.map().objects()[0].job.as_ref().unwrap().remaining, 1);
+    assert_eq!(world.stock("Forager.wood"), 0);
 }
 
 #[test]
@@ -359,15 +419,18 @@ fn broken_rock(frame: u8, skills: &[u16], seed: u64) -> Vec<(String, u32)> {
     world.set_inventory(Inventory::empty(0));
     world.set_character(Character {
         skills: skills.iter().copied().collect(),
+        lands: 3,
         ..Character::default()
     });
     tick(&mut world, &swing(id, TREE_AT));
 
-    world
-        .drops()
-        .iter()
-        .map(|drop| (drop.item.clone(), drop.count))
-        .collect()
+    let mut found = BTreeMap::new();
+
+    for drop in world.drops() {
+        *found.entry(drop.item.clone()).or_insert(0) += drop.count;
+    }
+
+    found.into_iter().collect()
 }
 
 #[test]
@@ -393,7 +456,11 @@ fn a_rock_gives_the_ore_it_shows_within_the_range_and_more_with_skills() {
 fn a_gem_turns_up_now_and_then_and_more_often_for_a_prospector() {
     let gems = |skills: &[u16]| {
         (0..400)
-            .filter(|&seed| broken_rock(0, skills, seed).len() > 1)
+            .filter(|&seed| {
+                broken_rock(0, skills, seed)
+                    .iter()
+                    .any(|(item, _)| item != "Forager.stone")
+            })
             .count()
     };
     let (plain, prospecting) = (gems(&[]), gems(&[43]));
@@ -407,7 +474,7 @@ fn a_gem_turns_up_now_and_then_and_more_often_for_a_prospector() {
 
 #[test]
 fn smelting_skills_make_a_furnace_faster() {
-    for (skills, done) in [(&[][..], 10.0), (&[9], 12.5), (&[9, 14], 15.0)] {
+    for (skills, done) in [(&[][..], 20.0), (&[9], 25.0), (&[9, 14], 30.0)] {
         let (mut world, id) = world(vec![furnace(0)]);
         let mut inventory = Inventory::empty(SLOTS);
 
@@ -417,9 +484,10 @@ fn smelting_skills_make_a_furnace_faster() {
             skills: skills.iter().copied().collect(),
             ..Character::default()
         });
-        assert!(world.order(id, 0, "Forager.coal", 1));
+        assert!(world.order(id, 0, "Forager.coal", Some(1)));
 
-        for _ in 0..10 {
+        // Work is done once in twenty ticks.
+        for _ in 0..20 {
             tick(&mut world, &BTreeMap::new());
         }
 

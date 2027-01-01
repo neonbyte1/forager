@@ -255,7 +255,7 @@ impl World {
         };
         let (selected, hp, at) = (found.selected, found.fighter.hp, found.position);
 
-        if self.held_item(selected) == Some(BOTTLE) && self.use_up(BOTTLE) {
+        if self.held_item(at, selected) == Some(BOTTLE) && self.use_up(BOTTLE) {
             if !self.stow(BOTTLED_FAIRY, 1) {
                 self.drop_item(BOTTLED_FAIRY.to_owned(), 1, at);
             }

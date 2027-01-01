@@ -44,7 +44,7 @@ impl Panel {
         let selected = world
             .offers(kind)
             .iter()
-            .position(|offer| offer.recipe.item == last)
+            .position(|offer| offer.item.key == last)
             .unwrap_or(0);
 
         Self {
@@ -99,13 +99,17 @@ impl Panel {
 
         (confirmed && !offer.locked).then_some(Order {
             station: self.station,
-            item: offer.recipe.item,
+            item: offer.item.key,
             amount: self.amount_of(offer),
         })
     }
 
     const fn amount_of(&self, offer: &Offer) -> u32 {
-        if offer.gear { 1 } else { self.amount }
+        if offer.item.category.is_some() {
+            1
+        } else {
+            self.amount
+        }
     }
 
     fn area(lines: usize) -> Rect {
@@ -133,16 +137,11 @@ impl Panel {
     pub fn draw(&self, world: &World, font: &Font, icons: &mut Icons, assets: &mut Assets) {
         let offers = world.offers(self.kind);
         let area = Self::area(offers.len());
-        let title = match self.kind {
-            Station::Furnace => "FURNACE",
-            Station::Forge => "FORGE",
-            Station::Sewing => "SEWING STATION",
-            Station::Factory => "FACTORY",
-        };
+        let title = name(self.kind.structure().key).to_uppercase();
 
         draw_rectangle(area.x, area.y, area.w, area.h, BACKGROUND);
         font.draw(
-            title,
+            &title,
             vec2(area.center().x, area.y + PADDING + ROW * 0.5),
             TITLE_SCALE,
             YELLOW,
@@ -155,7 +154,7 @@ impl Panel {
         };
 
         for (index, offer) in offers.iter().enumerate() {
-            let recipe = offer.recipe;
+            let item = offer.item;
             let row = self.row(index, offers.len());
             let y = row.center().y;
 
@@ -165,7 +164,7 @@ impl Panel {
 
             icons.draw(
                 assets,
-                recipe.item,
+                item.key,
                 vec2(row.x + ICON_COLUMN, y) / ICON_SCALE,
                 ICON_SCALE,
             );
@@ -176,7 +175,7 @@ impl Panel {
                 continue;
             }
 
-            left(name(recipe.item), row.x + ICON_COLUMN * 2.0, y, WHITE);
+            left(name(item.key), row.x + ICON_COLUMN * 2.0, y, WHITE);
 
             let amount = if index == self.selected {
                 self.amount_of(offer)
@@ -184,7 +183,7 @@ impl Panel {
                 1
             };
 
-            for (column, (ingredient, each)) in world.cost(recipe).enumerate() {
+            for (column, (ingredient, each)) in world.cost(item).enumerate() {
                 let x = row.x + NEEDS_COLUMN + column as f32 * NEED_WIDTH;
                 let needed = each.saturating_mul(amount);
                 let color = if world.stock(ingredient) >= needed {

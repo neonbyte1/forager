@@ -39,7 +39,7 @@ fn object(name: &str, at: Vec2, half: f32, solid: bool) -> Object {
         upkeep: Upkeep::default(),
         xp: 0,
         max_health: 0,
-        structure: false,
+        structure: None,
     }
 }
 

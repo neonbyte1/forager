@@ -2,8 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use crate::craft::Station;
-
 /// A swing of a character without skills, in ticks.
 const ATTACK_TICKS: f32 = 27.0;
 /// World pixels a new character walks per tick.
@@ -17,10 +15,16 @@ pub(crate) mod skill {
     pub const DOUBLE_CRAFT: u16 = 3;
     /// Digging also turns up coal.
     pub const DIG_COAL: u16 = 7;
-    /// Each of these makes furnaces and forges a quarter faster.
-    pub const SMELTING: [u16; 2] = [9, 14];
-    /// Each of these makes sewing stations a quarter faster.
-    pub const SEWING: [u16; 2] = [4, 14];
+    /// Furnaces and forges work a quarter faster.
+    pub const SMELTING: u16 = 9;
+    /// Sewing stations work a quarter faster.
+    pub const SEWING: u16 = 4;
+    /// Each of these makes the structures of its group a quarter faster.
+    pub const ENGINEERING: u16 = 14;
+    pub const PROWESS: u16 = 46;
+    pub const CONJURATION: u16 = 59;
+    /// Power plants and lighthouses reach further.
+    pub const LOGISTICS: u16 = 31;
     /// What stations make is gathered without walking over it.
     pub const AUTOMATION: u16 = 11;
     /// One more of every stone and ore.
@@ -95,21 +99,5 @@ impl Default for Character {
 impl Character {
     pub fn has(&self, skill: u16) -> bool {
         self.skills.contains(&skill)
-    }
-
-    /// Work a station does per tick.
-    pub fn craft_speed(&self, station: Station) -> f32 {
-        const PER_SKILL: f32 = 0.25;
-
-        let skills: &[u16] = match station {
-            Station::Furnace | Station::Forge => &skill::SMELTING,
-            Station::Sewing => &skill::SEWING,
-            Station::Factory => &[],
-        };
-
-        skills
-            .iter()
-            .filter(|&&skill| self.has(skill))
-            .fold(1.0, |speed, _| speed + PER_SKILL)
     }
 }
