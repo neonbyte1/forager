@@ -60,6 +60,12 @@ impl World {
             return;
         }
 
+        if self.obliterate_props(|area| gather::pointed(area, centre, aim)) {
+            self.tire_of(id, SWING_ENERGY);
+
+            return;
+        }
+
         if self.strike_animal(centre, aim, force) {
             self.tire_of(id, SWING_ENERGY);
 

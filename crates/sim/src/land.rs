@@ -52,6 +52,7 @@ const UNSHAPED: u8 = 43;
 const SKELETON: &str = "objSkeleton";
 const FAIRY: &str = "objFairy";
 const RUNE_HINT: &str = "objRunicHint";
+const SIGNPOST: &str = "objSignpost";
 const DIG_SPOT_MARK: char = 'd';
 /// The message of the one signpost whose words are not translated.
 const SCRIBBLE: &str = "¨_-¨--_-¨-_";
@@ -126,6 +127,7 @@ fn legend(mark: char, biome: Biome) -> Option<Placed> {
         '8' => placed("objReceptorBig", 2),
         '9' => placed("objBonePile", 2),
         '/' => placed("objGemSocketPillar", 1),
+        '\'' | 'a' | 's' => placed(SIGNPOST, 1),
         'A' => placed("objGiantBeet", 2),
         'B' => placed("objBloodAltar", 2),
         'b' => placed("objBell", 2),
@@ -516,8 +518,10 @@ impl World {
 
         let mut position = centre + off;
 
-        if found.object == "objDontSaveHere" {
-            position += Vec2::splat(8.0)
+        match found.object {
+            SIGNPOST => position.x += 8.0,
+            "objDontSaveHere" => position += Vec2::splat(8.0),
+            _ => {}
         }
 
         if found.object == "objStarfallSpawner" {

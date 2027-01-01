@@ -25,6 +25,7 @@ impl World {
             | Change::Feat(_) => {}
             Change::Person(id, person) => self.set_person(id, person),
             Change::Feats(feats) => self.set_feats(*feats),
+            Change::Books(books) => self.set_books(books),
             Change::Flagged(item, flagged) => {
                 self.flag_item(&item, flagged);
                 // A mirror has nobody to tell.

@@ -22,6 +22,8 @@ mod wear;
 const BANK: &str = "objBank";
 const MARKET: &str = "objMarket";
 const FISH_TRAP: &str = "objFishTrap";
+const SIGNPOST: &str = "objSignpost";
+const GATE: &str = "objGate";
 const SPIKES: &str = "objSpikes";
 const QUARRY: &str = "objQuarry";
 const DUMMY: &str = "objDummy";
@@ -386,8 +388,14 @@ impl World {
     /// Stands a structure that was carried as an item; it costs nothing back, and
     /// makes the next of its kind dearer like one of the menu.
     pub(crate) fn erect_item(&mut self, structure: &'static Structure, at: Vec2) -> bool {
-        if self.erect(structure, at, &[]).is_none() {
+        let Some(id) = self.erect(structure, at, &[]) else {
             return false;
+        };
+
+        if structure.object == SIGNPOST
+            && let Some(building) = self.buildings.get_mut(&id)
+        {
+            building.placed = true;
         }
 
         self.feat_built();
@@ -466,6 +474,7 @@ impl World {
             | "objBank"
             | "objOffshoreDrill"
             | "objShrine" => 10.0,
+            SIGNPOST => return 10.0,
             _ => return 10.0 * architect,
         };
 
@@ -617,7 +626,7 @@ impl World {
         } else if let Some(kind) = item.tile {
             self.lay_floor(centre, aim, at, kind)
         } else if let Some(number) = item.structure {
-            self.stand_structure(at, number)
+            self.stand_structure(from, at, number)
         } else {
             false
         };
@@ -670,7 +679,7 @@ impl World {
         true
     }
 
-    fn stand_structure(&mut self, corner: IVec2, number: u8) -> bool {
+    fn stand_structure(&mut self, from: Vec2, corner: IVec2, number: u8) -> bool {
         let Some(structure) = registry::structure_number(number) else {
             return false;
         };
@@ -704,8 +713,15 @@ impl World {
             return false;
         }
 
-        if self.erect(structure, at, &[]).is_none() {
+        let Some(id) = self.erect(structure, at, &[]) else {
             return false;
+        };
+
+        if structure.object == GATE
+            && from.x > at.x
+            && let Some(building) = self.buildings.get_mut(&id)
+        {
+            building.face = -1;
         }
 
         true

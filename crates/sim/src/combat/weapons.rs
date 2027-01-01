@@ -371,6 +371,8 @@ impl World {
             self.obliterate_puzzles(blade.bounds());
         }
 
+        self.obliterate_props(|area| blade.covers(area));
+
         if spits && self.rng.percent(PERK_PERCENT) {
             self.fireball(from, way, blow);
         }

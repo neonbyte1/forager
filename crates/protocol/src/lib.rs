@@ -208,6 +208,11 @@ pub enum MenuAction {
         speaker: u32,
         choice: u8,
     },
+    /// Write on a blank signpost.
+    Write {
+        sign: u32,
+        words: String,
+    },
     /// Keep the hotbar as it is, or not any more.
     LockToolbar(bool),
     /// Give a gear category a place of the hotbar, or take it away.
@@ -306,6 +311,7 @@ pub enum WireChange {
     Prompt(u32, u32),
     Feat(u8),
     Feats(Box<FeatsData>),
+    Books(Vec<u32>),
 }
 
 /// The shared character on the wire.
@@ -758,6 +764,7 @@ impl From<&Change> for WireChange {
             Change::Prompt(player, sign) => Self::Prompt(player.number(), *sign),
             Change::Feat(id) => Self::Feat(*id),
             Change::Feats(feats) => Self::Feats(Box::new(feats.as_ref().into())),
+            Change::Books(books) => Self::Books(books.clone()),
         }
     }
 }
@@ -836,6 +843,9 @@ impl WireChange {
             Self::Prompt(player, sign) => Change::Prompt(PlayerId::from_number(player), sign),
             Self::Feat(id) => Change::Feat((usize::from(id) < FEATS).then_some(id)?),
             Self::Feats(feats) => Change::Feats(Box::new(feats.into_feats()?)),
+            Self::Books(books) => {
+                Change::Books((books.len() <= story::MAX_PEOPLE).then_some(books)?)
+            }
             Self::Unlocked(locked) => {
                 Change::Unlocked((locked.len() <= MAX_ITEMS).then_some(locked)?)
             }

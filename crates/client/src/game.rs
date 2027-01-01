@@ -38,7 +38,7 @@ use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
 use crate::skill_grid::SkillGrid;
 use crate::status::Status;
-use crate::story::{FeatList, StoryUi};
+use crate::story::{FeatList, SignBox, StoryUi};
 use crate::{Shell, hear};
 
 pub mod screens;
@@ -244,7 +244,12 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             told.push(poor(player));
         }
 
-        story.hear(told, session.world(), &session.players());
+        if let Some(asked) = story.hear(told, session.world(), &session.players()) {
+            screens.panel = Some(panels::Panel {
+                screen: panels::Screen::Sign(SignBox::new(asked.sign)),
+                player: asked.player,
+            });
+        }
 
         let total = f64::from(session.world().feats().total());
 

@@ -16,7 +16,9 @@ const PUSH_PILLAR: &str = "objPushDownPillar";
 const OBELISK: &str = "objObelisk";
 const SPACE_TOWER: &str = "objSpaceTower";
 const RUNE_HINT: &str = "objRunicHint";
+const SIGNPOST: &str = "objSignpost";
 const DUMMY: &str = "objDummy";
+const UNNAMED_STRUCTURE: u8 = 31;
 /// Plants that start half grown or more.
 const STARTED: [&str; 2] = ["objBush", "objFlower"];
 const GROWN_FROM: u32 = 2;
@@ -224,6 +226,12 @@ impl World {
             let biome = usize::from(biome_number(Biome::at(object.position)));
 
             object.sprite = Some(OBELISK_SPRITES[biome].to_owned());
+        }
+
+        // Nothing of a signpost's own names its structure, so it keeps the one
+        // every structure starts with.
+        if name == SIGNPOST {
+            object.structure = Some(UNNAMED_STRUCTURE);
         }
 
         if [DIG_SPOT, CHEST, CHEST_SMALL].contains(&name) {

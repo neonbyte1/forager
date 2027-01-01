@@ -12,6 +12,7 @@ use crate::slot::{DIG_SPOTS, NO_DROID, NOTHING, SlotError, UNDYED};
 const NO_SAVE: &str = "objDontSaveHere";
 pub(super) const NO_SAVE_LIST: &str = "NoSave";
 const SPIKES: &str = "objSpikes";
+const SIGNPOST: &str = "objSignpost";
 const VAULT: &str = "objVault";
 const MARKET: &str = "objMarket";
 const FISH_TRAP: &str = "objFishTrap";
@@ -285,6 +286,10 @@ fn structure_extras(world: &World, object: &Object, values: &mut Vec<(&'static s
             ("Catch", id(object.upkeep.catch.map_or(NOTHING, key_of))),
         ]),
         QUARRY => values.push(("Count", Value::U32(object.upkeep.work))),
+        SIGNPOST => values.extend([
+            ("Message", text(&building.message)),
+            ("Placed", boolean(building.placed)),
+        ]),
         VAULT => {
             let slots: Vec<(String, u32)> = object.storage.iter().map(stored).collect();
 

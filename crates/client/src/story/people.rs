@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use forager_sim::{GHOST_SIGHT, HOP_FROG, Object, World, registry};
+use forager_sim::{FAIRY_POND, GHOST_SIGHT, HOP_FROG, Object, World, registry};
 use macroquad::prelude::*;
 
 use crate::gui::{Align, Face, Gui, faded};
@@ -127,6 +127,11 @@ impl Looks {
                 let night = world.clock().is_night();
 
                 (0.0, f32::from(u8::from(night)), 0.01)
+            }
+            FAIRY_POND => {
+                let hidden = within(-29.0, 27.0, -75.0, -31.0);
+
+                (1.0, if hidden { FADED } else { 1.0 }, 0.08)
             }
             TOWER | DRUID_TREE => {
                 let hidden = if object.name == TOWER {

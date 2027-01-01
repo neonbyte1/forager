@@ -2,19 +2,22 @@
 //! cosmetics, the trader and the small things of rooms. Rules are those of Forager
 //! 4.1.9.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::map::Area;
 use crate::registry::{self, Npc, Outcome};
-use crate::{Object, PlayerId, Vec2, World};
+use crate::{Object, PlayerId, Sfx, Vec2, World};
 
 pub(crate) use self::feats::feat;
 pub use self::feats::{FEATS, Feats};
+pub use self::rooms::{BOOKCASE, FAIRY_POND, SIGNPOST_LETTERS, WARDROBE};
 pub(crate) use self::talk::GIANT_CRYSTAL;
 pub use self::talk::{GHOST_SIGHT, HOP_FROG, TRIVIA_LAST_ROUND};
 
 mod collecting;
 mod feats;
+mod props;
+mod rooms;
 mod talk;
 
 /// Where a person is in what they have to say.
@@ -68,8 +71,14 @@ pub(crate) struct Story {
     feats: Feats,
     /// The bars of the feats as guests were last told.
     reported: Option<[u16; FEATS]>,
+    /// Ticks until the wizard's books can be read again.
+    scroll_timer: u16,
+    /// The bookcases that still have something to say.
+    books: BTreeSet<u32>,
     /// Ticks the game was ever played.
     playtime: u32,
+    /// Ticks towards the fairy pond's next fairy.
+    pond: u32,
     /// Whether nobody was hurt since a dungeon was entered.
     unscarred: bool,
 }
@@ -145,7 +154,18 @@ impl World {
 
         let found = found.clone();
 
-        self.talk(player, &found);
+        match found.name.as_str() {
+            BOOKCASE => {
+                self.read_book(player, &found);
+            }
+            rooms::SIGNPOST => {
+                self.read_sign(player, &found);
+            }
+            WARDROBE => self.sound(Sfx::UseStructure),
+            _ => {
+                self.talk(player, &found);
+            }
+        }
 
         true
     }
@@ -170,6 +190,7 @@ impl World {
     /// One tick of everything here, in the world that owns the game.
     pub(crate) fn tell_story(&mut self) {
         self.story.playtime = self.story.playtime.saturating_add(1);
+        self.run_rooms();
         self.run_feats();
         self.run_finish();
     }
@@ -239,5 +260,5 @@ impl World {
 /// Whether the interact key does something with an object of this name, besides
 /// what else can be used.
 pub(crate) fn interactive(name: &str) -> bool {
-    registry::npc(name).is_some() || [].contains(&name)
+    registry::npc(name).is_some() || [WARDROBE, BOOKCASE, rooms::SIGNPOST].contains(&name)
 }

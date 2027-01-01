@@ -54,7 +54,8 @@ pub use crate::sound::Sfx;
 pub use crate::spawn::spawnable;
 pub use crate::stats::Character;
 pub use crate::story::{
-    FEATS, Feats, GHOST_SIGHT, HOP_FROG, Line, Person, Speech, TRIVIA_LAST_ROUND,
+    BOOKCASE, FAIRY_POND, FEATS, Feats, GHOST_SIGHT, HOP_FROG, Line, Person, SIGNPOST_LETTERS,
+    Speech, TRIVIA_LAST_ROUND, WARDROBE,
 };
 pub use crate::vitals::{BUFFS, Vitals, buff};
 
@@ -590,6 +591,7 @@ impl World {
                 }
 
                 self.reset_room(area);
+                self.enter_room(area);
 
                 entry
             }

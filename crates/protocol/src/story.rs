@@ -141,6 +141,7 @@ impl FeatsData {
 pub(crate) struct StoryData {
     people: Vec<(u32, PersonData)>,
     feats: FeatsData,
+    books: Vec<u32>,
 }
 
 impl StoryData {
@@ -151,12 +152,13 @@ impl StoryData {
                 .map(|(id, person)| (id, person.into()))
                 .collect(),
             feats: world.feats().into(),
+            books: world.books().iter().copied().collect(),
         }
     }
 
     /// `None` if the values make no sense.
     pub(crate) fn tell(self, world: &mut World) -> Option<()> {
-        if self.people.len() > MAX_PEOPLE {
+        if self.people.len() > MAX_PEOPLE || self.books.len() > MAX_PEOPLE {
             return None;
         }
 
@@ -165,6 +167,8 @@ impl StoryData {
         }
 
         world.set_feats(self.feats.into_feats()?);
+
+        world.apply(forager_sim::Change::Books(self.books));
 
         Some(())
     }

@@ -63,6 +63,8 @@ pub enum Hit {
 pub enum Told {
     /// A dialogue box for the local player of this index.
     Speech(usize, Speech),
+    /// A blank signpost waits for the words of this local player.
+    Prompt(usize, u32),
     Feat(u8),
 }
 
@@ -834,6 +836,7 @@ fn local_spawns(start: Vec2) -> [Vec2; 2] {
 fn told(change: &Change, index: impl Fn(PlayerId) -> Option<usize>) -> Option<Told> {
     match change {
         Change::Speech(speech) => Some(Told::Speech(index(speech.to)?, speech.clone())),
+        &Change::Prompt(player, sign) => Some(Told::Prompt(index(player)?, sign)),
         &Change::Feat(id) => Some(Told::Feat(id)),
         _ => None,
     }

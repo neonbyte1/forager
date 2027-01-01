@@ -3,6 +3,8 @@
 
 use super::*;
 
+const SIGNPOST: &str = "objSignpost";
+
 impl World {
     /// A blow of the repair hammer on the structure pointed at.
     pub(crate) fn hammer(&mut self, player: PlayerId, from: Vec2, aim: Vec2) {
@@ -104,6 +106,18 @@ impl World {
 
         if let Some(hit) = crate::sound::hit_of(object) {
             self.sounds.push(hit);
+        }
+
+        // The signposts the islands came with cannot be hurt.
+        if object.name == SIGNPOST
+            && self
+                .buildings
+                .get(&id)
+                .is_none_or(|building| !building.placed)
+        {
+            self.changes.push(Change::Struck(id));
+
+            return;
         }
 
         // A dummy takes any blow.

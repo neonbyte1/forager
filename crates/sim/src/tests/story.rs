@@ -1,6 +1,9 @@
+use std::collections::BTreeMap;
+
+use crate::registry::{self};
 use crate::{
-    Area, Change, Inventory, Kind, Line, MAP_TILES, Map, Object, PlayerId, Speech, Tile, Upkeep,
-    Vec2, World, vec2,
+    Area, Building, Change, Command, Inventory, Kind, Line, MAP_TILES, Map, Object, PlayerId,
+    Speech, Tile, Upkeep, Vec2, World, vec2,
 };
 
 use super::gathering::BODY;
@@ -91,6 +94,13 @@ fn found<'a>(world: &'a World, name: &str) -> Option<&'a Object> {
         .objects()
         .iter()
         .find(|object| object.name == name)
+}
+
+fn tick(world: &mut World) {
+    let commands: BTreeMap<PlayerId, Command> = BTreeMap::new();
+
+    world.step(&commands);
+    world.gather(&commands);
 }
 
 #[test]
@@ -208,4 +218,85 @@ fn the_frogs_trivia_has_no_wrong_answer_and_ends_in_a_chest() {
     assert!(found(&world, "objHopFrog").is_none());
     assert!(found(&world, CHEST).is_some());
     assert_eq!(world.feats().progress[15], 100.0);
+}
+
+#[test]
+fn only_a_blank_signpost_somebody_put_down_takes_words() {
+    let (mut world, id) = world(vec![
+        object(0, "objSignpost", AT + vec2(8.0, 0.0)),
+        object(1, "objSignpost", AT - vec2(8.0, 0.0)),
+    ]);
+
+    world.set_building(
+        0,
+        Building {
+            max_health: 10.0,
+            placed: true,
+            ..Building::default()
+        },
+    );
+    world.set_building(
+        1,
+        Building {
+            message: "of the island".to_owned(),
+            ..Building::default()
+        },
+    );
+
+    world.use_object(id, 0);
+    assert!(world.take_changes().contains(&Change::Prompt(id, 0)));
+
+    world.write_on_sign(id, 1, "mine");
+    assert_eq!(world.building(1).unwrap().message, "of the island");
+
+    world.write_on_sign(id, 0, &"A".repeat(40));
+    assert_eq!(world.building(0).unwrap().message, "a".repeat(36));
+    world.write_on_sign(id, 0, "again");
+    assert_eq!(world.building(0).unwrap().message, "a".repeat(36));
+
+    world.use_object(id, 1);
+    assert_eq!(
+        speech(&world.take_changes()).unwrap().lines,
+        [Line::Text("of the island".to_owned())]
+    );
+}
+
+#[test]
+fn a_bookcase_is_read_once_and_the_books_rest_for_five_minutes() {
+    let (mut world, id) = world(vec![object(0, "objBookcase", AT + vec2(8.0, 0.0))]);
+    let area = Area {
+        min: Vec2::ZERO,
+        max: Vec2::splat(400.0),
+    };
+
+    world.enter_room(area);
+    assert!(world.has_book(0));
+
+    world.use_object(id, 0);
+    assert!(!world.has_book(0));
+    assert_eq!(world.drops().len(), 1);
+    assert_eq!(world.scroll_timer(), 60 * 300);
+
+    world.enter_room(area);
+    assert!(!world.has_book(0), "resting");
+
+    world.set_scroll_timer(1);
+    tick(&mut world);
+    world.enter_room(area);
+    assert!(world.has_book(0));
+}
+
+#[test]
+fn only_the_obliterator_breaks_bookcases() {
+    let (mut world, _) = world(vec![object(0, "objBookcase", AT)]);
+
+    assert!(!world.obliterate_props(|_| true));
+    assert_eq!(world.map().objects().len(), 1);
+
+    world.set_gear(
+        "Forager.Obliterator",
+        registry::item_number(194).unwrap().key,
+    );
+    assert!(world.obliterate_props(|_| true));
+    assert!(world.map().objects().is_empty());
 }

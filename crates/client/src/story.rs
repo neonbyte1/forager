@@ -12,6 +12,7 @@ use crate::session::{Shown, Told};
 use crate::strings::Strings;
 
 pub use self::feats::FeatList;
+pub use self::sign::SignBox;
 
 use self::dialogue::Bubble;
 use self::toast::Toast;
@@ -19,9 +20,16 @@ use self::toast::Toast;
 mod dialogue;
 pub mod feats;
 pub mod people;
+pub mod sign;
 mod toast;
 
 const PLAYERS: usize = 2;
+
+/// A signpost waiting for the words of a local player.
+pub struct Asked {
+    pub player: usize,
+    pub sign: u32,
+}
 
 #[derive(Default)]
 pub struct StoryUi {
@@ -34,8 +42,10 @@ pub struct StoryUi {
 }
 
 impl StoryUi {
-    /// Takes in what happened.
-    pub fn hear(&mut self, told: Vec<Told>, world: &World, players: &[Shown]) {
+    /// Takes in what happened; a blank signpost is handed back to be written on.
+    pub fn hear(&mut self, told: Vec<Told>, world: &World, players: &[Shown]) -> Option<Asked> {
+        let mut asked = None;
+
         for told in told {
             match told {
                 Told::Speech(index, speech) => {
@@ -52,9 +62,12 @@ impl StoryUi {
                         self.next[index] = Some(speech);
                     }
                 }
+                Told::Prompt(player, sign) => asked = Some(Asked { player, sign }),
                 Told::Feat(id) => self.toasts.push_back(id),
             }
         }
+
+        asked
     }
 
     /// Whether the local player `index` is held by a box or a question.

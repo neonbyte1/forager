@@ -60,6 +60,10 @@ impl World {
             return self.bed_open(object);
         }
 
+        if object.name == super::BOOKCASE {
+            return self.has_book(object.id);
+        }
+
         let Some(person) = self.person(object) else {
             return true;
         };

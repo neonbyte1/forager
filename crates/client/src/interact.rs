@@ -3,7 +3,7 @@
 use forager_protocol::MenuAction;
 use forager_sim::{
     ALTAR, BALLISTA, LOCOMOTIVE, MARKET, MINING_ROD, Map, POWER_PLANT, SHRINE, SLOT_MACHINE,
-    Station, TILE, usable,
+    Station, TILE, WARDROBE, usable,
 };
 use macroquad::prelude::*;
 
@@ -46,6 +46,7 @@ pub fn use_aimed(session: &mut Session, screens: &mut Screens, index: usize, aim
 
     let nuclear = [MINING_ROD, BALLISTA, POWER_PLANT].contains(&object.name.as_str())
         && object.upkeep.nuclear;
+    let heard = [WARDROBE].contains(&object.name.as_str());
 
     if object.name == SLOT_MACHINE
         && session.world().inventory().coins < f64::from(session.world().slot_price())
@@ -72,6 +73,11 @@ pub fn use_aimed(session: &mut Session, screens: &mut Screens, index: usize, aim
     if let Some(screen) = screen {
         if matches!(screen, panels::Screen::Slots { .. }) {
             session.menu(index, MenuAction::PlaySlots(id));
+        }
+
+        // The trader, the wardrobe and the pedestals are heard too.
+        if heard {
+            session.use_object(index, id);
         }
 
         screens.panel = Some(panels::Panel {

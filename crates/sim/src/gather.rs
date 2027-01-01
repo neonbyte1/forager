@@ -167,6 +167,8 @@ pub enum Change {
     Feat(u8),
     /// The counters of the feats moved.
     Feats(Box<Feats>),
+    /// The bookcases that can be read.
+    Books(Vec<u32>),
 }
 
 /// Whether [`World::use_object`](crate::World::use_object) does something with it.
