@@ -139,20 +139,6 @@ fn within_map(at: IVec2) -> bool {
     at.cmpge(IVec2::ZERO).all() && at.cmplt(IVec2::splat(MAP_TILES as i32)).all()
 }
 
-/// The tiles something with this area stands on; plants only by their bottom row.
-pub(crate) fn footprint(area: Area, plant: bool) -> impl Iterator<Item = IVec2> {
-    let last = MAP_TILES as i32 - 1;
-    let low = |pixel: f32| ((pixel / TILE) as i32).clamp(0, last);
-    // The right and bottom edges name the outermost pixels.
-    let high = |pixel: f32| (((pixel - 1.0) / TILE).ceil() as i32).clamp(0, last + 1);
-    let (left, right) = (low(area.min.x), high(area.max.x));
-    let bottom = high(area.max.y);
-    let top = if plant { bottom - 1 } else { low(area.min.y) };
-
-    (left..right.max(left + 1))
-        .flat_map(move |column| (top..bottom.max(top + 1)).map(move |row| IVec2::new(column, row)))
-}
-
 impl World {
     pub fn set_building(&mut self, id: u32, building: Building) {
         self.buildings.insert(id, building);
@@ -755,15 +741,5 @@ impl World {
                 within_map(at) && !self.tile_taken(at)
             })
         })
-    }
-
-    /// Whether something solid, a plant or a bridge holds a tile.
-    pub(crate) fn tile_taken(&self, at: IVec2) -> bool {
-        self.map.bridged(at)
-            || self.map.objects().iter().any(|object| {
-                let plant = object.kind == Kind::Plant;
-
-                (object.solid || plant) && footprint(object.area(), plant).any(|held| held == at)
-            })
     }
 }

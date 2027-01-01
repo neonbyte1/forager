@@ -101,6 +101,10 @@ impl Enemy {
         self.mind.survives_day
     }
 
+    pub(crate) const fn set_survives_day(&mut self, stays: bool) {
+        self.mind.survives_day = stays;
+    }
+
     pub fn new(species: Species, id: u32, position: Vec2) -> Self {
         let health = species.stats().health;
         let half = species.fallback_half();
@@ -258,6 +262,8 @@ pub struct Scene {
     pub bombs: Vec<Bomb>,
     /// An atomic bomb on its way down, and for how many ticks it has been.
     pub atomic: Option<(Vec2, u16)>,
+    /// Where stars are coming down, and the ticks left.
+    pub falling: Vec<(Vec2, u16)>,
     /// The objects and animals the venom is eating.
     pub envenomed: Vec<u32>,
 }
@@ -535,6 +541,19 @@ impl World {
         places
     }
 
+    /// Adds an enemy that turned up.
+    pub(crate) fn push_enemy(&mut self, enemy: Enemy) {
+        self.arena.scene.enemies.push(enemy);
+    }
+
+    /// Takes away every enemy of the overworld within `radius`.
+    pub(crate) fn vaporize(&mut self, around: Vec2, radius: f32) {
+        self.arena
+            .scene
+            .enemies
+            .retain(|enemy| enemy.instance.is_some() || enemy.position.distance(around) > radius);
+    }
+
     /// Takes health from an enemy. What that brings follows at the end of the step.
     pub(crate) fn damage_enemy(&mut self, index: usize, amount: f32, blow: Blow) {
         let enemy = &mut self.arena.scene.enemies[index];
@@ -607,6 +626,7 @@ impl World {
         self.burn_objects();
         self.spread_venom();
         self.reap();
+        self.populate();
     }
 
     /// Notes a pickaxe swing that no enemy and nothing breakable took.

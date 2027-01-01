@@ -55,6 +55,7 @@ impl World {
             }
             Change::Removed(id) => {
                 self.map.remove(id);
+                self.sprouts.remove(&id);
                 self.buildings.remove(&id);
             }
             Change::Tiles(tiles) => {

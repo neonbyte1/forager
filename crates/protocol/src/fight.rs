@@ -74,6 +74,8 @@ pub struct FightData {
     bombs: Vec<(f32, f32, u16, bool)>,
     /// Place of a falling atomic bomb and its ticks in the air.
     atomic: Option<(f32, f32, u16)>,
+    /// Place and ticks left of each falling star.
+    falling: Vec<(f32, f32, u16)>,
     envenomed: Vec<u32>,
 }
 
@@ -166,6 +168,11 @@ impl FightData {
                 .map(|bomb| (bomb.position.x, bomb.position.y, bomb.fuse, bomb.emp))
                 .collect(),
             atomic: scene.atomic.map(|(at, age)| (at.x, at.y, age)),
+            falling: scene
+                .falling
+                .iter()
+                .map(|&(at, ticks)| (at.x, at.y, ticks))
+                .collect(),
             envenomed: scene.envenomed.clone(),
         }
     }
@@ -178,6 +185,7 @@ impl FightData {
             self.beams.len(),
             self.blasts.len(),
             self.bombs.len(),
+            self.falling.len(),
             self.envenomed.len(),
         ];
 
@@ -260,7 +268,14 @@ impl FightData {
             None => None,
         };
 
+        let falling = self
+            .falling
+            .into_iter()
+            .map(|(x, y, ticks)| Some((finite(x, y)?, ticks)))
+            .collect::<Option<_>>()?;
+
         Some(Scene {
+            falling,
             enemies,
             shots,
             beams,

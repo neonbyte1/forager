@@ -1,8 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     Area, Character, Clock, Command, Enemy, Impact, Inventory, Kind, MAP_TILES, Map, Mask, Object,
-    PlayerId, Pose, Room, ShotKind, Silhouette, Species, Tile, Toolbar, Upkeep, Vec2, World, vec2,
+    PlayerId, Pose, Progress, Room, ShotKind, Silhouette, Species, Tile, Toolbar, Upkeep, Vec2,
+    World, vec2,
 };
 
 use super::gathering::{PLAYER_AT, swing, tick, tree, world};
@@ -626,6 +627,40 @@ fn a_demon_boss_calls_skulls() {
 
     idle(&mut world, 601);
     assert_eq!(count(&world, Species::FloatingSkull), 2);
+}
+
+#[test]
+fn enemies_turn_up_outdoors_where_they_belong() {
+    let (mut world, id) = world(Vec::new());
+
+    world.set_progress(Progress {
+        lands: (1 << 49) - 1,
+        ..Progress::default()
+    });
+
+    let at = world.player(id).unwrap().position;
+    let mut seen = BTreeSet::new();
+
+    // Long enough for hundreds of tries.
+    for _ in 0..200_000 {
+        world.gather(&BTreeMap::new());
+
+        for enemy in world.enemies() {
+            if seen.insert(enemy.id) {
+                assert!(matches!(
+                    enemy.species,
+                    Species::Slime
+                        | Species::Boar
+                        | Species::Demon
+                        | Species::Watcher
+                        | Species::Wizrob
+                ));
+                assert!(enemy.position.distance(at) >= 40.0, "{:?}", enemy.species);
+            }
+        }
+    }
+
+    assert!(!seen.is_empty());
 }
 
 #[test]

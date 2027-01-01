@@ -1,7 +1,7 @@
 //! Blows with a tool, and what breaking something brings.
 
 use crate::map::{Kind, Object};
-use crate::{Change, PlayerId, SWING_ENERGY, Vec2, World, buff, gather, loot, stats};
+use crate::{Change, PlayerId, SWING_ENERGY, Vec2, World, buff, gather, loot, natural, stats};
 
 /// Experience of a plant's level obelisk and of the mining and lumberjacking ones.
 const OBELISK_EXPERIENCE: f32 = 1.5;
@@ -83,6 +83,11 @@ impl World {
         let (position, struck) = (object.position, object.id);
         let herb = object.kind == Kind::Plant;
 
+        // What still grows cannot be hurt.
+        if self.grows(struck) && object.frame < natural::GROWN {
+            return;
+        }
+
         if object.structure.is_some() {
             return;
         }
@@ -145,13 +150,28 @@ impl World {
             self.scatter(item, count, position, None, collect);
         }
 
+        self.sprouts.remove(&id);
         self.remove_object(id);
 
         if experience > 0.0 {
             self.gain_experience(experience);
         }
 
+        self.hurry_spawns();
+
         true
+    }
+
+    /// Destroys an object as a blow of nobody's would.
+    pub(crate) fn destroy(&mut self, id: u32) {
+        let Some(index) = self.map.objects().iter().position(|object| object.id == id) else {
+            return;
+        };
+
+        if self.map.objects()[index].structure.is_some() {
+        } else {
+            self.damage_object(index, f32::INFINITY, false);
+        }
     }
 
     /// What breaking an object teaches, before what raises all experience.

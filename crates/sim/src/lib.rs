@@ -65,6 +65,7 @@ mod loot;
 mod map;
 mod mask;
 mod mirror;
+mod natural;
 mod player;
 mod procs;
 mod progress;
@@ -172,6 +173,11 @@ pub struct World {
     progress: Progress,
     /// What is kept about each structure, by its object's id.
     buildings: BTreeMap<u32, Building>,
+    /// Plants that grow, with how far they are to their next picture.
+    sprouts: BTreeMap<u32, u16>,
+    /// How many pictures each object's sprite has.
+    frames: BTreeMap<String, u8>,
+    wilds: natural::Wilds,
     /// Ticks until each struck giant beet starts growing back.
     wounded_beets: BTreeMap<u32, u16>,
     /// Structures whose scaling changed, and items unlocked, since the world was
@@ -206,6 +212,9 @@ impl World {
             save_wanted: false,
             progress: Progress::default(),
             buildings: BTreeMap::new(),
+            sprouts: BTreeMap::new(),
+            frames: BTreeMap::new(),
+            wilds: natural::Wilds::default(),
             wounded_beets: BTreeMap::new(),
             rescaled: BTreeSet::new(),
             unlocked_items: BTreeSet::new(),
@@ -708,6 +717,7 @@ impl World {
 
             *left > 0
         });
+        self.grow_plants();
         self.regrow_beets();
     }
 }

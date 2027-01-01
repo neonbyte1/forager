@@ -204,3 +204,47 @@ fn only_bridges_go_over_water() {
     assert!(!world.can_place(BRIDGE, water));
     assert_eq!(world.stock(WOOD), 196);
 }
+
+#[test]
+fn natural_things_appear_only_on_owned_land_and_stop_at_the_cap() {
+    let (mut world, _) = island();
+
+    for _ in 0..60_000 {
+        world.gather(&BTreeMap::new());
+    }
+
+    let naturals: Vec<&Object> = world
+        .map()
+        .objects()
+        .iter()
+        .filter(|object| object.kind == Kind::Resource)
+        .collect();
+
+    assert_eq!(naturals.len(), 24);
+    assert!(naturals.iter().all(|object| {
+        let home = Area {
+            min: vec2(576.0, 576.0),
+            max: vec2(769.0, 769.0),
+        };
+
+        home.contains(object.position) && object.position.distance(PLAYER_AT) >= 40.0
+    }));
+}
+
+#[test]
+fn a_planted_crop_grows_a_picture_at_a_time() {
+    let (mut world, _) = island();
+
+    world.spawn("objBush", vec2(640.0, 640.0), 0);
+
+    let bush = world.map().objects()[0].id;
+
+    assert!(world.grows(bush));
+
+    // Two minutes a picture.
+    for _ in 0..7200 {
+        tick(&mut world, &BTreeMap::new());
+    }
+
+    assert_eq!(world.map().objects()[0].frame, 1);
+}
