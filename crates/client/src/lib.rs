@@ -1,13 +1,13 @@
 //! The window: the main menu, and the game behind it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow, ensure};
 use forager_assets::Assets;
 use forager_net::Reach;
 use forager_save::config::{Secret, option};
-use forager_server::{SlotInfo, slots};
+use forager_server::{SlotInfo, delete_slot, layouts, new_progress_slot, new_slot, slots};
 use macroquad::prelude::*;
 
 pub use crate::launch::{Request, SlotChoice};
@@ -17,8 +17,8 @@ use crate::game::Left;
 use crate::gui::Gui;
 use crate::input::Input;
 use crate::launch::launch;
-use crate::menu::{Action, Menu, Mode};
-use crate::menu_view::MenuView;
+use crate::menu::{Action, Menu, Mode, new_game};
+use crate::menu_view::{Loading, MenuView};
 use crate::settings::Settings;
 use crate::strings::Strings;
 use forager_sim::Leniency;
@@ -59,7 +59,6 @@ mod strings;
 const WINDOW_TITLE: &str = "forager-rs";
 const FAILURE_EXIT_CODE: i32 = 1;
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
-const WAITING_SCALE: f32 = 3.0;
 
 pub struct Config {
     pub assets: Assets,
@@ -159,7 +158,7 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
         mut request,
     } = config;
     let direct = request.is_some();
-    let view = MenuView::load(&mut assets)?;
+    let loading_screen = Loading::load(&mut assets)?;
     let language = settings.language().to_owned();
     let mut shell = Shell {
         strings: Strings::load(&assets, &language)?,
@@ -169,7 +168,10 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
         fullscreen: settings.flag(option::FULLSCREEN),
         settings,
     };
-    let mut menu = Menu::default();
+    let mut menu = Menu {
+        feats: shell.settings.config.total_feats.max(0.0) as u32,
+        ..Menu::default()
+    };
 
     // Closing the window must not skip saving.
     prevent_quit();
@@ -179,13 +181,54 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
             Some(wanted) => wanted,
             None if direct => return Ok(()),
             None => {
-                let available = saves
-                    .as_deref()
-                    .map_or_else(Vec::new, |saves| slots(Some(saves), &progress));
+                let mut available = slots(saves.as_deref(), &progress);
+                let mut gui = Gui::new(&mut assets)?;
 
-                match choose(&view, &mut menu, &mut shell.clipboard, &available).await {
-                    Some(wanted) => wanted,
-                    None => return Ok(()),
+                shell.speak(&mut gui)?;
+
+                let mut view = MenuView::default();
+                let chosen = loop {
+                    let Some(chosen) = choose(
+                        &loading_screen,
+                        &mut gui,
+                        &mut shell,
+                        &mut menu,
+                        &mut view,
+                        &available,
+                    )
+                    .await?
+                    else {
+                        return Ok(());
+                    };
+                    let Chosen::Delete(slot) = chosen else {
+                        break chosen;
+                    };
+
+                    if let Some(slot) = available.get(slot)
+                        && let Err(error) = delete_slot(slot)
+                    {
+                        eprintln!("Error: {error}");
+                        menu.message = Some(error.to_string());
+                    }
+
+                    available = slots(saves.as_deref(), &progress);
+                };
+
+                match chosen {
+                    Chosen::Play(wanted) => wanted,
+                    Chosen::New { mode, game } => {
+                        match begin(saves.as_deref(), &progress, new_game(game), &assets) {
+                            Ok(choice) => request_of(mode, choice),
+                            Err(error) => {
+                                eprintln!("Error: {error:#}");
+                                menu.message = Some(format!("{error:#}"));
+
+                                continue;
+                            }
+                        }
+                    }
+                    // Taken care of above.
+                    Chosen::Delete(_) => continue,
                 }
             }
         };
@@ -198,13 +241,7 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
         });
 
         while !loading.is_finished() {
-            view.draw_background();
-            view.font().draw(
-                "Loading...",
-                vec2(screen_width(), screen_height()) * 0.5,
-                WAITING_SCALE,
-                WHITE,
-            );
+            loading_screen.draw();
             next_frame().await;
         }
 
@@ -239,29 +276,81 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
     }
 }
 
-/// Shows the menu until something is to be played, or `None` to quit.
-async fn choose(
-    view: &MenuView,
-    menu: &mut Menu,
-    clipboard: &mut Clipboard,
-    available: &[SlotInfo],
-) -> Option<Request> {
-    let mut selected = 0;
+/// What the menu led to.
+enum Chosen {
+    Play(Request),
+    New { mode: Mode, game: (u8, bool) },
+    Delete(usize),
+}
 
+/// Makes a new game in a folder of its own below the progress.
+fn begin(
+    saves: Option<&Path>,
+    progress: &Path,
+    game: forager_server::NewGame,
+    assets: &Assets,
+) -> Result<SlotChoice> {
+    ensure!(
+        layouts(assets).is_some(),
+        "the game's data.txt cannot be read"
+    );
+
+    let folder = new_progress_slot(saves, progress).context("every save slot is taken")?;
+
+    new_slot(&folder, game, assets).context("making the new game")?;
+
+    let name = folder.file_name().context("a slot has a name")?;
+    // The original's folder of that number holds nothing, so the new one loads.
+    let source = saves.map_or_else(|| progress.join("no-originals"), Path::to_path_buf);
+
+    Ok(SlotChoice {
+        source: source.join(name),
+        save_to: Some(folder),
+    })
+}
+
+fn request_of(mode: Mode, choice: SlotChoice) -> Request {
+    match mode {
+        Mode::Solo => Request::Solo(choice),
+        Mode::Host => Request::Host(choice),
+        Mode::SameScreen => Request::SameScreen(choice),
+    }
+}
+
+/// Shows the menu until something is to be played or deleted, or `None` to quit.
+async fn choose(
+    loading: &Loading,
+    gui: &mut Gui<'_>,
+    shell: &mut Shell,
+    menu: &mut Menu,
+    view: &mut MenuView,
+    available: &[SlotInfo],
+) -> Result<Option<Chosen>> {
     loop {
         if is_quit_requested() {
-            return None;
+            shell.settings.keep();
+
+            return Ok(None);
         }
 
-        let action = view.frame(menu, available, &mut selected);
+        shell.frame(1, 0, false);
+        shell.speak(gui)?;
+
+        let action = view.frame(&loading.font, gui, shell, menu, available);
 
         next_frame().await;
 
         match action {
             Action::Stay => {}
-            Action::Quit => return None,
-            Action::Paste => menu.paste(&clipboard.text()),
-            Action::Connect(code) => return Some(Request::Join(code)),
+            Action::Quit => return Ok(None),
+            Action::Paste => menu.paste(&shell.clipboard.text()),
+            Action::Connect(code) => return Ok(Some(Chosen::Play(Request::Join(code)))),
+            Action::Delete(slot) => return Ok(Some(Chosen::Delete(slot))),
+            Action::New { mode, game } => {
+                menu.screen = menu::Screen::Slots(mode);
+
+                return Ok(Some(Chosen::New { mode, game }));
+            }
             Action::Start { mode, slot } => {
                 if let Some(slot) = available.get(slot) {
                     let choice = SlotChoice {
@@ -269,11 +358,7 @@ async fn choose(
                         save_to: Some(slot.progress.clone()),
                     };
 
-                    return Some(match mode {
-                        Mode::Solo => Request::Solo(choice),
-                        Mode::Host => Request::Host(choice),
-                        Mode::SameScreen => Request::SameScreen(choice),
-                    });
+                    return Ok(Some(Chosen::Play(request_of(mode, choice))));
                 }
             }
         }

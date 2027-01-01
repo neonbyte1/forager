@@ -155,6 +155,10 @@ impl<'a> Gui<'a> {
         self.fonts.speak(self.assets, language)
     }
 
+    pub const fn western(&self) -> bool {
+        self.fonts.western()
+    }
+
     fn sprite_data(&mut self, name: &str) -> Option<&Sprite> {
         if !self.sprites.contains_key(name) {
             let loaded = self

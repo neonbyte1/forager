@@ -71,6 +71,11 @@ impl Controls {
         self.steps & bit(action) != 0
     }
 
+    /// Whether any direction moves a selection in this frame.
+    pub const fn steps_at_all(&self) -> bool {
+        self.steps != 0
+    }
+
     /// The direction held.
     pub fn direction(&self) -> Vec2 {
         DIRECTIONS

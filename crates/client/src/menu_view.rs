@@ -1,111 +1,185 @@
-//! Draws the menu with the original's art and reads mouse and keyboard.
+//! The main menu, the choice of a save and of a new game, drawn as Forager 4.1.9
+//! lays them out, with our COOP button among them.
 
 use anyhow::Result;
 use forager_assets::Assets;
 use forager_server::SlotInfo;
 use macroquad::prelude::*;
 
+use crate::Shell;
 use crate::font::Font;
-use crate::menu::{Action, Choice, Menu, Screen, describe};
+use crate::gui::{self, Align, Face, Gui, faded};
+use crate::hud::{CHALK, wave};
+use crate::input::{self, action};
+use crate::lui::{self, END, MIDDLE, START};
+use crate::menu::{Action, Choice, Menu, Screen, Step};
 use crate::sprite::Animation;
+
+mod modes;
 
 const BACKGROUND_SPRITE: &str = "sprNewMainMenuBackground";
 const LOGO_SPRITE: &str = "sprForagerLogo";
-/// The buttons' second frame is blank, for a label of our own.
+/// The buttons' first frame has the English label, the second is blank.
+const ENGLISH_FRAME: usize = 0;
 const BLANK_FRAME: usize = 1;
 const GREEN_BUTTON: &str = "sprMainMenuPlay";
 const YELLOW_BUTTON: &str = "sprMainMenuExtras";
 const RED_BUTTON: &str = "sprMainMenuExit";
-/// Share of the window's width the logo takes.
-const LOGO_WIDTH: f32 = 0.45;
-/// Share of the window's height down to the middle of the logo.
-const LOGO_MIDDLE: f32 = 0.18;
-/// Share of the window's height down to the first button.
-const FIRST_BUTTON: f32 = 0.42;
-const BUTTON_SIZE: Vec2 = vec2(400.0, 66.0);
-const BUTTON_GAP: f32 = 10.0;
-/// Room left of the label for the button's icon.
-const ICON_WIDTH: f32 = 28.0;
+/// The shadow, highlight and face of the text on the green button.
+const GREEN_LABEL: [Color; 3] = [
+    Color::from_rgba(24, 102, 69, 255),
+    Color::from_rgba(220, 255, 112, 255),
+    Color::from_rgba(59, 146, 97, 255),
+];
+/// As those, on the red one.
+const RED_LABEL: [Color; 3] = [
+    Color::from_rgba(122, 33, 58, 255),
+    Color::from_rgba(255, 108, 92, 255),
+    Color::from_rgba(149, 60, 78, 255),
+];
+const SLOT_ROW: f32 = 100.0;
+const DELETE_SIZE: Vec2 = vec2(80.0, 60.0);
+const QUESTION: Vec2 = vec2(640.0, 260.0);
+const ANSWER: Vec2 = vec2(200.0, 70.0);
+const CURSOR_SPRITE: &str = "sprCursor";
+const PLAYER_SPRITE: &str = "sprPlayerIdle";
+const STEPS: [(usize, Step); 4] = [
+    (action::DOWN, Step::Down),
+    (action::UP, Step::Up),
+    (action::LEFT, Step::Left),
+    (action::RIGHT, Step::Right),
+];
+/// The menu's room is 320 by 180, four units a pixel.
+const ROOM: f32 = 4.0;
+const LOGO_AT: Vec2 = vec2(640.0, 100.0);
+const LOGO_SCALE: f32 = 0.3;
+const GAME_VERSION: &str = "forager 4.1.9";
+/// The shadow, highlight and face of the text on the yellow buttons.
+const LABEL: [Color; 3] = [
+    Color::from_rgba(196, 77, 41, 255),
+    Color::from_rgba(255, 226, 128, 255),
+    Color::from_rgba(255, 117, 44, 255),
+];
 const LABEL_SCALE: f32 = 3.0;
-const DETAIL_SCALE: f32 = 2.0;
 /// Characters of a join code shown before it is cut.
 const SHOWN_CODE: usize = 34;
+const ROW: f32 = 80.0;
+const ROW_GAP: f32 = 20.0;
+const SCROLL_STEP: f32 = 40.0;
+/// The kinds of game from left to right, with their pictures and texts.
+const KINDS: [(u8, f32, usize, &str, &str); 4] = [
+    (0, -480.0, 0, "uiClassicName", "uiClassicDescription"),
+    (2, -160.0, 2, "uiSpeedRunName", "uiSpeedRunDescription"),
+    (
+        1,
+        160.0,
+        1,
+        "uiSingleIslandName",
+        "uiSingleIslandDescription",
+    ),
+    (3, 480.0, 3, "uiHardModeName", "uiHardModeDescription"),
+];
 
-pub struct MenuView {
-    font: Font,
+/// What the loading screen needs while the game's files are elsewhere.
+pub struct Loading {
+    pub font: Font,
     background: Animation,
-    logo: Animation,
-    green: Animation,
-    yellow: Animation,
-    red: Animation,
 }
 
-impl MenuView {
+impl Loading {
     pub fn load(assets: &mut Assets) -> Result<Self> {
         Ok(Self {
             font: Font::load(assets)?,
             background: Animation::load(assets, BACKGROUND_SPRITE)?,
-            logo: Animation::load(assets, LOGO_SPRITE)?,
-            green: Animation::load(assets, GREEN_BUTTON)?,
-            yellow: Animation::load(assets, YELLOW_BUTTON)?,
-            red: Animation::load(assets, RED_BUTTON)?,
         })
     }
 
-    pub fn font(&self) -> &Font {
-        &self.font
-    }
-
-    /// Fills the window with the background, cropping what does not fit.
-    pub fn draw_background(&self) {
+    pub fn draw(&self) {
         let size = self.background.bounds(Vec2::ZERO).size();
         let window = vec2(screen_width(), screen_height());
         let scale = (window / size).max_element();
 
         self.background
             .draw_frame(0, (window / scale - size) * 0.5, scale);
+        self.font.draw("Loading...", window * 0.5, 3.0, WHITE);
     }
+}
 
-    /// Draws one frame and says what the player chose in it. `selected` is the
-    /// button the keyboard is on.
-    pub fn frame(&self, menu: &mut Menu, slots: &[SlotInfo], selected: &mut usize) -> Action {
-        let choices = menu.choices(slots.len());
-        let window = vec2(screen_width(), screen_height());
+#[derive(Default)]
+pub struct MenuView {
+    selected: usize,
+    scroll: f32,
+    /// `Yes` rather than `No` is marked in the question about deleting.
+    yes: bool,
+}
 
-        self.draw_background();
-        self.draw_logo(window);
-        step(selected, choices.len());
+/// What a blank button says.
+enum Label {
+    /// A word of ours, which the original has no text for.
+    Ours(&'static str),
+    /// One of the game's texts.
+    Game(&'static str),
+}
 
-        let mouse = Vec2::from(mouse_position());
-        let clicked = is_mouse_button_pressed(MouseButton::Left);
-        let mut chosen = is_key_pressed(KeyCode::Enter)
-            .then(|| choices.get(*selected).copied())
-            .flatten();
+/// A button of the screen shown.
+struct Button {
+    choice: Choice,
+    area: Rect,
+}
 
-        for (index, &choice) in choices.iter().enumerate() {
-            let top = window.y * FIRST_BUTTON + index as f32 * (BUTTON_SIZE.y + BUTTON_GAP);
-            let area = Rect::new(
-                (window.x - BUTTON_SIZE.x) * 0.5,
-                top,
-                BUTTON_SIZE.x,
-                BUTTON_SIZE.y,
-            );
+impl MenuView {
+    /// Draws one frame and says what the player chose in it. `labels` is the font
+    /// of our own buttons, whose pictures are blank.
+    pub fn frame(
+        &mut self,
+        labels: &Font,
+        gui: &mut Gui<'_>,
+        shell: &mut Shell,
+        menu: &mut Menu,
+        slots: &[SlotInfo],
+    ) -> Action {
+        draw_backdrop(gui);
 
-            // Only a moved mouse takes over from the keyboard.
-            if area.contains(mouse) && (clicked || mouse_delta_position() != Vec2::ZERO) {
-                *selected = index;
+        let buttons = match menu.screen {
+            Screen::Main | Screen::Coop | Screen::Join => self.room(labels, gui, shell, menu),
+            Screen::Slots(_) => self.saves(gui, shell, slots),
+            Screen::NewGame { picked, cheats, .. } => {
+                self.kinds(gui, &shell.strings, menu, picked, cheats)
             }
+        };
 
-            if area.contains(mouse) && clicked {
-                chosen = Some(choice);
-            }
-
-            self.draw_button(choice, slots, area, index == *selected);
+        if menu.deleting.is_some() {
+            return self.question(gui, shell, menu);
         }
 
-        self.draw_notes(menu, slots, window);
+        let chosen = self.pick(gui, menu, &buttons);
 
-        if is_key_pressed(KeyCode::Escape) {
+        if let Some(message) = &menu.message {
+            let size = gui::size();
+
+            gui.text(
+                Face::Menu,
+                message,
+                vec2(size.x * 0.5, size.y - 30.0),
+                1.5,
+                Align::Centre,
+                YELLOW,
+            );
+        }
+
+        if input::menu().pressed(action::MENU) || is_key_pressed(KeyCode::Escape) {
+            // Leaving a kind looked at leads back to it.
+            self.selected = match menu.screen {
+                Screen::NewGame {
+                    picked: Some(kind), ..
+                } => KINDS
+                    .iter()
+                    .filter(|&&(other, ..)| menu.open(other))
+                    .position(|&(other, ..)| other == kind)
+                    .unwrap_or(0),
+                _ => 0,
+            };
+
             return menu.back();
         }
 
@@ -113,109 +187,522 @@ impl MenuView {
             return Action::Paste;
         }
 
-        match chosen {
-            Some(choice) => {
-                *selected = 0;
+        let Some(choice) = chosen else {
+            return Action::Stay;
+        };
 
-                menu.choose(choice)
-            }
-            None => Action::Stay,
+        if !matches!(choice, Choice::Cheats | Choice::Delete(_)) {
+            self.selected = 0;
         }
+
+        menu.choose(choice)
     }
 
-    fn draw_logo(&self, window: Vec2) {
-        let size = self.logo.bounds(Vec2::ZERO).size();
-        let scale = window.x * LOGO_WIDTH / size.x;
-        let middle = vec2(window.x * 0.5, window.y * LOGO_MIDDLE);
+    /// The button chosen with the directions or the mouse, and the cursor on it.
+    fn pick(&mut self, gui: &mut Gui<'_>, menu: &Menu, buttons: &[Button]) -> Option<Choice> {
+        let controls = input::menu();
+        // A slot's delete button is not walked to: it has a button of its own.
+        let walked: Vec<&Button> = buttons
+            .iter()
+            .filter(|button| !matches!(button.choice, Choice::Delete(_)))
+            .collect();
+        let count = walked.len();
 
-        self.logo.draw_frame(0, middle / scale - size * 0.5, scale);
-    }
+        self.selected = STEPS
+            .into_iter()
+            .filter(|&(action, _)| controls.stepped(action))
+            .fold(
+                self.selected.min(count.saturating_sub(1)),
+                |at, (_, step)| menu.walk(at, count, step),
+            );
 
-    fn draw_button(&self, choice: Choice, slots: &[SlotInfo], area: Rect, selected: bool) {
-        let (button, label) = match choice {
-            Choice::Play => (&self.green, "PLAY".to_owned()),
-            Choice::Coop => (&self.yellow, "COOP".to_owned()),
-            Choice::Exit => (&self.red, "EXIT".to_owned()),
-            Choice::Host => (&self.green, "HOST".to_owned()),
-            Choice::Join => (&self.green, "JOIN".to_owned()),
-            Choice::SameScreen => (&self.yellow, "SAME SCREEN".to_owned()),
-            Choice::Paste => (&self.yellow, "PASTE".to_owned()),
-            Choice::Connect => (&self.green, "CONNECT".to_owned()),
-            Choice::Back => (&self.red, "BACK".to_owned()),
-            Choice::Slot(index) => (
-                &self.green,
-                slots
-                    .get(index)
-                    .map_or_else(String::new, |slot| format!("SLOT {}", slot.number + 1)),
-            ),
-        };
-        let tint = if selected { WHITE } else { LIGHTGRAY };
+        let mut chosen = (is_key_pressed(KeyCode::Enter) || controls.pressed(action::INTERACT))
+            .then(|| walked.get(self.selected).map(|button| button.choice))
+            .flatten();
 
-        button.draw_stretched(BLANK_FRAME, area, tint);
-
-        let detail = match choice {
-            Choice::Slot(index) => slots.get(index).map(describe),
-            _ => None,
-        };
-        let middle = area.center() + vec2(ICON_WIDTH * 0.5, 0.0);
-        let color = if selected { YELLOW } else { WHITE };
-
-        match detail {
-            Some(detail) => {
-                let quarter = vec2(0.0, area.h * 0.22);
-
-                self.font
-                    .draw(&label, middle - quarter, DETAIL_SCALE, color);
-                self.font.draw(&detail, middle + quarter, 1.0, WHITE);
+        for (index, button) in walked.iter().enumerate() {
+            // Only a moved mouse takes over from the keys.
+            if gui::hovering(button.area)
+                && (gui::clicked() || mouse_delta_position() != Vec2::ZERO)
+            {
+                self.selected = index;
             }
-            None => self.font.draw(&label, middle, LABEL_SCALE, color),
+
+            if gui::hovering(button.area) && gui::clicked() {
+                chosen = Some(button.choice);
+            }
         }
-    }
 
-    fn draw_notes(&self, menu: &Menu, slots: &[SlotInfo], window: Vec2) {
-        let line = |share: f32, text: &str, color: Color| {
-            let at = vec2(window.x * 0.5, window.y * share);
+        for button in buttons {
+            if matches!(button.choice, Choice::Delete(_))
+                && gui::hovering(button.area)
+                && gui::clicked()
+            {
+                chosen = Some(button.choice);
+            }
+        }
 
-            self.font.draw(text, at, DETAIL_SCALE, color);
-        };
+        let marked = walked.get(self.selected);
 
-        if let Screen::Slots(_) = menu.screen
-            && slots.is_empty()
+        // `X` deletes the slot marked.
+        if controls.pad
+            && controls.pressed(action::ATTACK)
+            && let Some(Choice::Slot(slot)) = marked.map(|button| button.choice)
         {
-            line(0.34, "No saves found. See --saves", WHITE);
+            chosen = Some(Choice::Delete(slot));
         }
+
+        if let Some(button) = marked {
+            cursor(gui, button.area);
+
+            if controls.pad && matches!(button.choice, Choice::Slot(_)) {
+                for (action, beside) in [(action::INTERACT, -10.0), (action::ATTACK, 110.0)] {
+                    let at = vec2(button.area.right() + beside, button.area.bottom() - 10.0);
+
+                    gui.prompt(action, at, 0.4, WHITE);
+                }
+            }
+        }
+
+        chosen
+    }
+
+    /// Whether the slot is really to be deleted.
+    fn question(&mut self, gui: &mut Gui<'_>, shell: &Shell, menu: &mut Menu) -> Action {
+        let screen = lui::screen();
+        let panel = lui::place(screen, vec2(MIDDLE, MIDDLE), Vec2::ZERO, QUESTION);
+        let controls = input::menu();
+
+        gui.rect(screen, faded(BLACK, 0.6));
+        gui.nine(lui::BOX_SPRITE, 4, panel, WHITE);
+
+        let text = gui.wrap(
+            Face::Menu,
+            shell.strings.get("uiDeleteSave"),
+            1.5,
+            panel.w - 40.0,
+        );
+
+        gui.text(
+            Face::Menu,
+            &text,
+            panel.center() - vec2(0.0, 60.0),
+            1.5,
+            Align::Centre,
+            CHALK,
+        );
+
+        if controls.stepped(action::LEFT) || controls.stepped(action::RIGHT) {
+            self.yes = !self.yes;
+        }
+
+        let mut chosen = None;
+
+        for (choice, side, label) in [
+            (Choice::Yes, -1.0, "configYes"),
+            (Choice::No, 1.0, "configNo"),
+        ] {
+            let area = lui::place(panel, vec2(MIDDLE, END), vec2(side * 130.0, -30.0), ANSWER);
+
+            if lui::button(gui, area, shell.strings.get(label), 2, 1.5, true) {
+                chosen = Some(choice);
+            }
+
+            if gui::hovering(area) && mouse_delta_position() != Vec2::ZERO {
+                self.yes = choice == Choice::Yes;
+            }
+
+            if self.yes == (choice == Choice::Yes) {
+                cursor(gui, area);
+            }
+        }
+
+        if is_key_pressed(KeyCode::Enter) || controls.pressed(action::INTERACT) {
+            chosen = Some(if self.yes { Choice::Yes } else { Choice::No });
+        }
+
+        if controls.pressed(action::MENU) || is_key_pressed(KeyCode::Escape) {
+            chosen = Some(Choice::Back);
+        }
+
+        let Some(choice) = chosen else {
+            return Action::Stay;
+        };
+
+        // The next question is marked on `No` again.
+        self.yes = false;
+
+        menu.choose(choice)
+    }
+
+    /// The buttons standing in the menu's room.
+    fn room(&self, labels: &Font, gui: &mut Gui<'_>, shell: &Shell, menu: &Menu) -> Vec<Button> {
+        let size = gui::size();
+        // The room is as wide as the original's view, centred.
+        let left = (size.x - 1280.0) * 0.5;
+        let spot = |x: f32, y: f32| vec2(left + x * ROOM, y * ROOM);
+        let english = shell.settings.language() == "english";
+
+        gui.sprite(
+            LOGO_SPRITE,
+            0,
+            vec2(size.x * 0.5, LOGO_AT.y),
+            LOGO_SCALE,
+            WHITE,
+        );
+        gui.text(
+            Face::Plain,
+            GAME_VERSION,
+            vec2(size.x - 8.0 + 18.0, 30.0 + 18.0),
+            1.0,
+            Align::Right,
+            WHITE,
+        );
+
+        // Where each stands, its picture, and the text where the picture's English
+        // one does not do: ours, or the language's.
+        let named = |key: &'static str| (!english).then_some(Label::Game(key));
+        let buttons: Vec<(Choice, Vec2, &str, Option<Label>)> = match menu.screen {
+            // In the order of `MAIN`, which is the order walked.
+            Screen::Main => vec![
+                (
+                    Choice::Play,
+                    spot(60.0, 24.0),
+                    GREEN_BUTTON,
+                    named("uiPlay"),
+                ),
+                (Choice::Exit, spot(94.0, 162.0), RED_BUTTON, named("uiExit")),
+                (
+                    Choice::Coop,
+                    spot(260.0, 162.0),
+                    YELLOW_BUTTON,
+                    Some(Label::Ours("coop")),
+                ),
+            ],
+            Screen::Coop => vec![
+                (
+                    Choice::Host,
+                    spot(60.0, 24.0),
+                    YELLOW_BUTTON,
+                    Some(Label::Ours("host")),
+                ),
+                (
+                    Choice::Join,
+                    spot(60.0, 56.0),
+                    YELLOW_BUTTON,
+                    Some(Label::Ours("join")),
+                ),
+                (
+                    Choice::SameScreen,
+                    spot(60.0, 84.0),
+                    YELLOW_BUTTON,
+                    Some(Label::Ours("same screen")),
+                ),
+                (
+                    Choice::Back,
+                    spot(94.0, 162.0),
+                    RED_BUTTON,
+                    Some(Label::Ours("back")),
+                ),
+            ],
+            _ => vec![
+                (
+                    Choice::Paste,
+                    spot(60.0, 56.0),
+                    YELLOW_BUTTON,
+                    Some(Label::Ours("paste")),
+                ),
+                (
+                    Choice::Connect,
+                    spot(60.0, 84.0),
+                    YELLOW_BUTTON,
+                    Some(Label::Ours("connect")),
+                ),
+                (
+                    Choice::Back,
+                    spot(94.0, 162.0),
+                    RED_BUTTON,
+                    Some(Label::Ours("back")),
+                ),
+            ],
+        };
 
         if menu.screen == Screen::Join {
             let code = match menu.code.get(..SHOWN_CODE) {
                 Some(start) => format!("{start}..."),
-                None if menu.code.is_empty() => "Copy the code, then paste".to_owned(),
+                None if menu.code.is_empty() => "copy the code, then paste".to_owned(),
                 None => menu.code.clone(),
             };
 
-            line(0.35, &code, WHITE);
+            gui.text(
+                Face::Menu,
+                &code,
+                spot(60.0, 28.0),
+                1.0,
+                Align::Centre,
+                WHITE,
+            );
         }
 
-        if let Some(message) = &menu.message {
-            line(0.95, message, YELLOW);
+        buttons
+            .into_iter()
+            .map(|(choice, at, sprite, label)| {
+                let (picture, origin) = gui.measure(sprite);
+                let area = Rect::new(
+                    at.x - origin.x * ROOM,
+                    at.y - origin.y * ROOM,
+                    picture.x * ROOM,
+                    picture.y * ROOM,
+                );
+                let frame = if label.is_some() {
+                    BLANK_FRAME
+                } else {
+                    ENGLISH_FRAME
+                };
+
+                gui.sprite(sprite, frame, at, ROOM, WHITE);
+
+                let colours = match sprite {
+                    GREEN_BUTTON => GREEN_LABEL,
+                    RED_BUTTON => RED_LABEL,
+                    _ => LABEL,
+                };
+                let text = at + vec2(5.0, -2.0) * ROOM;
+
+                match label {
+                    Some(Label::Ours(label)) => {
+                        let unit = gui::unit();
+                        let scale = if label.len() > 6 { 2.0 } else { LABEL_SCALE } * unit;
+
+                        for (shift, colour) in [2.0, -2.0, 0.0].into_iter().zip(colours) {
+                            labels.draw(label, (text + vec2(0.0, shift)) * unit, scale, colour);
+                        }
+                    }
+                    Some(Label::Game(key)) => {
+                        button_text(gui, shell, sprite, key, text, colours);
+                    }
+                    None => {}
+                }
+
+                Button { choice, area }
+            })
+            .collect()
+    }
+
+    /// `uiSaveSelect`: the slots, newest first, and one more for a new game.
+    fn saves(&mut self, gui: &mut Gui<'_>, shell: &Shell, slots: &[SlotInfo]) -> Vec<Button> {
+        let strings = &shell.strings;
+        let screen = lui::screen();
+
+        gui.rect(screen, faded(BLACK, 0.8));
+        gui.text(
+            Face::Menu,
+            strings.get("uiSelectSave"),
+            vec2(screen.w * 0.5, 20.0 + 24.0),
+            2.0,
+            Align::Centre,
+            CHALK,
+        );
+
+        let panel = lui::place(
+            screen,
+            vec2(MIDDLE, START),
+            vec2(0.0, 80.0),
+            screen.size() - 200.0,
+        );
+
+        gui.nine(lui::BOX_SPRITE, 4, panel, WHITE);
+
+        let height = (slots.len() + 1) as f32 * (ROW + ROW_GAP) + ROW_GAP;
+        let wheel = mouse_wheel().1;
+
+        if wheel != 0.0 {
+            self.scroll -= wheel.signum() * SCROLL_STEP;
         }
+
+        // The marked slot is kept on the panel.
+        if input::menu().steps_at_all() {
+            let top = SLOT_ROW * self.selected.min(slots.len()) as f32;
+
+            self.scroll = self.scroll.clamp(top + SLOT_ROW + ROW_GAP - panel.h, top);
+        }
+
+        self.scroll = self.scroll.clamp(0.0, (height - panel.h).max(0.0));
+
+        let mut buttons = Vec::new();
+        let row_at = |place: usize, width: f32| {
+            let top = (ROW + ROW_GAP) * place as f32 + ROW_GAP - self.scroll;
+
+            lui::place(panel, vec2(MIDDLE, START), vec2(0.0, top), vec2(width, ROW))
+        };
+        let inside = |row: Rect| row.y >= panel.y && row.bottom() <= panel.bottom();
+
+        for (place, slot) in slots.iter().enumerate() {
+            let row = row_at(place, panel.w - 20.0);
+
+            if !inside(row) {
+                continue;
+            }
+
+            gui.nine(lui::BOX_SPRITE, 5, row, WHITE);
+            // The character as a new one looks; costumes are not drawn yet.
+            gui.sprite(
+                PLAYER_SPRITE,
+                0,
+                vec2(row.x + 55.0, row.center().y + 17.0),
+                2.5,
+                WHITE,
+            );
+
+            let name = strings.get(match slot.mode {
+                1 => "uiSingleIslandName",
+                2 => "uiSpeedRunName",
+                3 => "uiHardModeName",
+                _ => "uiClassicName",
+            });
+            let colour = if slot.cheats {
+                Color::from_rgba(255, 155, 70, 255)
+            } else if !slot.pure {
+                Color::from_rgba(125, 79, 255, 255)
+            } else {
+                CHALK
+            };
+            let seconds = slot.playtime / 60;
+            let time = format!(
+                "T{:02}:{:02}:{:02}",
+                seconds / 3600,
+                seconds / 60 % 60,
+                seconds % 60
+            );
+            let middle = row.center().y;
+            let text = |gui: &mut Gui<'_>, text: &str, x: f32, align: Align, colour: Color| {
+                gui.text(Face::Menu, text, vec2(x, middle), 1.25, align, colour);
+            };
+
+            text(gui, name, row.x + 100.0, Align::Left, colour);
+            text(
+                gui,
+                &format!("{} {}", strings.get("uiLevel"), slot.level),
+                row.x + 300.0,
+                Align::Left,
+                CHALK,
+            );
+            text(gui, &time, row.x + 500.0, Align::Left, CHALK);
+            text(
+                gui,
+                &format!("C{}", strings.number(slot.coins)),
+                row.right() - 245.0,
+                Align::Right,
+                CHALK,
+            );
+
+            let play = lui::place(row, vec2(END, MIDDLE), vec2(-110.0, 0.0), vec2(120.0, 60.0));
+
+            lui::button(gui, play, strings.get("uiPlay"), 2, 1.25, true);
+            buttons.push(Button {
+                choice: Choice::Slot(place),
+                area: play,
+            });
+
+            let delete = lui::place(row, vec2(END, MIDDLE), vec2(-20.0, 0.0), DELETE_SIZE);
+
+            lui::button(gui, delete, "R", 0, 2.0, true);
+            buttons.push(Button {
+                choice: Choice::Delete(place),
+                area: delete,
+            });
+        }
+
+        let new = row_at(slots.len(), panel.w - 500.0);
+
+        if inside(new) {
+            lui::button(gui, new, "+", 2, 3.0, true);
+            buttons.push(Button {
+                choice: Choice::New,
+                area: new,
+            });
+        }
+
+        buttons
     }
 }
 
-/// Moves the keyboard selection with the arrow keys or W and S.
-fn step(selected: &mut usize, count: usize) {
-    if count == 0 {
-        return;
+fn draw_backdrop(gui: &mut Gui<'_>) {
+    let size = gui::size();
+    let (picture, _) = gui.measure(BACKGROUND_SPRITE);
+    let scale = (size / picture.max(Vec2::ONE)).max_element();
+
+    clear_background(BLACK);
+    gui.sprite(
+        BACKGROUND_SPRITE,
+        0,
+        (size - picture * scale) * 0.5,
+        scale,
+        WHITE,
+    );
+}
+
+/// A main menu button's text in a language other than English.
+fn button_text(
+    gui: &mut Gui<'_>,
+    shell: &Shell,
+    sprite: &str,
+    key: &str,
+    at: Vec2,
+    colours: [Color; 3],
+) {
+    let language = shell.settings.language();
+    let play = sprite == GREEN_BUTTON;
+    let mut scale: f32 = 1.0 / if play { 1.5 } else { 2.0 };
+
+    match language {
+        "russian" | "german" => scale -= 0.2,
+        "thai" if sprite == RED_BUTTON => scale -= 0.2,
+        "french" => scale -= 0.1,
+        _ => {}
     }
 
-    if is_key_pressed(KeyCode::Down) || is_key_pressed(KeyCode::S) {
-        *selected += 1;
-    }
+    // Japanese, Chinese and Thai fonts sit a pixel of the room higher.
+    let drop = match language {
+        "japanese" | "chinese" | "chinese_traditional" | "thai" => 2.0,
+        "korean" | "german" | "russian" => 1.0,
+        _ => 0.0,
+    };
+    let face = if gui.western() {
+        Face::Outlined
+    } else {
+        Face::Menu
+    };
+    let shifts = if play {
+        [-0.66, 0.67, 0.0]
+    } else {
+        [-0.5, 0.5, 0.0]
+    };
 
-    if is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::W) {
-        *selected += count - 1;
+    for (shift, colour) in shifts.into_iter().zip(colours) {
+        gui.text(
+            face,
+            shell.strings.get(key),
+            at + vec2(0.0, (shift + drop) * ROOM),
+            scale * ROOM,
+            Align::Centre,
+            colour,
+        );
     }
+}
 
-    *selected %= count;
+/// The original's pulsing frame around the chosen button.
+fn cursor(gui: &mut Gui<'_>, area: Rect) {
+    let grown = wave(1.0, 1.1, 0.6, get_time());
+    let size = area.size() * grown;
+    let corner = area.center() - size * 0.5;
+
+    gui.nine(
+        CURSOR_SPRITE,
+        0,
+        Rect::new(corner.x, corner.y, size.x, size.y),
+        WHITE,
+    );
 }
 
 /// Command+V or Control+V.

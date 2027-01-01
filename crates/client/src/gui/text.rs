@@ -198,6 +198,11 @@ impl Fonts {
         })
     }
 
+    /// `IsFontWestern`: the sprite fonts write the language.
+    pub const fn western(&self) -> bool {
+        self.language.is_none()
+    }
+
     /// `GetFont`: takes the font `language` is written with.
     pub fn speak(&mut self, assets: &mut Assets, language: &str) -> Result<()> {
         if self.spoken == language {
