@@ -25,6 +25,7 @@ use crate::hud::{Hud, draw_hearts};
 use crate::icons::Icons;
 use crate::input::{self, action};
 use crate::interact::{VAULT, driving};
+use crate::lighting::Lighting;
 use crate::living;
 use crate::machines::Machines;
 use crate::marks::{Looks, Marks};
@@ -91,6 +92,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
     let status = Status::load(assets)?;
     let marks = Marks::load(assets)?;
     let sights = Sights::load(assets)?;
+    let mut lighting = Lighting::load(assets)?;
     let mut details = Details::load(assets)?;
     let mut bar_menu = BarMenu::new(assets.toolbar_lock_label());
     let mut combat = Combat::load(assets)?;
@@ -519,6 +521,8 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         details.draw_smoke(view, scale);
         effects.draw(&scenery, view, scale, now);
         machines.draw_darkness(world, view, scale, elapsed);
+
+        lighting.draw(gui.assets, world, &players, view, scale);
 
         let looks = Looks {
             generic: shell.settings.secrets.on(Secret::GenericDroids),

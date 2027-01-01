@@ -43,6 +43,7 @@ mod icons;
 mod input;
 mod interact;
 mod launch;
+mod lighting;
 mod living;
 mod lui;
 mod machines;
