@@ -29,6 +29,7 @@ pub enum Face {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
+    Left,
     Centre,
     Right,
 }
@@ -237,6 +238,19 @@ impl Fonts {
         }
     }
 
+    fn line_width(&self, face: Face, line: &str) -> f32 {
+        match self.bitmap(face, line) {
+            Some(bitmap) => line.chars().map(|c| bitmap.advance(c)).sum(),
+            None => self.face(face).line_width(line),
+        }
+    }
+
+    pub fn width(&self, face: Face, text: &str) -> f32 {
+        text.lines()
+            .map(|line| self.line_width(face, line))
+            .fold(0.0, f32::max)
+    }
+
     /// `at` is the middle of the text's height; `align` says what of its width.
     /// `turn` turns a sprite font's letters about `at`, in radians clockwise.
     pub fn draw(
@@ -261,6 +275,7 @@ impl Fonts {
         for (number, line) in text.split('\n').enumerate() {
             let width = font.line_width(line) * scale;
             let mut pen = match align {
+                Align::Left => at.x,
                 Align::Centre => at.x - width * 0.5,
                 Align::Right => at.x - width,
             };
@@ -307,6 +322,7 @@ impl Fonts {
         for (number, line) in text.split('\n').enumerate() {
             let width = line.chars().map(|c| bitmap.advance(c)).sum::<f32>() * scale;
             let x = match align {
+                Align::Left => at.x,
                 Align::Centre => at.x - width * 0.5,
                 Align::Right => at.x - width,
             };

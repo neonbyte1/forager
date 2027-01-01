@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
 use forager_assets::Assets;
+use forager_sim::World;
+use forager_sim::registry::{self, ItemType};
 
 /// The texts of `local/`, in the order the option goes through them.
 pub const LANGUAGES: [&str; 12] = [
@@ -67,6 +69,17 @@ impl Strings {
     pub fn get(&self, key: &str) -> &str {
         self.texts.get(key).map_or("", String::as_str)
     }
+
+    /// `Strip`: a name on one line.
+    fn line(&self, key: &str) -> String {
+        self.get(key).replacen('\n', " ", 1)
+    }
+
+    pub fn item(&self, item: &str) -> String {
+        registry::item_of(item).map_or_else(String::new, |item| {
+            self.line(&format!("itemName{}", item.number))
+        })
+    }
 }
 
 /// The first four characters of the number of thousands, millions and so on, with
@@ -92,6 +105,23 @@ pub fn abbreviated(value: u64) -> String {
     let kept = text.trim_end_matches('0').trim_end_matches('.');
 
     format!("{kept}{letter}")
+}
+
+/// The count the hotbar shows on a carried item; gear has none, but bows show the
+/// arrows.
+pub fn number_of(world: &World, item: &str) -> Option<u32> {
+    const BOW: &str = "Forager.Bow";
+    const ARROW: &str = "Forager.arrow";
+
+    let found = registry::item_of(item)?;
+
+    if world.worn(BOW) == Some(item) {
+        Some(world.stock(ARROW))
+    } else if found.kind == ItemType::Gear {
+        None
+    } else {
+        Some(world.stock(item))
+    }
 }
 
 #[cfg(test)]

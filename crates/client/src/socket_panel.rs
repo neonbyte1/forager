@@ -5,7 +5,7 @@ use forager_sim::World;
 use macroquad::prelude::*;
 
 use crate::font::Font;
-use crate::hud::Icons;
+use crate::icons::Icons;
 use crate::input::{self, action};
 
 /// Screen pixels per place.

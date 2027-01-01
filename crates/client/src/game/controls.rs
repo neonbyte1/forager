@@ -183,7 +183,8 @@ impl Hands {
         leaves
     }
 
-    /// The commands of the local players. `mouse` is where the first player points.
+    /// The commands of the local players. `mouse` is where the first player points,
+    /// and `on_bar` whether that is the hotbar.
     pub fn commands(
         &mut self,
         session: &Session,
@@ -191,6 +192,7 @@ impl Hands {
         shell: &Shell,
         shown: &[Shown],
         mouse: Option<Vec2>,
+        on_bar: bool,
     ) -> Vec<Command> {
         let single_click = shell.settings.secrets.on(Secret::SingleClickAttack);
         let mut commands = Vec::with_capacity(session.local_players());
@@ -234,7 +236,7 @@ impl Hands {
                 self.swinging ^= controls.pressed(action::ATTACK);
             }
 
-            let clicked = !controls.by_mouse(action::ATTACK) || !screens.pointing();
+            let clicked = !controls.by_mouse(action::ATTACK) || !screens.pointing() && !on_bar;
             let held = controls.down(action::ATTACK) && clicked
                 || controls.pad && controls.down(action::RIGHT_TRIGGER)
                 || index == 0 && single_click && self.swinging;

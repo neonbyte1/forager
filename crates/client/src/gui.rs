@@ -18,6 +18,8 @@ mod text;
 
 const DESIGN: Vec2 = vec2(1280.0, 720.0);
 const NINE_CELLS: f32 = 3.0;
+const ROUNDING: f32 = 12.0;
+const CIRCLE_SIDES: u8 = 32;
 const CURSOR_SPRITE: &str = "sprCursor";
 
 struct Sprite {
@@ -99,6 +101,13 @@ pub fn clicked() -> bool {
         || is_mouse_button_pressed(MouseButton::Left),
         |held| held.pressed,
     )
+}
+
+/// Whether the pointer is on `area`, which a pad's cursor can thereby reach.
+pub fn hovering(area: Rect) -> bool {
+    SPOTS.with_borrow_mut(|spots| spots.push(area));
+
+    area.contains(mouse())
 }
 
 /// An alpha over a colour.
@@ -300,8 +309,59 @@ impl<'a> Gui<'a> {
         );
     }
 
+    /// `draw_roundrect`.
+    pub fn round_rect(&self, area: Rect, color: Color) {
+        let radius = ROUNDING.min(area.w * 0.5).min(area.h * 0.5);
+
+        self.rect(
+            Rect::new(area.x + radius, area.y, area.w - radius * 2.0, area.h),
+            color,
+        );
+
+        for x in [area.x, area.right() - radius] {
+            self.rect(
+                Rect::new(x, area.y + radius, radius, area.h - radius * 2.0),
+                color,
+            );
+        }
+
+        for x in [area.x + radius, area.right() - radius] {
+            for y in [area.y + radius, area.bottom() - radius] {
+                let left = x < area.center().x;
+                let top = y < area.center().y;
+                let start = match (left, top) {
+                    (true, true) => 180.0,
+                    (false, true) => 270.0,
+                    (false, false) => 0.0,
+                    (true, false) => 90.0,
+                };
+
+                self.wedge(vec2(x, y), radius, start, 90.0, color);
+            }
+        }
+    }
+
+    /// A slice of a disc, from `start` degrees clockwise on the screen.
+    pub fn wedge(&self, at: Vec2, radius: f32, start: f32, sweep: f32, color: Color) {
+        let unit = unit();
+        let centre = at * unit;
+        let point = |degrees: f32| centre + Vec2::from_angle(degrees.to_radians()) * radius * unit;
+        let sides = CIRCLE_SIDES / 4;
+
+        for side in 0..sides {
+            let from = start + sweep * f32::from(side) / f32::from(sides);
+            let to = start + sweep * f32::from(side + 1) / f32::from(sides);
+
+            draw_triangle(centre, point(from), point(to), color);
+        }
+    }
+
     /// `draw_text_transformed` with a sprite font; lines are split at `\n`.
     pub fn text(&self, face: Face, text: &str, at: Vec2, scale: f32, align: Align, color: Color) {
         self.fonts.draw(face, text, (at, 0.0), scale, align, color);
+    }
+
+    pub fn width(&self, face: Face, text: &str, scale: f32) -> f32 {
+        self.fonts.width(face, text) * scale
     }
 }

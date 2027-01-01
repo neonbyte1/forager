@@ -5,7 +5,7 @@ use forager_sim::{Offer, Station, World};
 use macroquad::prelude::*;
 
 use crate::font::Font;
-use crate::hud::Icons;
+use crate::icons::Icons;
 
 const WIDTH: f32 = 620.0;
 const ROW: f32 = 34.0;

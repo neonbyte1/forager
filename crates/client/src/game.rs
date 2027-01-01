@@ -17,7 +17,9 @@ use crate::effects::Effects;
 use crate::font::Font;
 use crate::gui::{self, Align, Face, Gui};
 use crate::held::Held;
-use crate::hud::Icons;
+use crate::hotbar;
+use crate::hud::{Hud, draw_hearts};
+use crate::icons::Icons;
 use crate::input::{self};
 use crate::interact::VAULT;
 use crate::living;
@@ -74,6 +76,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
     shell.speak(&mut gui)?;
 
+    let mut hud = Hud::new(session.world());
     let mut screens = Screens::default();
     let mut camera = Camera::default();
     let mut lens = Lens {
@@ -108,7 +111,23 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         let mouse = (hands.mouse_aims && !screens.pointing()).then(|| lens.in_world(gui::mouse()));
         let shown = session.players();
-        let commands = hands.commands(&session, &screens, shell, &shown, mouse);
+        // A click on the hotbar picks from it and does not swing.
+        let on_bar = (!screens.pointing())
+            .then(|| {
+                shown
+                    .iter()
+                    .find(|player| player.local)
+                    .and_then(|player| hotbar::pointed(session.world(), player.position))
+            })
+            .flatten();
+
+        if let Some(place) = on_bar
+            && gui::clicked()
+        {
+            session.select(0, place);
+        }
+
+        let commands = hands.commands(&session, &screens, shell, &shown, mouse, on_bar.is_some());
 
         // Standing still only while there is something to choose from.
         if let Some(open) = &mut screens.boons
@@ -154,6 +173,12 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         effects.update(session.world().drops().iter().map(|drop| drop.id), now);
         effects.poison(session.world(), elapsed);
         combat.mourn(session.world().enemies(), &mut effects, now);
+        hud.update(
+            session.world(),
+            screens.craft.is_some(),
+            shell.settings.config.text(option::TOAST),
+            elapsed,
+        );
 
         let fall = session.fall();
 
@@ -356,25 +381,31 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         draw_jobs(&mut gui, &shell.strings, map, shaken);
 
-        let bottom = icons.draw_inventory(gui.assets, world.inventory());
-
-        let mut vitals = *world.vitals();
         let own = players.iter().find(|player| player.local);
+        let hp = own.map_or(world.vitals().hp, |own| own.hp);
 
-        if let Some(own) = own {
-            icons.draw_hotbar(
-                gui.assets,
-                world,
-                (own.position, session.selected(0)),
-                bottom,
+        shell.settings.flag(option::FLASH);
+
+        hud.draw(&mut gui, &shell.strings, world, hp, None);
+
+        if let Some(second) = players.iter().filter(|player| player.local).nth(1) {
+            draw_hearts(
+                &mut gui,
+                second.hp,
+                world.vitals().max_hp,
+                vec2(gui::size().x - 24.0, 24.0),
+                true,
+                now,
             );
         }
 
         if let Some(own) = own {
-            vitals.hp = own.hp;
-        }
+            let selected: Vec<u8> = (0..session.local_players())
+                .map(|index| session.selected(index))
+                .collect();
 
-        status.draw(&vitals, &font);
+            hotbar::draw(&mut gui, &shell.strings, world, own.position, &selected);
+        }
 
         if own.is_some_and(|own| own.dead > 0) {
             draw_death(&mut gui, &shell.strings, world, fall);
