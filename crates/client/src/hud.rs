@@ -9,11 +9,11 @@ use macroquad::prelude::*;
 use crate::sprite::Animation;
 
 /// Screen pixels per sprite pixel in the bar.
-const ICON_SCALE: f32 = 2.0;
+const ICON_SCALE: f32 = 1.5;
 /// Screen pixels per slot of the bar.
-const SLOT: f32 = 48.0;
+const SLOT: f32 = 36.0;
 const MARGIN: f32 = 8.0;
-const COUNT_FONT_SIZE: f32 = 20.0;
+const COUNT_FONT_SIZE: f32 = 16.0;
 const SLOT_BACKGROUND: Color = Color::from_rgba(0, 0, 0, 140);
 const COIN_ITEM: &str = "Forager.coin";
 
