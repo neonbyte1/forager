@@ -91,10 +91,17 @@ fn finite(x: f32, y: f32) -> Option<Vec2> {
 
 impl FightData {
     pub fn of(scene: &Scene) -> Self {
+        Self::seen(scene, |_| true)
+    }
+
+    /// Only the enemies standing where `seen` says. Dungeons hold far more of them
+    /// than the overworld, and nobody sees into another room.
+    pub fn seen(scene: &Scene, seen: impl Fn(Vec2) -> bool) -> Self {
         Self {
             enemies: scene
                 .enemies
                 .iter()
+                .filter(|enemy| seen(enemy.position))
                 .map(|enemy| EnemyData {
                     id: enemy.id,
                     species: number(&Species::ALL, enemy.species),

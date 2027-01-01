@@ -8,7 +8,7 @@ use forager_protocol::{
     ClientMessage, DroidsData, FightData, GameId, PlayerState, Refusal, ServerMessage, VERSION,
     WireChange, WorldData, encode,
 };
-use forager_sim::{Change, Command, PlayerId, Vec2, vec2};
+use forager_sim::{Area, Change, Command, PlayerId, Vec2, vec2};
 
 use crate::Server;
 
@@ -130,6 +130,14 @@ impl Hosting {
                 }
                 Event::Message {
                     peer,
+                    message: ClientMessage::Slacken,
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.slacken(guest.id);
+                    }
+                }
+                Event::Message {
+                    peer,
                     message: ClientMessage::Select { slot },
                 } => {
                     if let Some(guest) = self.guests.get(&peer) {
@@ -232,22 +240,41 @@ impl Hosting {
                 swing_angle: player.swing.angle,
                 selected: player.selected,
             })
-            .collect();
-        let state = ServerMessage::State {
-            players,
-            vitals: server.world().vitals().into(),
-            droids: DroidsData::of(server.world()),
-            clock: server.world().clock().into(),
-            fight: FightData::of(server.world().scene()),
-        };
-        let Ok(bytes) = encode(&state) else {
-            return;
-        };
-        let bytes: std::sync::Arc<[u8]> = bytes.into();
+            .collect::<Vec<_>>();
+        let map = server.world().map();
+        // Guests are mostly in one place, which is then encoded only once.
+        let mut encoded: Vec<(Area, Arc<[u8]>)> = Vec::new();
 
         for guest in self.guests.values() {
+            let Some(player) = server.world().player(guest.id) else {
+                continue;
+            };
+            let region = map.region(player.position);
+            let bytes = match encoded.iter().find(|(area, _)| *area == region) {
+                Some((_, bytes)) => bytes.clone(),
+                None => {
+                    let state = ServerMessage::State {
+                        players: players.clone(),
+                        vitals: server.world().vitals().into(),
+                        droids: DroidsData::of(server.world()),
+                        clock: server.world().clock().into(),
+                        fight: FightData::seen(server.world().scene(), |at| {
+                            map.region(at) == region
+                        }),
+                    };
+                    let Ok(bytes) = encode(&state) else {
+                        return;
+                    };
+                    let bytes: Arc<[u8]> = bytes.into();
+
+                    encoded.push((region, bytes.clone()));
+
+                    bytes
+                }
+            };
+
             // A missed position is made up for by the next one.
-            let _ = guest.outbox.send(bytes.clone());
+            let _ = guest.outbox.send(bytes);
         }
     }
 

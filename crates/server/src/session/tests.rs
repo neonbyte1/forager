@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use forager_net::{Identity, Link, Reach};
 use forager_protocol::{ClientMessage, GameId, Refusal, ServerMessage, VERSION, WireChange};
-use forager_sim::{Map, TICK, Vec2, vec2};
+use forager_sim::{Area, Enemy, Map, Room, Scene, Species, TICK, Vec2, vec2};
 
 use super::{Hosting, MAX_GUESTS};
 use crate::Server;
@@ -149,4 +149,50 @@ fn a_guest_learns_of_dropped_items() {
 
         heard
     });
+}
+
+#[test]
+fn a_guest_is_told_only_of_the_enemies_where_they_are() {
+    let (mut server, mut hosting) = hosted();
+    let room = Area {
+        min: vec2(200.0, 0.0),
+        max: vec2(300.0, 100.0),
+    };
+
+    server.world_mut().map_mut().add_room(
+        Room {
+            area: room,
+            entry: room.min,
+            layers: Vec::new(),
+            decor: Vec::new(),
+            zones: Vec::new(),
+            instances: Default::default(),
+            large: Default::default(),
+        },
+        Vec::new(),
+    );
+    server.world_mut().set_scene(Scene {
+        enemies: vec![
+            Enemy::new(Species::Slime, 1, vec2(80.0, 80.0)),
+            Enemy::new(Species::Slime, 2, vec2(250.0, 50.0)),
+        ],
+        ..Scene::default()
+    });
+
+    let (mut link, _) = join(&mut server, &mut hosting, VERSION, GAME);
+    let mut told = None;
+
+    run_until(&mut server, &mut hosting, |_, _| {
+        while let Some(message) = link.poll() {
+            if let ServerMessage::State { fight, .. } = message {
+                told = fight.into_scene();
+            }
+        }
+
+        told.is_some()
+    });
+
+    let ids: Vec<u32> = told.unwrap().enemies.iter().map(|enemy| enemy.id).collect();
+
+    assert_eq!(ids, [1]);
 }
