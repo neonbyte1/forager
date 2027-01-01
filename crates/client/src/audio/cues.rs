@@ -61,6 +61,9 @@ pub mod ui {
     pub const BUILD_CLOSE: Cue = tuned(&[179], 1.0, 1.0);
     pub const BUILD_HOVER: Cue = varied(&[180]);
     pub const CATEGORY_HOVER: Cue = varied(&[181]);
+    pub const CHEST_JINGLE: Cue = kept(&[139]);
+    pub const ITEM_GET: Cue = kept(&[140]);
+    pub const ITEM_GET_ECHO: Cue = kept(&[141]);
     pub const DIALOGUE: Cue = tuned(&[163], 0.85, 1.15);
 
     /// `sndDialogue` as the dialogue box types.

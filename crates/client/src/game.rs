@@ -28,6 +28,7 @@ use crate::marks::{Looks, Marks};
 use crate::pinned;
 use crate::placement::Lens;
 use crate::player_menu::{self, Order, Tab};
+use crate::popups::Popups;
 use crate::ranges::Ranges;
 use crate::scenery::Scenery;
 use crate::session::{Hit, Session, Shown};
@@ -93,6 +94,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         scale: 1.0,
     };
     let mut hands = Hands::default();
+    let mut popups = Popups::default();
 
     let mut ranges = Ranges::default();
     // The land sign pointed at, which the camera leans to.
@@ -110,6 +112,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             break Left::Quit;
         }
 
+        screens.showing = popups.showing();
         shell.frame(
             session.local_players(),
             screens.owner(),
@@ -440,6 +443,15 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         );
         draw_jobs(&mut gui, &shell.strings, map, shaken);
 
+        let own_at = places.first().copied();
+
+        popups.watch(
+            world,
+            own_at,
+            own_at.map_or_else(|| gui::size() * 0.5, |at| shaken.on_screen(at)),
+            shell.settings.flag(option::EXPERIENCE),
+        );
+        popups.draw_experience(&mut gui, |at| shaken.on_screen(at), shaken.zoom(), elapsed);
         details.draw_top(&mut gui, shaken);
 
         let mut orders = Vec::new();
@@ -576,6 +588,14 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         gui.focus_frame();
+
+        if popups.showing() {
+            let hurried = shell.settings.secrets.on(Secret::HurryUp);
+
+            screens.menu = None;
+            screens.craft = None;
+            popups.draw(&mut gui, &shell.strings, elapsed, hurried);
+        }
 
         if shell.settings.flag(option::FPS) {
             draw_fps(&mut gui);

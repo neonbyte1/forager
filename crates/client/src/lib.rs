@@ -52,6 +52,7 @@ mod menu_view;
 mod pinned;
 mod placement;
 mod player_menu;
+mod popups;
 mod ranges;
 mod scenery;
 mod session;
