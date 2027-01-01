@@ -5,7 +5,7 @@ use glam::Vec2;
 
 use crate::gather::{Change, pointed};
 use crate::registry::{self, id};
-use crate::{Object, World, loot};
+use crate::{Object, Sfx, World, loot};
 
 /// In the order the game's walkers look for them.
 pub(super) const ANIMALS: [&str; 4] = ["objCow", "objChicken", "objSheep", "objMagicDeer"];
@@ -51,6 +51,8 @@ impl World {
 
         let dead = object.health <= 0.0;
 
+        self.sound(Sfx::EnemyHit);
+
         if !dead {
             self.changes.push(Change::Struck(id));
 
@@ -61,6 +63,17 @@ impl World {
             return;
         };
         let (name, at, experience) = (object.name.clone(), object.position, object.xp);
+
+        if name == "objMagicDeer" {
+            self.sound(Sfx::DeerDiesSheep);
+        }
+
+        self.sound(match name.as_str() {
+            "objCow" => Sfx::CowDies,
+            "objChicken" => Sfx::ChickenDies,
+            "objSheep" => Sfx::SheepDies,
+            _ => Sfx::DeerDies,
+        });
 
         self.remove_object(id);
         self.animal_drops(&name, at, burning);

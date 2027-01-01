@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::Sfx;
 use crate::map::Area;
 use crate::{
     Change, FIRE_BRAZIER, FROZEN_SMALL, LAND_TILES, LANTERN, MIRROR, NOTHING, Object, PlayerId,
@@ -266,6 +267,7 @@ impl World {
     fn reward(&mut self, at: Vec2) {
         self.spawn(CHEST, at, 0);
         self.changes.push(Change::Solved(at));
+        self.sound(Sfx::Secret);
     }
 
     /// A chest that opens freely and holds a piece of gear. None comes for gear
@@ -281,6 +283,7 @@ impl World {
                 chest.riddle.socket = Some(item.to_owned());
             });
             self.changes.push(Change::Solved(at));
+            self.sound(Sfx::Secret);
         }
     }
 

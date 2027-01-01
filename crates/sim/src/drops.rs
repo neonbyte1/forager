@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use crate::gather::{COIN, Change, Drop};
 use crate::registry;
-use crate::{Area, Command, Object, PlayerId, Vec2, World, buff, vec2};
+use crate::sound::STAR_FRAGMENT;
+use crate::{Area, Command, Object, PlayerId, Sfx, Vec2, World, buff, vec2};
 
 /// Ticks before something dropped can be gathered.
 const COLLECT_DELAY: u16 = 60;
@@ -38,6 +39,10 @@ impl World {
         stack_at: Option<Vec2>,
         collect: bool,
     ) {
+        if item == registry::key(STAR_FRAGMENT) {
+            self.sound(Sfx::StarDrop);
+        }
+
         if count < SCATTERED_STACK && self.drops.len() <= MOST_LOOSE {
             for _ in 0..count {
                 let landing = self.landing(source);
@@ -300,12 +305,15 @@ impl World {
         };
 
         if drop.item == registry::key(registry::id::DROID) {
+            self.sound(Sfx::DroidStarted);
+
             for _ in 0..drop.count {
                 self.build_droid(drop.position);
             }
         } else if self.equip(&drop.item) {
             // The item-get screen brings its own jingle.
         } else if self.stow(&drop.item, drop.count) {
+            self.sound_gain(&drop.item);
         } else {
             self.has_room(&drop.item);
 

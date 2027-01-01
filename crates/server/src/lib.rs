@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use forager_protocol::MenuAction;
-use forager_sim::{Change, Command, IVec2, Map, PlayerId, TICK, Vec2, World};
+use forager_sim::{Change, Command, IVec2, Map, PlayerId, Sfx, TICK, Vec2, World};
 
 pub use crate::dedicated::{Dedicated, MAX_PLAYERS, server_key};
 pub use crate::furnish::{add_rooms, furnish, player_body, prototypes, world_of};
@@ -161,6 +161,11 @@ impl Server {
         self.world.take_changes()
     }
 
+    /// What is to be heard since the last call.
+    pub fn take_sounds(&mut self) -> Vec<Sfx> {
+        self.world.take_sounds()
+    }
+
     pub const fn world(&self) -> &World {
         &self.world
     }
@@ -224,6 +229,9 @@ impl Server {
 
             if self.gathers {
                 self.world.gather(&self.inputs);
+            } else {
+                // A mirror hears what the owner of the world tells it.
+                self.world.take_sounds();
             }
 
             self.pending -= TICK;

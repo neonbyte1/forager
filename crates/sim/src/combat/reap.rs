@@ -9,7 +9,7 @@ use super::{Blow, Enemy};
 use crate::gather::COIN;
 use crate::stats::skill;
 use crate::vitals::buff;
-use crate::{CHEST_SMALL, World, loot, registry, vec2};
+use crate::{CHEST_SMALL, Sfx, World, loot, registry, vec2};
 
 const GOLDEN_SWORD: u16 = 122;
 const NUCLEAR_SWORD: u16 = 304;
@@ -87,6 +87,7 @@ impl World {
     }
 
     fn bury(&mut self, enemy: &Enemy, blow: Blow) {
+        self.sound_death(enemy.species);
         self.arena.slain.extend(enemy.instance);
         self.scatter_loot(enemy, blow);
         self.reward_killer(blow);
@@ -345,6 +346,31 @@ impl World {
             && self.rng.percent(VAMPIRE_PERCENT)
         {
             self.heal(id, 1);
+            self.sound(Sfx::Heal);
         }
+    }
+
+    fn sound_death(&mut self, species: Species) {
+        let sfx = match species {
+            Species::Slime => Sfx::SlimeDown,
+            Species::SlimeKing => Sfx::KingSlimeDown,
+            Species::Boar => Sfx::BoarDown,
+            Species::UndeadBoar => Sfx::UndeadDown,
+            Species::Skeleton => Sfx::SkeletonDown,
+            Species::Archer => Sfx::ArcherDown,
+            Species::FloatingSkull => Sfx::SkullDown,
+            Species::Demon | Species::DemonBoss => Sfx::DemonDown,
+            Species::Wizrob | Species::WizrobBoss => Sfx::WizrobDown,
+            Species::ThunderSpirit
+            | Species::ThunderBoss
+            | Species::Watcher
+            | Species::ElectricSpikes => Sfx::RockShatter,
+            Species::SkeletonKing => Sfx::BoneKingDown,
+            Species::DarkBeet | Species::ToxicGuardian => Sfx::BeetDown,
+            Species::ToxicCrystal => Sfx::RockDown,
+            Species::Spikes => return,
+        };
+
+        self.sound(sfx);
     }
 }

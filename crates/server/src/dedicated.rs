@@ -84,6 +84,7 @@ impl Dedicated {
         let changes = self.server.take_changes();
 
         self.hosting.send_changes(&mut self.server, &changes);
+        self.hosting.send_sounds(&self.server.take_sounds());
 
         if ticks > 0 {
             self.hosting.send_state(&self.server);

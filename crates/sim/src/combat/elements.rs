@@ -8,6 +8,7 @@ use crate::Change;
 use crate::Kind;
 use crate::Object;
 use crate::PlayerId;
+use crate::Sfx;
 use crate::World;
 use crate::buff;
 use crate::gather;
@@ -105,6 +106,7 @@ impl World {
     pub(super) fn envenom(&mut self, id: u32) {
         if let Entry::Vacant(slot) = self.arena.envenomed.entry(id) {
             slot.insert(AURA_TICKS);
+            self.sound(Sfx::PoisonHit);
         }
     }
 
@@ -268,6 +270,8 @@ impl World {
             let holder = zap.by.or_else(|| self.players.keys().next().copied());
             let damage = holder.map_or(0.0, |id| self.damage_of(id));
             let damage = (damage / 3.0).ceil();
+
+            self.sound(Sfx::Zap);
 
             match zap.target {
                 ZapTarget::Enemy(id) => {

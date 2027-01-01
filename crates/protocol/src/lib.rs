@@ -8,7 +8,7 @@ pub use crate::world::WorldData;
 
 use forager_sim::{
     Area, BUFFS, Change, Clock, Dirt, Droid, Drop, FLOOR_KINDS, IVec2, Inventory, Job, MAP_TILES,
-    Object, PlayerId, Riddle, Storage, Tile, Upkeep, Vec2, Vitals, World, vec2,
+    Object, PlayerId, Riddle, Sfx, Storage, Tile, Upkeep, Vec2, Vitals, World, vec2,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -149,6 +149,32 @@ pub enum ServerMessage {
     },
     /// What happened to the world, in order.
     Changes(Vec<WireChange>),
+    /// What is to be heard, each by its place in [`Sfx::ALL`]. A guest that cannot
+    /// keep up misses some.
+    Sounds(Vec<u8>),
+}
+
+/// More than a busy tick ever makes.
+const MAX_SOUNDS: usize = 512;
+
+impl ServerMessage {
+    pub fn sounds(sounds: &[Sfx]) -> Self {
+        Self::Sounds(
+            sounds
+                .iter()
+                .take(MAX_SOUNDS)
+                .map(|&sfx| sfx as u8)
+                .collect(),
+        )
+    }
+}
+
+/// The sounds of a [`ServerMessage::Sounds`], leaving out what is not one.
+pub fn heard(numbers: &[u8]) -> impl Iterator<Item = Sfx> {
+    numbers
+        .iter()
+        .take(MAX_SOUNDS)
+        .filter_map(|&number| Sfx::ALL.get(usize::from(number)).copied())
 }
 
 /// A [`Change`] on the wire.

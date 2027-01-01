@@ -3,6 +3,7 @@
 
 use glam::{IVec2, Vec2};
 
+use crate::Sfx;
 use crate::combat::Species;
 use crate::gather::{Change, DIG_SPOT};
 use crate::map::{Area, Biome, Kind, LAND_TILES, LANDS, MAP_TILES, TILE, cell};
@@ -258,6 +259,7 @@ impl World {
 
         for at in landed {
             self.crush(at);
+            self.sound(Sfx::StarImpact);
 
             let frame = self.fresh_frame(STARFALL, at);
 
@@ -304,6 +306,7 @@ impl World {
 
         self.wilds.towards_star = 0;
         self.arena.scene.falling.push((at, FALL_TICKS));
+        self.sound(Sfx::StarCalled);
     }
 
     /// An enemy that turns up by itself.
@@ -313,6 +316,10 @@ impl World {
 
         // Skeletons of the night go back into the ground, but in the classic game.
         enemy.set_survives_day(species != Species::Skeleton);
+
+        if species == Species::Demon {
+            self.sound(Sfx::DemonSpawn);
+        }
 
         self.spawned_anew(&mut enemy);
         self.push_enemy(enemy);

@@ -1,6 +1,7 @@
 //! Puzzles that react to what strikes the world: the eye statue, the monolith and
 //! rune tablets, and handing every blow to whatever it reaches.
 
+use crate::Sfx;
 use glam::Vec2;
 
 use super::power::{GAZE_CHARGE, THUNDER_CHARGE};
@@ -150,12 +151,15 @@ impl World {
             MUSHROOM => self.hit_mushroom(&object),
             CUBE => self.push(from, &object),
             MIRROR => {
+                self.sound(Sfx::HitRock);
                 self.shake_mirror(object.id);
             }
             FROZEN_CHEST if self.carries(DEMON_PICKAXE) => {
+                self.sound(Sfx::HitRock);
                 self.ignite(object.id);
             }
             _ => {
+                self.sound(crate::sound::hit_of(&object).unwrap_or(Sfx::HitRock));
                 self.twitch(object.id);
             }
         }
@@ -186,6 +190,7 @@ impl World {
         let (id, position) = (eye.id, eye.position);
 
         self.remember(id, |riddle| riddle.solved = true);
+        self.sound(Sfx::Secret);
         self.reward(position + EYE_CHEST);
     }
 

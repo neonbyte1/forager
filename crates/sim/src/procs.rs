@@ -1,6 +1,7 @@
 //! What better pickaxes turn up beside the loot, and the coins of the greedy buff.
 //! Odds are those of Forager 4.1.9.
 
+use crate::Sfx;
 use crate::gather::COIN;
 use crate::stats::skill;
 use crate::vitals::buff;
@@ -63,6 +64,7 @@ impl World {
             && self.rolls(gem)
             && let Some(found) = self.rng.pick(&GEMS)
         {
+            self.sound(Sfx::GemDrop);
             self.drop_item(registry::key(found).to_owned(), 1, position);
         }
 
@@ -89,6 +91,7 @@ impl World {
     /// Called for every swing of a player that hits something.
     pub(crate) fn toss_greedy_coin(&mut self, position: Vec2) {
         if self.has_buff(buff::GREEDY) && self.rng.percent(GREEDY_PERCENT) {
+            self.sound(Sfx::CoinSpawn);
             self.drop_item(COIN.to_owned(), 1, position);
         }
     }

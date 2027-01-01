@@ -2,6 +2,7 @@
 //! in the way, on from mirrors, and on again from what is frozen and struck, which is
 //! the only way keys and chests thaw.
 
+use crate::Sfx;
 use std::collections::BTreeSet;
 
 use glam::{Vec2, vec2};
@@ -48,6 +49,7 @@ impl World {
         self.dungeon.unsettled.insert(id, SETTLE_TICKS);
         self.twitch(id);
         self.switch(id, frame / LIT * LIT + (frame + 1) % LIT);
+        self.sound(Sfx::PillarDown);
     }
 
     /// A mirror that is struck shakes and takes a moment to send light on again.
@@ -231,6 +233,12 @@ impl World {
         object.riddle.thawed = (object.riddle.thawed + 1.0).min(ICE);
 
         let thawed = object.riddle.thawed;
+        let found = [super::KEY, super::FROZEN_SMALL].contains(&object.name.as_str());
+
+        // A key or chest out of its ice is a find.
+        if thawed >= ICE && found {
+            self.sound(Sfx::Secret);
+        }
 
         if thawed >= ICE || thawed % 18.0 == 0.0 {
             self.remember(id, |_| {});

@@ -1,6 +1,7 @@
 //! Puzzles that want items put in: the sleeping statue, the gem pillars of the
 //! overworld and the sockets of the graveyard tower.
 
+use crate::Sfx;
 use glam::Vec2;
 
 use super::{SKULL_SEAL, land_centre};
@@ -137,6 +138,7 @@ impl World {
             self.drop_item(item.clone(), 1, object.position);
         }
 
+        self.sound(Sfx::UseStructure);
         self.remember(object.id, |riddle| riddle.socket = None);
 
         if let Some(socket) = tower {

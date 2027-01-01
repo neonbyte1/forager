@@ -40,6 +40,7 @@ pub use crate::puzzle::{
     BRAZIER, CHEST, CHEST_SMALL, CUBE, EYE, ICE, LANTERN_DOWN, MONOLITH, MUSHROOM, PROGRESS,
     RAINBOW, RECEPTOR, SOCKET, STATUE, offered, shows_state, weather_chest,
 };
+pub use crate::sound::Sfx;
 pub use crate::spawn::spawnable;
 pub use crate::stats::Character;
 pub use crate::vitals::{BUFFS, Vitals, buff};
@@ -75,6 +76,7 @@ mod puzzle;
 pub mod registry;
 mod rng;
 mod saving;
+mod sound;
 mod spawn;
 mod stats;
 mod strike;
@@ -139,6 +141,8 @@ pub struct World {
     drops: Vec<Drop>,
     inventory: Inventory,
     changes: Vec<Change>,
+    /// Waiting to be heard.
+    sounds: Vec<Sfx>,
     /// What the players wear and wield, by category.
     gear: Vec<(String, String)>,
     character: Character,
@@ -242,6 +246,7 @@ impl World {
                 coins: 0.0,
             },
             changes: Vec::new(),
+            sounds: Vec::new(),
             gear: gear::STARTING_GEAR
                 .iter()
                 .filter_map(|&number| {
@@ -517,6 +522,7 @@ impl World {
         };
 
         self.place(id, to);
+        self.sound(Sfx::UseStructure);
 
         true
     }
@@ -677,6 +683,8 @@ impl World {
                 continue;
             };
 
+            self.sound_swing(from, selected);
+
             match self.tool_for(from, selected) {
                 Tool::Pickaxe => self.strike(id, from, aim),
                 Tool::Shovel(tier) => {
@@ -700,6 +708,7 @@ impl World {
             }
         }
 
+        self.sound_movement();
         self.ticks = self.ticks.wrapping_add(1);
 
         if self.ticks.is_multiple_of(craft::WORK_PERIOD) {

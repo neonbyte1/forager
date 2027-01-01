@@ -3,6 +3,7 @@
 
 use glam::Vec2;
 
+use crate::Sfx;
 use crate::combat::Species;
 use crate::vitals::buff;
 use crate::{Object, PlayerId, World, registry, vec2};
@@ -51,6 +52,8 @@ impl World {
         if self.vitals.max_hp <= 1 {
             return false;
         }
+
+        self.sound(Sfx::UseStructure);
 
         if altar.upkeep.offer.is_some() {
             return true;
@@ -118,6 +121,7 @@ impl World {
         }
 
         self.maintain(altar, |upkeep| upkeep.offer = None);
+        self.sound(Sfx::BloodSacrifice);
         self.bestow(boon, at);
         self.request_save();
 
@@ -166,6 +170,8 @@ impl World {
     }
 
     fn jump_levels(&mut self) {
+        self.sound(Sfx::LevelUp);
+
         for _ in 0..LEVELS {
             if self.vitals.level < TOP_LEVEL {
                 self.vitals.level += 1;
@@ -209,6 +215,7 @@ impl World {
         self.take(PORTAL_ITEM, PORTAL_PRICE);
         self.report_inventory();
         self.slime_ritual = true;
+        self.sound(Sfx::Secret);
 
         true
     }

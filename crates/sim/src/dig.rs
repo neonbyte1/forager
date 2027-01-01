@@ -3,6 +3,7 @@
 
 use glam::{IVec2, Vec2};
 
+use crate::Sfx;
 use crate::gather::{Change, DIG_SPOT, pointed};
 use crate::map::{Area, Biome, Dirt, Kind, LAND_TILES, MAP_TILES, TILE, cell};
 use crate::registry::{self, id};
@@ -146,6 +147,7 @@ impl World {
             return;
         }
 
+        self.sound(Sfx::Shovel);
         self.tire_of(id, SHOVEL_ENERGY * f32::from(dug));
 
         let position = self::centre(corner);
@@ -237,6 +239,7 @@ impl World {
 
             self.map.remove(id);
             self.changes.push(Change::Removed(id));
+            self.sound(Sfx::Secret);
 
             if hidden {
                 self.clear_hidden(position);

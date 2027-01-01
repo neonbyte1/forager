@@ -1,6 +1,7 @@
 //! The four bosses sigils summon: slime king, skeleton king, dark beet and toxic
 //! guardian.
 
+use crate::Sfx;
 use glam::Vec2;
 
 use super::ai::{Prey, Stage};
@@ -94,6 +95,7 @@ impl World {
             let height = (ARC_BASE * weary).clamp(ARC.0, ARC.1);
 
             if Self::leap(enemy, rate, height) {
+                self.sound(Sfx::KingLand);
                 self.slam(enemy, prey);
             }
 
@@ -115,6 +117,7 @@ impl World {
         let wait = enemy.mind.cooldown.saturating_sub(hurry);
 
         Self::take_off(enemy, to);
+        self.sound(Sfx::KingJump);
         enemy.mind.rest = wait;
         enemy.mind.left = wait + self.rng.range(0, 30);
     }
@@ -184,6 +187,7 @@ impl World {
         if enemy.mind.rest == 0 && enemy.mind.struck {
             enemy.mind.struck = false;
             enemy.pose = Pose::Attack;
+            self.sounds.push(Sfx::BoneAttack);
             self.arena.scene.shots.push(Shot::boomerang(
                 enemy.position,
                 aim(enemy.position, prey.position),
@@ -197,6 +201,7 @@ impl World {
 
         enemy.mind.third = self.rng.range(CALL_TICKS.0, CALL_TICKS.1);
         enemy.pose = Pose::Windup;
+        self.sound(Sfx::BoneSpawn);
 
         for _ in 0..self.rng.range(CALLED.0, CALLED.1) {
             let Some(species) = self.rng.pick(&CALLS) else {
@@ -264,6 +269,7 @@ impl World {
             enemy.mind.stage = Stage::Jump;
             enemy.mind.count = 0;
             enemy.mind.left = BUSY;
+            self.sound(Sfx::BeetBurrow);
         } else if volley == 0 {
             enemy.mind.timers[1] = cooldown * 2;
             enemy.mind.volleys[0] = (VOLLEYS, 1);
@@ -296,6 +302,8 @@ impl World {
         if enemy.mind.count == BURROW_TICKS as i32 {
             let from = enemy.position;
 
+            self.sound(Sfx::BeetUnburrow);
+
             for _ in 0..BURROW_TRIES {
                 let mut offset = || {
                     let far = self.rng.between(-BURROW_RANGE, BURROW_RANGE);
@@ -320,6 +328,7 @@ impl World {
         enemy.mind.left = BUSY;
         enemy.pose = Pose::Attack;
 
+        self.sound(Sfx::BeetCircle);
         self.taunt(enemy);
 
         for number in 0..RING {
@@ -340,6 +349,8 @@ impl World {
             if burst_wait > 1 {
                 enemy.mind.volleys[0].1 -= 1;
             } else {
+                self.sound(Sfx::BeetBurst);
+
                 for number in 0..VOLLEY {
                     let degrees = f32::from(number) * 10.0 - 40.0;
 
@@ -359,6 +370,8 @@ impl World {
                 enemy.mind.volleys[1].1 -= 1;
             } else {
                 let turn = self.rng.between(-STREAM_SPREAD, STREAM_SPREAD).to_radians();
+
+                self.sound(Sfx::BeetShot);
 
                 self.arena
                     .scene
@@ -447,6 +460,8 @@ impl World {
             );
         let to = self.inside(to);
 
+        self.sound(Sfx::CrystalToss);
+
         let crystal = self.summon(Species::ToxicCrystal, enemy.position, None);
 
         Self::take_off(crystal, to);
@@ -460,6 +475,8 @@ impl World {
         enemy.pose = Pose::Attack;
 
         if tick == 0 {
+            self.sound(Sfx::CrystalRing);
+
             for number in 0..=8_u8 {
                 let turn = std::f32::consts::FRAC_PI_4 * f32::from(number);
                 let at = self.inside(enemy.position + Vec2::from_angle(turn) * RING_RADIUS);
@@ -517,8 +534,10 @@ impl World {
 
         enemy.mind.goal = enemy.mind.goal.lerp(end, follow);
 
-        if super::ai::crosses(self.body.at(prey.position), from, enemy.mind.goal) {
-            self.hurt_player(prey.id, 1);
+        if super::ai::crosses(self.body.at(prey.position), from, enemy.mind.goal)
+            && self.hurt_player(prey.id, 1)
+        {
+            self.sound(Sfx::GuardianLaserFire);
         }
 
         self.arena.scene.beams.push(Beam {

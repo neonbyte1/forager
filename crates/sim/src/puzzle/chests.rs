@@ -2,6 +2,7 @@
 //! obliterator does to puzzle objects.
 
 use super::{BRAZIER, EYE, MONOLITH, RECEPTOR, SOCKET, STATUE, land_centre};
+use crate::Sfx;
 use crate::map::{Area, Biome};
 use crate::{Change, DIG_SPOT, FROZEN_SMALL, Object, Vec2, World, dungeon, loot};
 
@@ -82,6 +83,11 @@ impl World {
         }
 
         self.count_chest();
+        self.sound(if chest.name == CHEST {
+            Sfx::ChestOpen
+        } else {
+            Sfx::SmallChestOpen
+        });
         self.map.remove(chest.id);
         self.changes.push(Change::Removed(chest.id));
 

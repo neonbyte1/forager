@@ -3,6 +3,7 @@
 //! with each visit, but for the chests opened and the walls broken, which the save
 //! keeps.
 
+use crate::Sfx;
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{Vec2, vec2};
@@ -555,6 +556,7 @@ impl World {
         }
 
         self.switch(pillar.id, LANTERN_DOWN);
+        self.sound(Sfx::PillarDown);
 
         let room = self.map.region(pillar.position);
         let pillars: Vec<(u32, u8)> = self
@@ -571,12 +573,14 @@ impl World {
 
         if self.riddles.progress[TEMPLE_PILLARS] == TEMPLE_COUNT {
             self.riddles.progress[TEMPLE_PILLARS] = TEMPLE_DONE;
+            self.sound(Sfx::Secret);
             self.chest_row(room.min, PILLAR_CHESTS);
 
             return;
         }
 
         self.riddles.progress[TEMPLE_PILLARS] = TEMPLE_MISSED;
+        self.sound(Sfx::PillarFail);
 
         for (id, _) in pillars {
             self.switch(id, 0);
@@ -592,6 +596,7 @@ impl World {
             MIRROR => self.turn_mirror(object.id),
             LANTERN => {
                 self.switch(object.id, 1);
+                self.sound(Sfx::Torch);
             }
             _ => {}
         }

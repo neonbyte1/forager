@@ -1,9 +1,11 @@
 use forager_sim::{
     Area, Bomb, Change, Clock, Dirt, Enemy, Inventory, Kind, MAP_TILES, Map, Object, Riddle, Scene,
-    Shot, ShotKind, Species, Tile, Upkeep, World, vec2,
+    Sfx, Shot, ShotKind, Species, Tile, Upkeep, World, vec2,
 };
 
-use super::{ClientMessage, FightData, ServerMessage, WireChange, WorldData, decode, encode};
+use super::{
+    ClientMessage, FightData, ServerMessage, WireChange, WorldData, decode, encode, heard,
+};
 
 fn overworld() -> Map {
     let mut tiles = vec![Tile::default(); MAP_TILES * MAP_TILES];
@@ -216,4 +218,14 @@ fn what_puzzles_keep_arrives_and_nonsense_is_refused() {
     let lost = Change::Moved(4, vec2(f32::NAN, 0.0));
 
     assert!(WireChange::from(&lost).into_change().is_none());
+}
+
+#[test]
+fn every_sound_crosses_the_wire_and_nothing_else_does() {
+    let ServerMessage::Sounds(numbers) = ServerMessage::sounds(Sfx::ALL) else {
+        panic!("not a sound message");
+    };
+
+    assert!(heard(&numbers).eq(Sfx::ALL.iter().copied()));
+    assert_eq!(heard(&[u8::MAX]).count(), 0);
 }

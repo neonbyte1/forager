@@ -1,5 +1,6 @@
 //! What moves or can be taken: boss keys, minecarts, fire turrets and fairies.
 
+use crate::Sfx;
 use glam::{Vec2, vec2};
 
 use super::plan::{DOWN, LEFT, Plan, RIGHT, UP, plan};
@@ -86,6 +87,7 @@ impl World {
                     door: None,
                 },
             );
+            self.sound(Sfx::KeyPickup);
         }
     }
 
@@ -132,6 +134,7 @@ impl World {
                 self.dungeon.carried.remove(&key.id);
                 self.remove_object(key.id);
                 self.remove_object(door.id);
+                self.sound(Sfx::Secret);
             }
         }
     }
@@ -190,6 +193,7 @@ impl World {
             if blocked {
                 // Back the way it came.
                 ride.bounced = true;
+                self.sound(Sfx::PillarFail);
                 ride.next = if ride.onward {
                     ride.next - 1
                 } else {
@@ -298,6 +302,7 @@ impl World {
                         _ => Vec2::ZERO,
                     };
 
+                    self.sound(Sfx::Fireball);
                     self.hurl(
                         ShotKind::Fireball,
                         turret.position + way * MUZZLE,
@@ -328,7 +333,10 @@ impl World {
         let (selected, hp, at) = (found.selected, found.fighter.hp, found.position);
 
         if self.held_item(at, selected) == Some(BOTTLE) && self.use_up(BOTTLE) {
+            self.sound(Sfx::Critter);
+
             if self.stow(BOTTLED_FAIRY, 1) {
+                self.sound_gain(BOTTLED_FAIRY);
             } else {
                 self.drop_item(BOTTLED_FAIRY.to_owned(), 1, at);
             }
@@ -336,6 +344,7 @@ impl World {
             self.report_inventory();
         } else if hp < self.vitals.max_hp {
             self.heal(player, self.vitals.max_hp.div_ceil(2));
+            self.sound(Sfx::Heal);
         } else {
             return;
         }

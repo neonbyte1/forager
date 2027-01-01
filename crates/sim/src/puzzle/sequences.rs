@@ -1,6 +1,7 @@
 //! Puzzles of pressing or hitting things in the right order or pattern: pillars,
 //! lanterns, terminals, braziers, bells and mushrooms.
 
+use crate::Sfx;
 use glam::Vec2;
 
 use super::{
@@ -147,6 +148,7 @@ impl World {
         }
 
         self.switch(pillar.id, down);
+        self.sound(Sfx::PillarDown);
 
         let all = self.group(&pillar.name, pillar.position);
 
@@ -159,6 +161,7 @@ impl World {
         }
 
         self.riddles.progress[entry] = 0;
+        self.sound(Sfx::PillarFail);
 
         for (id, ..) in all {
             self.switch(id, up);
@@ -191,6 +194,11 @@ impl World {
                 };
 
                 self.switch(id, turned);
+                self.sound(if frame == LANTERN_UP {
+                    Sfx::PillarDownHigh
+                } else {
+                    Sfx::PillarDownLow
+                });
             }
         }
 
@@ -222,6 +230,7 @@ impl World {
         }
 
         self.switch(pressed.id, (pressed.frame + 1) % SHAPES);
+        self.sound(Sfx::Terminal);
 
         let mut terminals = self.group(TERMINAL, pressed.position);
 
@@ -239,6 +248,7 @@ impl World {
 
         self.remember(brazier.id, |riddle| riddle.solved = true);
         self.switch(brazier.id, LIT);
+        self.sound(Sfx::Torch);
 
         if self.riddles.progress[BRAZIERS] >= BRAZIER_COUNT {
             return;
@@ -275,6 +285,12 @@ impl World {
             .filter(|&&(_, position, _)| before(position))
             .count();
 
+        self.sound(match number {
+            1 => Sfx::Bell1,
+            2 => Sfx::Bell2,
+            _ => Sfx::Bell3,
+        });
+
         if MELODY.get(usize::from(step)).map(|&bell| usize::from(bell)) != Some(number) {
             self.riddles.progress[BELLS] = 0;
         } else if usize::from(step) + 1 < MELODY.len() {
@@ -295,6 +311,7 @@ impl World {
         }
 
         self.twitch(mushroom.id);
+        self.sound(Sfx::HerbDown);
         self.riddles.struck.insert(mushroom.id);
 
         if RAINBOW_ORDER[step] == mushroom.frame {

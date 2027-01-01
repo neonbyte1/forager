@@ -106,3 +106,4 @@ mod progression;
 mod puzzles;
 mod rest;
 mod rules;
+mod sounds;

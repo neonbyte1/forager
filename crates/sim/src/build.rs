@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use glam::{IVec2, Vec2};
 
+use crate::Sfx;
 use crate::craft::{Job, Station};
 use crate::creation::{ANIMALS, CRITTERS, PEOPLE};
 use crate::gather::{Change, REACH, pointed};
@@ -285,6 +286,7 @@ impl World {
 
         self.report_inventory();
         self.pause(id);
+        self.sound(Sfx::Built);
 
         if self.character.has(skill::BUILDING) && number != BRIDGE {
             let experience =
@@ -494,6 +496,7 @@ impl World {
         };
 
         if placed {
+            self.sound(Sfx::Plant);
             self.use_up(item.key);
             self.report_inventory();
             self.tire_of(player, PLACE_ENERGY);
@@ -587,10 +590,14 @@ impl World {
         }
 
         if self.map.bridged(at) {
+            self.strike_bridge(at);
+
             return Some(true);
         }
 
         let kind = self.map.floor_at(at)?;
+
+        self.sound(Sfx::LiftFloor);
 
         self.map.set_floor(at, None);
         self.changes.push(Change::Floor(at, None));
@@ -607,10 +614,35 @@ impl World {
         Some(false)
     }
 
+    fn strike_bridge(&mut self, at: IVec2) {
+        let centre = (at.as_vec2() + 0.5) * TILE;
+        let half = Vec2::splat(TILE * 0.5);
+        let tile = Area {
+            min: centre - half,
+            max: centre + half,
+        };
+
+        // Nobody standing on it can break it.
+        if self
+            .players
+            .values()
+            .any(|player| tile.overlaps(self.body.at(player.position)))
+        {
+            return;
+        }
+
+        if self.leniency.bridges {
+            return;
+        }
+
+        self.sound(Sfx::HitWood);
+    }
+
     /// Removes a bridge, which leaves what it costs.
     pub(crate) fn break_bridge(&mut self, at: IVec2) {
         self.map.set_bridge(at, false);
         self.changes.push(Change::Bridge(at, false));
+        self.sound(Sfx::BridgeDown);
 
         let position = (at.as_vec2() + 0.5) * TILE;
 

@@ -456,11 +456,13 @@ impl Session {
 
                 let ticks = server.advance(elapsed);
                 let changes = server.take_changes();
+                let sounds = server.take_sounds();
 
                 self.hits.extend(changes.iter().filter_map(hit));
 
                 if let Some(hosting) = hosting {
                     hosting.send_changes(server, &changes);
+                    hosting.send_sounds(&sounds);
 
                     if ticks > 0 {
                         hosting.send_state(server);
@@ -526,6 +528,7 @@ impl Session {
                             continue;
                         }
                         // Nothing plays them yet.
+                        ServerMessage::Sounds(_) => continue,
                         ServerMessage::Zone(world) => {
                             match mirrored(*world, assets) {
                                 Ok(zone) => {
@@ -751,7 +754,10 @@ fn join(code: &str, reach: Reach, game: GameId, assets: &Assets) -> Result<Role>
             bail!("the host's data.win differs from yours")
         }
         ServerMessage::Refused(Refusal::Full) => bail!("the host's world is full"),
-        ServerMessage::State { .. } | ServerMessage::Changes(_) | ServerMessage::Zone(_) => {
+        ServerMessage::State { .. }
+        | ServerMessage::Changes(_)
+        | ServerMessage::Zone(_)
+        | ServerMessage::Sounds(_) => {
             bail!("the host answered out of turn")
         }
     };

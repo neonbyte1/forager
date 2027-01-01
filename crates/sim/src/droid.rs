@@ -1,6 +1,7 @@
 //! Droids: the free ones work around their owner, the others tend a structure. What
 //! they do, how far, how fast and how hard is that of Forager 4.1.9.
 
+use crate::Sfx;
 use crate::combat::{Blow, Species, Weapon};
 use crate::gather::{Drop, breakable, damage};
 use crate::map::{Object, ROOM_OBJECTS};
@@ -132,6 +133,7 @@ impl World {
             self.droids.push(Droid::new(skin, object.position));
             self.assigned = self.assigned.saturating_sub(1);
             self.maintain(structure, |upkeep| upkeep.droid = None);
+            self.sound(Sfx::DroidOut);
         } else {
             if self.droids.is_empty() {
                 return false;
@@ -141,6 +143,7 @@ impl World {
 
             self.assigned = self.assigned.saturating_add(1);
             self.maintain(structure, |upkeep| upkeep.droid = Some(droid.skin));
+            self.sound(Sfx::DroidIn);
         }
 
         true
@@ -406,6 +409,8 @@ impl World {
         droid.position = goal;
         droid.fetching = None;
 
+        let heard = self.sounds.len();
+
         match target {
             Target::Drop(id) => self.collect(id),
             Target::Chest(id) => {
@@ -417,6 +422,8 @@ impl World {
             }
             Target::Object(_) | Target::Enemy(_) => {}
         }
+
+        self.heard_by_droid(heard);
     }
 
     /// Shoots from where the droid is: the blow its owner would deal, and its own.
@@ -456,6 +463,7 @@ impl World {
             Target::Drop(_) | Target::Chest(_) => return,
         }
 
+        self.sound(Sfx::DroidLaser);
         droid.wait = droid.period;
         droid.attacking = ATTACK_TICKS;
         droid.flash = LASER_TICKS;

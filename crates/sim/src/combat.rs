@@ -1,6 +1,7 @@
 //! Fighting: who is in it, what flies between them and what a blow does. The rules are
 //! those of Forager 4.1.9.
 
+use crate::Sfx;
 use crate::mask::{Outline, Shape};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -576,6 +577,14 @@ impl World {
             return;
         }
 
+        self.sounds.push(match enemy.species {
+            Species::ThunderSpirit
+            | Species::ThunderBoss
+            | Species::Watcher
+            | Species::ToxicCrystal
+            | Species::ToxicGuardian => Sfx::RockClang,
+            _ => Sfx::EnemyHit,
+        });
         enemy.health = if blow.weapon == Weapon::Obliterator && !enemy.species.unbreakable() {
             0.0
         } else {
@@ -623,6 +632,7 @@ impl World {
         self.damage_enemy(index, amount, blow);
 
         if self.has_buff(buff::GREEDY) && self.rng.percent(GREEDY_PERCENT) {
+            self.sound(Sfx::CoinSpawn);
             self.drop_item(gather::COIN.to_owned(), 1, at);
         }
     }
@@ -691,7 +701,7 @@ impl World {
         }
 
         self.arena.scene.enemies.append(&mut back);
-        self.restore_room(area);
+        self.unheard(|world| world.restore_room(area));
     }
 
     /// A shot at the players from something that is not an enemy.

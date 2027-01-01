@@ -2,6 +2,7 @@
 //! as long as it does, the barriers and watchers they lead to, and the wires that
 //! show it.
 
+use crate::Sfx;
 use std::collections::BTreeSet;
 
 use super::plan::{Plan, plan};
@@ -59,6 +60,14 @@ impl World {
 
             if powered {
                 lit.insert(receptor.instance);
+            }
+
+            if powered != (receptor.frame == LIT) {
+                self.sound(if powered {
+                    Sfx::ReceptorOn
+                } else {
+                    Sfx::ReceptorOff
+                });
             }
 
             self.switch(receptor.id, if powered { LIT } else { 0 });

@@ -5,6 +5,7 @@
 
 use glam::vec2;
 
+use crate::Sfx;
 use crate::gather::{COIN, Change};
 use crate::registry::{self, Item, ItemType, Structure, Subtype, id};
 use crate::stats::skill;
@@ -265,6 +266,7 @@ impl World {
 
         self.changes.push(change);
         self.changes.push(Change::Inventory(self.inventory.clone()));
+        self.sound(Sfx::CraftAccept);
 
         if let Some(player) = self.players.get_mut(&player) {
             player.swing.left = ORDER_TICKS / TICKS_PER_SECOND;
@@ -373,6 +375,7 @@ impl World {
         };
         let position = object.position;
         let nuclear = object.upkeep.nuclear;
+        let sfx = crate::sound::made_at(&object.name, nuclear);
         let Some(job) = &mut object.job else {
             return;
         };
@@ -392,6 +395,10 @@ impl World {
                 nuclear,
             });
             self.finish(station, ordered, work);
+
+            if let Some(sfx) = sfx {
+                self.sound(sfx);
+            }
         }
 
         if let Some(job) = self
@@ -507,6 +514,14 @@ impl World {
             } else {
                 timer = OUT_OF_FUEL;
             }
+        }
+
+        let was_off = object_timer == OUT_OF_FUEL;
+
+        if supplier.is_some() && was_off {
+            self.sound(Sfx::PowerUp);
+        } else if timer == OUT_OF_FUEL && !was_off {
+            self.sound(Sfx::PowerDown);
         }
 
         if let Some(supplier) = supplier {

@@ -8,7 +8,7 @@ use forager_protocol::{
     ClientMessage, DroidsData, FightData, GameId, PlayerState, Refusal, ServerMessage, VERSION,
     WireChange, WorldData, encode,
 };
-use forager_sim::{Area, Change, Command, PlayerId, Vec2, vec2};
+use forager_sim::{Area, Change, Command, PlayerId, Sfx, Vec2, vec2};
 
 use crate::Server;
 
@@ -242,6 +242,22 @@ impl Hosting {
 
             sent
         });
+    }
+
+    /// Lets every guest hear what happened. Missing one is not worth a connection.
+    pub fn send_sounds(&self, sounds: &[Sfx]) {
+        if self.guests.is_empty() || sounds.is_empty() {
+            return;
+        }
+
+        let Ok(bytes) = encode(&ServerMessage::sounds(sounds)) else {
+            return;
+        };
+        let bytes: Arc<[u8]> = bytes.into();
+
+        for guest in self.guests.values() {
+            let _ = guest.outbox.send(bytes.clone());
+        }
     }
 
     /// Tells every guest where everybody is, and what fights around them.

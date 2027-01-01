@@ -1,6 +1,7 @@
 //! Enemies that keep their distance or stand where they are: thunder spirits,
 //! watchers, spikes, wizrobs, floating skulls and the demon boss.
 
+use crate::Sfx;
 use crate::mask::Shape;
 use glam::Vec2;
 
@@ -136,6 +137,7 @@ impl World {
             enemy.mind.rest = if boss { BOSS_DASHES * phase } else { DASHES };
             enemy.mind.third = 0;
             enemy.mind.struck = false;
+            self.sound(Sfx::SpiritDash);
         }
 
         enemy.mind.left = enemy.mind.left.saturating_sub(1);
@@ -162,6 +164,7 @@ impl World {
                     );
                 enemy.flash = DASH_FLASH;
                 enemy.mind.struck = false;
+                self.sound(Sfx::SpiritRecoil);
 
                 if boss {
                     self.call_help(enemy);
@@ -232,6 +235,10 @@ impl World {
         }
 
         enemy.mind.clock = charge;
+
+        if enemy.pose != Pose::Attack {
+            self.sound(Sfx::WatcherFired);
+        }
 
         enemy.pose = Pose::Attack;
         self.gaze(enemy, prey);
@@ -337,6 +344,10 @@ impl World {
                 .values()
                 .any(|player| area.gap(self.body.at(player.position)) <= SPIKE_REACH);
 
+            if raised && self.arena.scene.enemies[index].pose != Pose::Attack {
+                self.sound(Sfx::Spikes);
+            }
+
             self.arena.scene.enemies[index].pose = if raised { Pose::Attack } else { Pose::Idle };
 
             if !raised {
@@ -371,6 +382,10 @@ impl World {
             });
 
             if u8::from(raised) != frame {
+                if raised {
+                    self.sound(Sfx::Spikes);
+                }
+
                 self.switch(id, u8::from(raised));
             }
 
@@ -419,6 +434,8 @@ impl World {
         let from = enemy.position + vec2(WIZROB_HAND.x * side, WIZROB_HAND.y);
         let way = (prey.position - from).normalize_or_zero();
 
+        self.sound(Sfx::IceBolt);
+
         for degrees in FAN {
             let turned = Vec2::from_angle(degrees.to_radians()).rotate(way);
 
@@ -455,6 +472,8 @@ impl World {
                 let aim = (prey.position - from).normalize_or_zero();
                 let turn = self.rng.between(-BURST_SPREAD, BURST_SPREAD).to_radians();
                 let speed = self.rng.between(BURST_SPEED.0, BURST_SPEED.1);
+
+                self.sound(Sfx::IceBolt);
 
                 self.arena.scene.shots.push(Shot::hostile(
                     ShotKind::IceBolt,
@@ -507,6 +526,7 @@ impl World {
         for number in 0..SKULL_FIRES {
             let turn = std::f32::consts::TAU * f32::from(number) / f32::from(SKULL_FIRES);
 
+            self.sounds.push(Sfx::Fireball);
             self.arena.scene.shots.push(Shot::enemy_fire(from, turn));
         }
     }
@@ -533,6 +553,7 @@ impl World {
 
         enemy.mind.rest = FIRST_YELL;
         enemy.pose = Pose::Attack;
+        self.sound(Sfx::DemonYell);
 
         let side = if prey.position.x < enemy.position.x {
             -1.0
@@ -566,6 +587,8 @@ impl World {
 
         enemy.mind.stage = Stage::Attack;
         // It goes to pieces as a rock does, and bursts.
+        self.sound(Sfx::RockDown);
+        self.sound(Sfx::CrystalBurst);
 
         let shards = self.rng.range(6, 10);
         let offset = self.rng.between(-35.0, 35.0);

@@ -1,6 +1,7 @@
 //! What is in the way and how it goes: breakable walls, vines, ice and doors. Also
 //! what fire lights.
 
+use crate::Sfx;
 use glam::{Vec2, vec2};
 
 use super::plan::{Plan, plan};
@@ -63,6 +64,7 @@ impl World {
                 self.dungeon.finds.secrets.retain(|&left| left != instance);
             }
 
+            self.sound(Sfx::Secret);
             self.remove_object(wall.id);
         }
     }
@@ -98,6 +100,7 @@ impl World {
             object.riddle.burn -= 1;
 
             if object.riddle.burn == 0 {
+                self.sound(Sfx::Secret);
                 self.remove_object(vine.id);
             }
         }
@@ -127,6 +130,7 @@ impl World {
 
             if burnt(self.impacts(), brazier.area, true) || self.scorched(brazier.area) {
                 self.switch(brazier.id, LIT);
+                self.sound(Sfx::Torch);
 
                 if brazier.thing == Thing::Brazier {
                     lit_now = Some(brazier.position);
@@ -145,6 +149,7 @@ impl World {
             let corner = self.corner_of(at);
 
             self.riddles.progress[FIRE_BRAZIERS] = 1;
+            self.sound(Sfx::Secret);
             self.chest_row(corner, BRAZIER_CHESTS);
         }
     }
@@ -228,6 +233,7 @@ impl World {
 
         if *ticks >= OPENING_TICKS {
             self.dungeon.opening.remove(&door);
+            self.sound(Sfx::Secret);
             self.remove_object(door);
         }
     }

@@ -4,7 +4,7 @@
 use crate::gather::Change;
 use crate::gear;
 use crate::stats::skill;
-use crate::{PlayerId, TICKS_PER_SECOND, World};
+use crate::{PlayerId, Sfx, TICKS_PER_SECOND, World};
 
 /// How many buffs the game knows; the save keeps a time for each.
 pub const BUFFS: usize = 21;
@@ -275,6 +275,7 @@ impl World {
         }
 
         let mut refilled = false;
+        let before = self.vitals.level;
         let vitals = &mut self.vitals;
 
         vitals.experience += gained.round_ties_even();
@@ -293,6 +294,10 @@ impl World {
                 vitals.energy = vitals.max_energy;
                 vitals.energy_gain = 0.0;
             }
+        }
+
+        if self.vitals.level > before {
+            self.sound(Sfx::LevelUp);
         }
 
         if refilled {

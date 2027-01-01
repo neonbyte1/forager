@@ -1,6 +1,7 @@
 //! Obelisks and shrines, and what the shrine boons do at once. Times and amounts are
 //! those of Forager 4.1.9.
 
+use crate::Sfx;
 use crate::gather::Change;
 use crate::map::{LANDS, Object, Upkeep};
 use crate::stats::skill;
@@ -46,6 +47,8 @@ impl World {
         };
 
         self.grant(id, OBELISK_SECONDS);
+        self.sound(Sfx::PillarDown);
+        self.sound(Sfx::NewBuff);
 
         true
     }
@@ -56,6 +59,8 @@ impl World {
         if shrine.upkeep.cooldown > 0 {
             return false;
         }
+
+        self.sound(Sfx::UseStructure);
 
         if shrine.upkeep.offer.is_some() {
             return true;
@@ -130,6 +135,7 @@ impl World {
         };
 
         self.grant(usize::from(boon), seconds);
+        self.sound(Sfx::ShrineBoon);
 
         match usize::from(boon) {
             buff::SCHOLAR => self.scatter_scrolls(at),

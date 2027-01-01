@@ -1,6 +1,6 @@
 //! Hearts of each player: being hurt, rolling out of the way, dying and coming back.
 
-use crate::{PlayerId, Vec2, World};
+use crate::{PlayerId, Sfx, Vec2, World};
 
 const SAFE_TICKS: u16 = 120;
 const ROLL_SAFE_TICKS: u16 = 18;
@@ -63,6 +63,7 @@ impl World {
         fighter.roll_way = toward.and_then(Vec2::try_normalize);
         fighter.roll_rest = ROLL_REST_TICKS;
         fighter.safe = fighter.safe.saturating_add(ROLL_SAFE_TICKS);
+        self.sound(Sfx::Roll);
     }
 
     /// Takes hearts from a player unless they are safe or dodge. Says whether it did.
@@ -91,12 +92,16 @@ impl World {
         let hp = fighter.hp;
 
         if dodgeable && dodge > 0 && self.rng.between(0.0, 100.0) <= dodge as f32 {
+            self.sound(Sfx::Dodge);
+
             return false;
         }
 
         if let Some(player) = self.players.get_mut(&id) {
             player.fighter.safe = SAFE_TICKS;
         }
+
+        self.sound(Sfx::Hurt);
 
         let left = hp.saturating_sub(hearts);
 
@@ -145,6 +150,8 @@ impl World {
     /// No hearts are left: a bottled fairy helps, else the player is out for a while.
     fn fall(&mut self, id: PlayerId) {
         if self.release_fairy(id, FAIRY) {
+            self.sound(Sfx::FairyHeal);
+
             return;
         }
 

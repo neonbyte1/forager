@@ -4,8 +4,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use forager_net::{Identity, Link, Reach};
-use forager_protocol::{ClientMessage, GameId, Refusal, ServerMessage, VERSION, WireChange};
-use forager_sim::{Area, Enemy, Map, Room, Scene, Species, TICK, Vec2, vec2};
+use forager_protocol::{ClientMessage, GameId, Refusal, ServerMessage, VERSION, WireChange, heard};
+use forager_sim::{Area, Enemy, Map, Room, Scene, Sfx, Species, TICK, Vec2, vec2};
 
 use super::{Hosting, MAX_GUESTS};
 use crate::Server;
@@ -149,6 +149,28 @@ fn a_guest_learns_of_dropped_items() {
 
         heard
     });
+}
+
+#[test]
+fn a_guest_hears_what_the_host_does() {
+    let (mut server, mut hosting) = hosted();
+    let (mut link, _) = join(&mut server, &mut hosting, VERSION, GAME);
+
+    hosting.send_sounds(&[Sfx::Secret, Sfx::TreeDown]);
+
+    let mut got = Vec::new();
+
+    run_until(&mut server, &mut hosting, |_, _| {
+        while let Some(message) = link.poll() {
+            if let ServerMessage::Sounds(numbers) = message {
+                got.extend(heard(&numbers));
+            }
+        }
+
+        !got.is_empty()
+    });
+
+    assert_eq!(got, [Sfx::Secret, Sfx::TreeDown]);
 }
 
 #[test]

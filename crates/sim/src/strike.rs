@@ -1,7 +1,9 @@
 //! Blows with a tool, and what breaking something brings.
 
 use crate::map::{Kind, Object};
-use crate::{Change, PlayerId, SWING_ENERGY, Vec2, World, buff, gather, loot, natural, stats};
+use crate::{
+    Change, PlayerId, SWING_ENERGY, Vec2, World, buff, gather, loot, natural, sound, stats,
+};
 
 /// Experience of a plant's level obelisk and of the mining and lumberjacking ones.
 const OBELISK_EXPERIENCE: f32 = 1.5;
@@ -115,6 +117,14 @@ impl World {
     /// Takes health from an object, breaking it once none is left. `by_player` says
     /// whether a player's tool did it. Says whether it broke.
     pub(crate) fn damage_object(&mut self, index: usize, force: f32, by_player: bool) -> bool {
+        // Blows of nobody's, such as a falling star's, are not heard.
+        if force > 0.0
+            && force.is_finite()
+            && let Some(hit) = sound::hit_of(&self.map.objects()[index])
+        {
+            self.sound(hit);
+        }
+
         let object = self.map.object_mut(index);
 
         object.health -= force;
@@ -145,6 +155,8 @@ impl World {
         );
         // What nobody's tool broke comes by itself only with automation.
         let collect = !by_player && self.character.has(stats::skill::AUTOMATION);
+
+        self.sound_fall(id, &loot);
 
         for (item, count) in loot {
             self.scatter(item, count, position, None, collect);

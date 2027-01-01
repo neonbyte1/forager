@@ -1,6 +1,7 @@
 //! What a thing is like when it turns up: health, experience and picture, as the
 //! creation code of each object in Forager 4.1.9 sets them.
 
+use crate::Sfx;
 use crate::combat::Species;
 use crate::gather::{Change, DIG_SPOT};
 use crate::map::{Biome, Kind, Object};
@@ -256,6 +257,17 @@ impl World {
 
         if structure {
             self.furnish_structure(id);
+        }
+
+        if crate::sound::is_resource(name) {
+            self.sound(Sfx::ResourceSpawn);
+        } else if crate::sound::is_chest(name) {
+            self.sound(Sfx::ChestSpawn);
+
+            // Only the big chest falls in, and is heard landing.
+            if name == crate::CHEST {
+                self.sound(Sfx::ChestDrop);
+            }
         }
 
         if grows {

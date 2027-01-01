@@ -1,6 +1,7 @@
 //! Enemies that walk: skeletons, archers and demons that find their way to what they
 //! are after, boars that charge and slimes that jump.
 
+use crate::Sfx;
 use glam::Vec2;
 
 use super::ai::{Prey, Stage, Target};
@@ -228,6 +229,8 @@ impl World {
         enemy.facing_left = to.x < enemy.position.x;
 
         if enemy.species == Species::Archer {
+            self.sound(Sfx::SkeletonAttack);
+
             let from = enemy.centre();
             let way = (to - from).normalize_or_zero();
 
@@ -238,6 +241,12 @@ impl World {
                 damage,
             ));
         } else if reached {
+            self.sound(if enemy.species == Species::Demon {
+                Sfx::DemonAttack
+            } else {
+                Sfx::SkeletonAttack
+            });
+
             match enemy.mind.target {
                 Target::Player(id) => {
                     self.hurt_player(id, damage);
@@ -275,6 +284,11 @@ impl World {
             enemy.mind.rest = enemy.mind.cooldown;
             enemy.mind.velocity = way * speed * CHARGE_SPEED;
             enemy.mind.struck = false;
+            self.sound(if undead {
+                Sfx::UndeadCharge
+            } else {
+                Sfx::BoarCharge
+            });
 
             return;
         }
@@ -350,8 +364,12 @@ impl World {
         enemy.mind.rest = enemy.mind.rest.saturating_sub(1);
 
         if enemy.mind.stage == Stage::Jump {
-            if Self::leap(enemy, 1.0, JUMP_HEIGHT) && self.touches(enemy.shape(), prey.id) {
-                self.hurt_player(prey.id, enemy.damage());
+            if Self::leap(enemy, 1.0, JUMP_HEIGHT) {
+                self.sound(Sfx::SlimeLand);
+
+                if self.touches(enemy.shape(), prey.id) {
+                    self.hurt_player(prey.id, enemy.damage());
+                }
             }
 
             return;
@@ -359,6 +377,7 @@ impl World {
 
         if enemy.mind.rest == 0 && prey.gap <= SLIME_AGGRO {
             Self::take_off(enemy, prey.position);
+            self.sound(Sfx::SlimeJump);
             enemy.mind.left = enemy.mind.cooldown + self.rng.range(0, 30);
             enemy.mind.rest = enemy.mind.cooldown;
 

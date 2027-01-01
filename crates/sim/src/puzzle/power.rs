@@ -1,6 +1,7 @@
 //! Receptors, which beams, the thunderbound and, in the desert tower, electric
 //! cubes charge, and the cubes that are pushed and pulled there.
 
+use crate::Sfx;
 use std::collections::BTreeMap;
 
 use glam::Vec2;
@@ -50,6 +51,7 @@ fn slowed(speed: f32) -> f32 {
 impl World {
     /// Sends a cube away from `from`.
     pub(super) fn push(&mut self, from: Vec2, cube: &Object) {
+        self.sound(Sfx::ElectricHit);
         self.impel(from, cube, PUSH_SPEED);
     }
 
@@ -64,6 +66,8 @@ impl World {
             return;
         };
         let velocity = self.impel(from, cube, -PULL_SPEED);
+
+        self.sound(Sfx::UseStructure);
 
         if let Some(player) = self.players.get_mut(&player) {
             player.velocity = velocity.signum() * velocity.abs().min(Vec2::splat(PULL_STEP));
@@ -232,6 +236,14 @@ impl World {
 
             let lit = *powered || receptor.riddle.solved;
 
+            if lit != (receptor.frame == LIT) {
+                self.sound(if lit {
+                    Sfx::ReceptorOn
+                } else {
+                    Sfx::ReceptorOff
+                });
+            }
+
             self.switch(id, if lit { LIT } else { DARK });
 
             let Some((number, room)) = self
@@ -270,11 +282,17 @@ impl World {
         if powered && !self.riddles.paying.contains_key(&id) {
             self.riddles.paying.insert(id, PAYING_TICKS);
             self.switch(id, LIT);
+            self.sound(Sfx::ReceptorOn);
 
             return;
         }
 
         let Some(left) = self.riddles.paying.get_mut(&id) else {
+            // Lit when the game was saved, before it paid.
+            if receptor.frame != DARK {
+                self.sound(Sfx::ReceptorOff);
+            }
+
             self.switch(id, DARK);
 
             return;

@@ -1,6 +1,7 @@
 //! What players hurt with: sword, pickaxe, bow, rods, bombs and what buffs add.
 //! Reaches, costs and timings are those of Forager 4.1.9.
 
+use crate::Sfx;
 use crate::mask::Shape;
 use std::collections::BTreeMap;
 
@@ -36,6 +37,8 @@ const FREEZE_TICKS: u16 = 240;
 const PICKAXE_BURN: u16 = 300;
 /// Ticks of drawing before an arrow flies, and the most a draw counts.
 const DRAW_TICKS: u16 = 30;
+/// A drawn bow clicks here, and once more when it can be drawn no further.
+const CHARGED_TICKS: u16 = 24;
 const MOST_DRAW: u16 = 90;
 const ARROW_SPEED: f32 = 6.0;
 /// Degrees off the aim of the extra arrows of the archery skill.
@@ -296,6 +299,7 @@ impl World {
             }
 
             if freezes && enemy.species != Species::Spikes && self.rng.percent(PERK_PERCENT) {
+                self.sounds.push(Sfx::Freeze);
                 self.arena.scene.enemies[index].frozen = FREEZE_TICKS;
             }
 
@@ -318,6 +322,22 @@ impl World {
         } else {
             damage
         };
+
+        // A sword that cuts what grows also rings on what it cannot harm.
+        if cuts_growth {
+            let rung: Vec<Sfx> = self
+                .map
+                .objects()
+                .iter()
+                .filter(|object| object.structure.is_some() || !gather::breakable(object))
+                .filter(|object| !super::victims::is_animal(object) && blade.cuts(object.shape()))
+                .filter_map(crate::sound::hit_of)
+                .collect();
+
+            for sfx in rung {
+                self.sound(sfx);
+            }
+        }
 
         for object in struck {
             let Some(index) = self.map.objects().iter().position(|o| o.id == object) else {
@@ -388,6 +408,8 @@ impl World {
             return;
         }
 
+        self.sound(Sfx::PoisonShot);
+
         for degrees in VENOM_ANGLES {
             let turned = Vec2::from_angle(degrees.to_radians()).rotate(way);
 
@@ -402,6 +424,7 @@ impl World {
 
     /// A fireball of no rod.
     pub(crate) fn fireball(&mut self, from: Vec2, way: Vec2, blow: Blow) {
+        self.sound(Sfx::Fireball);
         self.arena.scene.shots.push(Shot::friendly(
             ShotKind::Fireball,
             // Out from under the thrower.
@@ -505,6 +528,10 @@ impl World {
     /// Lets go of a drawn bow without shooting.
     pub fn slacken(&mut self, id: PlayerId) {
         if let Some(player) = self.players.get_mut(&id) {
+            if player.fighter.draw > 0 {
+                self.sounds.push(Sfx::BowRelease);
+            }
+
             player.fighter.draw = 0;
         }
     }
@@ -521,12 +548,23 @@ impl World {
         if held {
             if stocked && fighter.draw < MOST_DRAW {
                 fighter.draw += 1;
+
+                match fighter.draw {
+                    1 => self.sounds.push(Sfx::BowDraw),
+                    CHARGED_TICKS => self.sounds.push(Sfx::BowCharged),
+                    MOST_DRAW => self.sounds.push(Sfx::BowFull),
+                    _ => {}
+                }
             }
 
             return;
         }
 
         let drawn = std::mem::take(&mut fighter.draw);
+
+        if drawn > 0 {
+            self.sounds.push(Sfx::BowRelease);
+        }
 
         if drawn < DRAW_TICKS || !stocked {
             return;
@@ -556,6 +594,7 @@ impl World {
         for &degrees in spread {
             let turned = Vec2::from_angle(degrees.to_radians()).rotate(way);
 
+            self.sounds.push(Sfx::Arrow);
             self.arena
                 .scene
                 .shots
@@ -586,6 +625,11 @@ impl World {
 
         let way = Self::towards(from, aim);
         let angles: &[f32] = if storm { &STORM_ANGLES } else { &[0.0] };
+
+        // Heard once for as long as the button is held.
+        if !fighter.shining {
+            self.sounds.push(Sfx::ThunderRod);
+        }
 
         self.drain(id, self.vitals.max_energy * THUNDER_ENERGY_SHARE);
 
@@ -693,6 +737,7 @@ impl World {
         match kind {
             RodKind::Ice => {
                 self.tire_of(id, ICE_ENERGY);
+                self.sound(Sfx::IceBolt);
 
                 if upgraded {
                     for degrees in [0.0].into_iter().chain(BLIZZARD_ANGLES) {
@@ -724,6 +769,8 @@ impl World {
                     let turned = Vec2::from_angle(degrees.to_radians()).rotate(way);
                     let top = self.rng.between(ROD_FIRE_SPEED.0, ROD_FIRE_SPEED.1);
 
+                    self.sound(Sfx::Fireball);
+
                     self.arena.scene.shots.push(Shot::rod_fire(
                         from + turned * FIRE_MUZZLE,
                         turned,
@@ -754,6 +801,8 @@ impl World {
     /// A skeleton as hostile as any, which stays for good.
     fn raise_for_rod(&mut self, at: Vec2) {
         let big = self.rng.percent(NECRO_BIG_PERCENT);
+
+        self.sound(Sfx::Summon);
 
         self.raise(Species::Skeleton, at, big);
     }

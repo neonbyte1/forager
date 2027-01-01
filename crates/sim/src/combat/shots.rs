@@ -1,6 +1,7 @@
 //! What flies, explodes, burns, freezes and zaps. Speeds and amounts are those of
 //! Forager 4.1.9.
 
+use crate::Sfx;
 use crate::map::Kind;
 use crate::mask::Shape;
 use glam::Vec2;
@@ -320,6 +321,7 @@ impl World {
     }
 
     pub(crate) fn place_bomb(&mut self, position: Vec2, emp: bool) {
+        self.sound(Sfx::BombPlace);
         self.arena.scene.bombs.push(Bomb::new(position, emp));
     }
 
@@ -452,6 +454,7 @@ impl World {
             }
         }
 
+        self.sound(Sfx::Explosion);
         self.arena.scene.blasts.push(Blast {
             position: at,
             radius,
@@ -549,7 +552,14 @@ impl World {
                 false
             }
             ShotKind::Beet | ShotKind::Toxin => {
-                self.struck_player(shot, at) || self.stopping(at).is_some_and(|object| object.solid)
+                let spent = self.struck_player(shot, at)
+                    || self.stopping(at).is_some_and(|object| object.solid);
+
+                if spent && shot.kind == ShotKind::Toxin {
+                    self.sound(Sfx::ToxinHit);
+                }
+
+                spent
             }
             ShotKind::Boomerang => false,
             ShotKind::Siege | ShotKind::NuclearSiege => self.siege_hits(shot),
@@ -645,6 +655,9 @@ impl World {
             let force = self.blow_force(index, force);
 
             self.damage_object(index, force, true);
+        } else if let Some(hit) = crate::sound::hit_of(object) {
+            // What takes no harm is still heard.
+            self.sound(hit);
         }
 
         true
@@ -662,6 +675,7 @@ impl World {
             let enemy = &mut self.arena.scene.enemies[index];
 
             if shot.tier >= tier_of(CRYSTAL_BOW) {
+                self.sounds.push(Sfx::Freeze);
                 enemy.frozen = ICE_FREEZE;
             }
 
@@ -775,6 +789,7 @@ impl World {
         } else if let Some(index) = self.enemy_near(shot) {
             let enemy = &mut self.arena.scene.enemies[index];
 
+            self.sounds.push(Sfx::Freeze);
             enemy.frozen = ICE_FREEZE;
 
             if let Some(by) = shot.blow.by {
@@ -796,6 +811,7 @@ impl World {
             let holder = shot.blow.by.or_else(|| self.players.keys().next().copied());
             let force = holder.map_or(0.0, |id| self.damage_of(id));
 
+            self.sound(Sfx::Freeze);
             self.freeze_object(id, ICE_FREEZE);
             self.strike_object(index, force);
         }
@@ -859,6 +875,7 @@ impl World {
             {
                 enemy.poisoned = VENOM_POISON;
                 enemy.mind.hurt_by = by;
+                self.sounds.push(Sfx::PoisonHit);
             }
         }
 
@@ -929,6 +946,8 @@ impl World {
         let caught = returning && from.distance(home) <= speed.max(HIT_SLACK);
 
         if caught {
+            self.sounds.push(Sfx::BoneCatch);
+
             let rest = self.rng.range(BONE_REST.0, BONE_REST.1);
             let mind = &mut self.arena.scene.enemies[king].mind;
 

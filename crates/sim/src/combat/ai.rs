@@ -1,6 +1,7 @@
 //! What every enemy shares: its memory, whom it sees, how it moves and what burns,
 //! freezes and poisons it. Behaviour is that of Forager 4.1.9.
 
+use crate::Sfx;
 use crate::mask::Shape;
 use glam::Vec2;
 
@@ -495,6 +496,10 @@ impl World {
         let mut enemy = self.enemy_at(species, position);
 
         enemy.zone = zone;
+
+        if species == Species::Demon {
+            self.sound(Sfx::DemonSpawn);
+        }
 
         let index = self.arena.scene.enemies.len();
 

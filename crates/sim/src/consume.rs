@@ -6,7 +6,7 @@ use crate::map::Area;
 use crate::registry::{self, Subtype};
 use crate::stats::{Character, skill};
 use crate::vitals::{Vitals, buff};
-use crate::{PlayerId, TILE, Vec2, World, vec2};
+use crate::{PlayerId, Sfx, TILE, Vec2, World, vec2};
 
 const POTION_SECONDS: u16 = 300;
 /// Experience a potion gives with the spellbind skill.
@@ -181,6 +181,18 @@ impl World {
 
         if !self.can_consume(id, item) || !self.use_up(item) {
             return;
+        }
+
+        match effect(item) {
+            Some(Effect::Eat(..)) if item == FAIRY => self.sound(Sfx::FairyHeal),
+            Some(Effect::Eat(..)) => self.sound(Sfx::Eat),
+            Some(Effect::Drink(_)) => {
+                self.sound(Sfx::Drink);
+                self.sound(Sfx::NewBuff);
+            }
+            Some(Effect::Read(_)) => self.sound(Sfx::Scroll),
+            Some(Effect::Summon(_)) => self.sound(Sfx::Sigil),
+            None => {}
         }
 
         match effect(item) {

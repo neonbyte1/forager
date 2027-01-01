@@ -3,6 +3,7 @@
 
 use glam::{IVec2, Vec2};
 
+use crate::Sfx;
 use crate::gather::Change;
 use crate::map::{Biome, LAND_TILES, LANDS, MAP_TILES, TILE, Tile};
 use crate::progress::Progress;
@@ -319,7 +320,8 @@ impl World {
 
         self.inventory.coins -= f64::from(offer.price);
         self.report_inventory();
-        self.spawn_land(column, row, offer.biome);
+        self.sound(Sfx::BuyLand);
+        self.unheard(|world| world.spawn_land(column, row, offer.biome));
         self.request_save();
 
         true
@@ -333,7 +335,7 @@ impl World {
 
         let (column, row) = START;
 
-        self.spawn_land(column, row, Biome::of_land(column, row));
+        self.unheard(|world| world.spawn_land(column, row, Biome::of_land(column, row)));
 
         true
     }
