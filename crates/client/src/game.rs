@@ -39,7 +39,7 @@ use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
 use crate::skill_grid::SkillGrid;
 use crate::status::Status;
-use crate::story::{FeatList, SignBox, StoryUi};
+use crate::story::{FeatList, SignBox, StoryUi, museum};
 use crate::{Shell, hear};
 
 pub mod screens;
@@ -410,6 +410,10 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                         shift.y += 1.0 + turn.sin() as f32;
                     }
 
+                    if let Some(lift) = museum::lift(world, object) {
+                        shift.y += lift;
+                    }
+
                     let alpha = story
                         .looks
                         .alpha(object, world, &players, see_through, elapsed);
@@ -418,7 +422,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                         &mut scenery,
                         gui.assets,
                         (object, alpha, dancing == Some(object.id)),
-                        &story,
+                        (world, &story),
                         (shift, view, scale, now),
                     ) {
                         continue;
@@ -552,6 +556,11 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             elapsed,
         );
         draw_jobs(&mut gui, &shell.strings, map, shaken);
+        museum::showcases(&mut gui, world, shaken);
+
+        for object in map.objects().iter().filter(|o| o.name == "objMuseum") {
+            museum::glow(&mut gui, world, object, shaken);
+        }
 
         story
             .looks

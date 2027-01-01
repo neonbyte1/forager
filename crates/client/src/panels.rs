@@ -13,7 +13,7 @@ use crate::hud::CHALK;
 use crate::input::{self, action};
 use crate::lui;
 use crate::player_menu::Order;
-use crate::story::{FeatList, SignBox, trader};
+use crate::story::{FeatList, SignBox, museum, trader};
 use crate::strings::Strings;
 
 const SLOT_SPRITE: &str = "sprInventorySlot";
@@ -72,6 +72,11 @@ pub enum Screen {
     /// Forced: an orb that is used has to be spent.
     Orb,
     Fuel(u32),
+    /// A museum bundle's, with the seconds it has been open.
+    Donate {
+        bundle: u8,
+        age: f32,
+    },
     Trader {
         trader: u32,
         age: f32,
@@ -337,6 +342,11 @@ impl Panel {
                 true
             }
             Screen::Orb => orb_screen(gui, strings, world, orders),
+            Screen::Donate { bundle, age } => {
+                *age += elapsed;
+
+                museum::donate_screen(gui, strings, world, *bundle, *age, orders)
+            }
             Screen::Trader { trader: id, age } => {
                 *age += elapsed;
 

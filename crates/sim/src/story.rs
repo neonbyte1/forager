@@ -10,6 +10,7 @@ use crate::{Object, PlayerId, Sfx, Vec2, World};
 
 pub(crate) use self::feats::feat;
 pub use self::feats::{FEATS, Feats};
+pub use self::museum::{BUNDLE_SLOTS, BundleState, MUSEUM_BUNDLE};
 pub use self::rooms::{BOOKCASE, FAIRY_POND, SIGNPOST_LETTERS, WARDROBE};
 pub(crate) use self::talk::GIANT_CRYSTAL;
 pub use self::talk::{GHOST_SIGHT, HOP_FROG, TRIVIA_LAST_ROUND};
@@ -19,6 +20,7 @@ mod barks;
 mod collecting;
 mod feats;
 mod foxmage;
+mod museum;
 mod props;
 mod rooms;
 mod talk;
@@ -75,6 +77,9 @@ pub(crate) struct Story {
     feats: Feats,
     /// The bars of the feats as guests were last told.
     reported: Option<[u16; FEATS]>,
+    bundles: [BundleState; 8],
+    /// The reward chests of bundles, by object.
+    bundle_chests: BTreeMap<u32, u8>,
     /// Ticks until the wizard's books can be read again.
     scroll_timer: u16,
     /// The bookcases that still have something to say.
@@ -170,7 +175,7 @@ impl World {
                 self.read_sign(player, &found);
             }
             // Their menus are the player's own.
-            TRADER | WARDROBE => self.sound(Sfx::UseStructure),
+            TRADER | MUSEUM_BUNDLE | WARDROBE => self.sound(Sfx::UseStructure),
             _ => {
                 self.talk(player, &found);
             }
@@ -202,6 +207,7 @@ impl World {
         self.run_rooms();
         self.run_foxes();
         self.run_traders();
+        self.run_archaeologist();
         self.run_barks();
         self.run_feats();
         self.run_finish();
@@ -272,5 +278,6 @@ impl World {
 /// Whether the interact key does something with an object of this name, besides
 /// what else can be used.
 pub(crate) fn interactive(name: &str) -> bool {
-    registry::npc(name).is_some() || [TRADER, WARDROBE, BOOKCASE, rooms::SIGNPOST].contains(&name)
+    registry::npc(name).is_some()
+        || [TRADER, MUSEUM_BUNDLE, WARDROBE, BOOKCASE, rooms::SIGNPOST].contains(&name)
 }

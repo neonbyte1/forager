@@ -54,8 +54,8 @@ pub use crate::sound::Sfx;
 pub use crate::spawn::spawnable;
 pub use crate::stats::Character;
 pub use crate::story::{
-    BOOKCASE, FAIRY_POND, FEATS, Feats, GHOST_SIGHT, HOP_FROG, Line, Person, SIGNPOST_LETTERS,
-    Speech, TRADER, TRIVIA_LAST_ROUND, WARDROBE,
+    BOOKCASE, BUNDLE_SLOTS, BundleState, FAIRY_POND, FEATS, Feats, GHOST_SIGHT, HOP_FROG, Line,
+    MUSEUM_BUNDLE, Person, SIGNPOST_LETTERS, Speech, TRADER, TRIVIA_LAST_ROUND, WARDROBE,
 };
 pub use crate::vitals::{BUFFS, Vitals, buff};
 

@@ -78,6 +78,8 @@ impl World {
 
             self.report_books();
         }
+
+        self.restock_museum(room);
     }
 
     pub(crate) fn read_book(&mut self, player: PlayerId, bookcase: &Object) -> bool {

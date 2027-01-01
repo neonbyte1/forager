@@ -3,12 +3,14 @@ use std::collections::BTreeMap;
 use crate::registry::{self};
 use crate::{
     Area, Building, Change, Command, Inventory, Kind, Line, MAP_TILES, Map, Object, PlayerId,
-    Speech, Tile, Upkeep, Vec2, World, vec2,
+    ROOM_OBJECTS, Room, Speech, Tile, Upkeep, Vec2, World, vec2,
 };
 
 use super::gathering::BODY;
 
 const AT: Vec2 = vec2(200.0, 200.0);
+/// Where the room of the museum starts.
+const MUSEUM: Vec2 = vec2(2000.0, 0.0);
 const GOBLIN: &str = "objGoblin";
 const CHEST: &str = "objTreasureChest";
 const BONE: &str = "Forager.bone";
@@ -218,6 +220,86 @@ fn the_frogs_trivia_has_no_wrong_answer_and_ends_in_a_chest() {
     assert!(found(&world, "objHopFrog").is_none());
     assert!(found(&world, CHEST).is_some());
     assert_eq!(world.feats().progress[15], 100.0);
+}
+
+fn museum() -> (World, PlayerId) {
+    let bundle = &registry::bundles()[4];
+    let mut pedestal = object(
+        ROOM_OBJECTS,
+        "objMuseumBundle",
+        MUSEUM + Vec2::from(bundle.position),
+    );
+
+    pedestal.solid = true;
+
+    let (mut world, id) = world(Vec::new());
+    let area = Area {
+        min: MUSEUM,
+        max: MUSEUM + Vec2::splat(416.0),
+    };
+
+    world.map_mut().add_room(
+        Room {
+            area,
+            entry: MUSEUM + Vec2::splat(200.0),
+            ..Room::default()
+        },
+        vec![pedestal],
+    );
+    world.place(id, MUSEUM + Vec2::splat(200.0));
+
+    (world, id)
+}
+
+#[test]
+fn a_full_bundle_sets_out_its_chest_and_counts_its_feat() {
+    let (mut world, id) = museum();
+
+    give(&mut world, BONE, 2);
+    give(&mut world, "Forager.bottledtorchbug", 7);
+
+    // Bones are none of the trapping bundle's.
+    world.donate(id, 4, 0, true);
+    assert_eq!(world.stock(BONE), 2);
+
+    world.donate(id, 4, 1, false);
+    assert_eq!(world.stock("Forager.bottledtorchbug"), 6);
+    assert_eq!(world.bundles()[4].counts[0], 1);
+
+    world.donate(id, 4, 1, true);
+    assert_eq!(world.stock("Forager.bottledtorchbug"), 2, "five are wanted");
+
+    for item in [
+        "bottledbeetle",
+        "bottledbutterfly",
+        "bottleddeathmoth",
+        "bottledfairy",
+    ] {
+        give(&mut world, &format!("Forager.{item}"), 5);
+
+        let slot = world
+            .inventory()
+            .slots
+            .iter()
+            .position(|held| held.as_ref().is_some_and(|(held, _)| held.ends_with(item)))
+            .unwrap();
+
+        world.donate(id, 4, slot as u8, true);
+    }
+
+    assert!(world.bundles()[4].complete);
+    assert!(!world.bundles()[4].collected);
+    assert_eq!(world.feats().progress[73], 100.0);
+
+    let chest = found(&world, CHEST).unwrap();
+    let (chest, at) = (chest.id, chest.position);
+
+    assert_eq!(at, MUSEUM + Vec2::splat(208.0));
+
+    give(&mut world, "Forager.key", 1);
+    world.place(id, at);
+    world.use_object(id, chest);
+    assert!(world.bundles()[4].collected);
 }
 
 #[test]

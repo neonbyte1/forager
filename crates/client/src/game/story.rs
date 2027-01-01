@@ -11,7 +11,7 @@ use crate::input::{self, action};
 use crate::lui;
 use crate::scenery::Scenery;
 use crate::session::Told;
-use crate::story::StoryUi;
+use crate::story::{StoryUi, museum};
 use crate::strings::Strings;
 
 const DANCE_SPRITE: &str = "sprHopFrogDance";
@@ -35,12 +35,26 @@ pub fn draw_person(
     scenery: &mut Scenery,
     assets: &mut Assets,
     (object, alpha, dancing): (&Object, f32, bool),
-    story: &StoryUi,
+    (world, story): (&World, &StoryUi),
     (shift, view, scale, now): (Vec2, Rect, f32, f64),
 ) -> bool {
     let person = World::npc_of(object).is_some();
+    let picture = museum::picture(world, object);
+    let finished = object.name == "objMuseum" && world.museum_done();
+
+    if !person && picture.is_none() && !finished && alpha >= 1.0 {
+        return false;
+    }
 
     let mut shown = object.clone();
+
+    if let Some(picture) = picture {
+        shown.frame = picture;
+    }
+
+    if finished {
+        shown.frame = 1;
+    }
 
     if dancing {
         shown.sprite = Some(DANCE_SPRITE.to_owned());

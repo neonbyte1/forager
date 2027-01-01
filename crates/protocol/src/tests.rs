@@ -1,6 +1,7 @@
 use forager_sim::{
-    Area, Bomb, Change, Clock, Dirt, Enemy, Inventory, Kind, MAP_TILES, Map, Object, Riddle, Scene,
-    Sfx, Shot, ShotKind, Species, Tile, Upkeep, World, vec2,
+    Area, Bomb, BundleState, Change, Clock, Dirt, Enemy, Inventory, Kind, Line, MAP_TILES, Map,
+    Object, Person, PlayerId, Riddle, Scene, Sfx, Shot, ShotKind, Species, Speech, Tile, Upkeep,
+    World, vec2,
 };
 
 use super::{
@@ -228,4 +229,68 @@ fn every_sound_crosses_the_wire_and_nothing_else_does() {
 
     assert!(heard(&numbers).eq(Sfx::ALL.iter().copied()));
     assert_eq!(heard(&[u8::MAX]).count(), 0);
+}
+
+#[test]
+fn the_story_crosses_the_wire_and_nonsense_does_not() {
+    let mut owner = World::new(Map::open(vec2(400.0, 400.0)));
+    let mut feats = owner.feats().clone();
+
+    feats.unlocked[61] = true;
+    owner.set_feats(feats.clone());
+
+    let person = Person {
+        quest: Some("egg".to_owned()),
+        state: Some("started".to_owned()),
+        requirement: Some((52, 1)),
+        listener: Some(PlayerId::from_number(2)),
+        ..Person::default()
+    };
+
+    owner.set_person(7, person.clone());
+
+    let guest = WorldData::of(&owner).into_world().unwrap();
+
+    assert_eq!(guest.feats().unlocked, feats.unlocked);
+    assert_eq!(guest.people().collect::<Vec<_>>(), [(7, &person)]);
+
+    let speech = Speech {
+        to: PlayerId::from_number(1),
+        speaker: Some(7),
+        lines: vec![Line::Key("dialogueGoblin0".to_owned())],
+        question: None,
+    };
+
+    for change in [
+        Change::Speech(speech.clone()),
+        Change::Person(7, person),
+        Change::Feat(61),
+        Change::Bundle(4, BundleState::default()),
+        Change::Prompt(PlayerId::from_number(1), 3),
+    ] {
+        let bytes = encode(&WireChange::from(&change)).unwrap();
+
+        assert_eq!(
+            decode::<WireChange>(&bytes).unwrap().into_change(),
+            Some(change)
+        );
+    }
+
+    let flood = Change::Speech(Speech {
+        lines: vec![Line::Text("a".repeat(10_000))],
+        ..speech
+    });
+
+    assert!(WireChange::from(&flood).into_change().is_none());
+    assert!(WireChange::Feat(200).into_change().is_none());
+
+    let mut feats = owner.feats().clone();
+
+    feats.progress[0] = f64::NAN;
+
+    assert!(
+        WireChange::from(&Change::Feats(Box::new(feats)))
+            .into_change()
+            .is_none()
+    );
 }

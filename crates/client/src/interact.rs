@@ -2,8 +2,8 @@
 
 use forager_protocol::MenuAction;
 use forager_sim::{
-    ALTAR, BALLISTA, LOCOMOTIVE, MARKET, MINING_ROD, Map, POWER_PLANT, SHRINE, SLOT_MACHINE,
-    Station, TILE, TRADER, WARDROBE, usable,
+    ALTAR, BALLISTA, LOCOMOTIVE, MARKET, MINING_ROD, MUSEUM_BUNDLE, Map, POWER_PLANT, SHRINE,
+    SLOT_MACHINE, Station, TILE, TRADER, WARDROBE, usable,
 };
 use macroquad::prelude::*;
 
@@ -46,7 +46,9 @@ pub fn use_aimed(session: &mut Session, screens: &mut Screens, index: usize, aim
 
     let nuclear = [MINING_ROD, BALLISTA, POWER_PLANT].contains(&object.name.as_str())
         && object.upkeep.nuclear;
-    let heard = [TRADER, WARDROBE].contains(&object.name.as_str());
+    let near = index == 0 && session.world().welcomes(object);
+    let heard = [TRADER, WARDROBE, MUSEUM_BUNDLE].contains(&object.name.as_str());
+    let bundle = session.world().bundle_of(object);
 
     if object.name == SLOT_MACHINE
         && session.world().inventory().coins < f64::from(session.world().slot_price())
@@ -60,6 +62,9 @@ pub fn use_aimed(session: &mut Session, screens: &mut Screens, index: usize, aim
             trader: id,
             age: 0.0,
         }),
+        MUSEUM_BUNDLE if near => bundle
+            .and_then(|bundle| u8::try_from(bundle).ok())
+            .map(|bundle| panels::Screen::Donate { bundle, age: 0.0 }),
         VAULT => Some(panels::Screen::Vault(id)),
         SLOT_MACHINE
             if session.world().inventory().coins >= f64::from(session.world().slot_price()) =>

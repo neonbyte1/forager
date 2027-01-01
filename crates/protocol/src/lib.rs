@@ -4,7 +4,7 @@
 
 pub use crate::fight::FightData;
 pub use crate::progress::ProgressData;
-pub use crate::story::{FeatsData, PersonData, SpeechData};
+pub use crate::story::{BundleData, FeatsData, PersonData, SpeechData};
 pub use crate::world::WorldData;
 
 use forager_sim::{
@@ -208,6 +208,12 @@ pub enum MenuAction {
         speaker: u32,
         choice: u8,
     },
+    /// Give one, or all, of an inventory slot to a museum bundle.
+    Donate {
+        bundle: u8,
+        slot: u8,
+        all: bool,
+    },
     /// Buy one, or all that can be paid, of a trader's offer.
     TradeBuy {
         trader: u32,
@@ -325,6 +331,7 @@ pub enum WireChange {
     Prompt(u32, u32),
     Feat(u8),
     Feats(Box<FeatsData>),
+    Bundle(u8, BundleData),
     Books(Vec<u32>),
 }
 
@@ -778,6 +785,7 @@ impl From<&Change> for WireChange {
             Change::Prompt(player, sign) => Self::Prompt(player.number(), *sign),
             Change::Feat(id) => Self::Feat(*id),
             Change::Feats(feats) => Self::Feats(Box::new(feats.as_ref().into())),
+            Change::Bundle(number, state) => Self::Bundle(*number, (*state).into()),
             Change::Books(books) => Self::Books(books.clone()),
         }
     }
@@ -857,6 +865,7 @@ impl WireChange {
             Self::Prompt(player, sign) => Change::Prompt(PlayerId::from_number(player), sign),
             Self::Feat(id) => Change::Feat((usize::from(id) < FEATS).then_some(id)?),
             Self::Feats(feats) => Change::Feats(Box::new(feats.into_feats()?)),
+            Self::Bundle(number, state) => Change::Bundle(number, state.into()),
             Self::Books(books) => {
                 Change::Books((books.len() <= story::MAX_PEOPLE).then_some(books)?)
             }

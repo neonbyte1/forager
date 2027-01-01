@@ -19,6 +19,7 @@ use self::toast::Toast;
 
 mod dialogue;
 pub mod feats;
+pub mod museum;
 pub mod people;
 pub mod sign;
 mod toast;

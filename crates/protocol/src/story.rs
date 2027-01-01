@@ -1,6 +1,6 @@
 //! People, feats, cosmetics and the museum, on the wire.
 
-use forager_sim::{FEATS, Feats, Line, Person, PlayerId, Speech, World};
+use forager_sim::{BundleState, FEATS, Feats, Line, Person, PlayerId, Speech, World};
 use serde::{Deserialize, Serialize};
 
 /// Far above the longest name of a quest or state.
@@ -136,11 +136,39 @@ impl FeatsData {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BundleData {
+    counts: [u8; 10],
+    complete: bool,
+    collected: bool,
+}
+
+impl From<BundleState> for BundleData {
+    fn from(state: BundleState) -> Self {
+        Self {
+            counts: state.counts,
+            complete: state.complete,
+            collected: state.collected,
+        }
+    }
+}
+
+impl From<BundleData> for BundleState {
+    fn from(data: BundleData) -> Self {
+        Self {
+            counts: data.counts,
+            complete: data.complete,
+            collected: data.collected,
+        }
+    }
+}
+
 /// All of it, for a guest who joins.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct StoryData {
     people: Vec<(u32, PersonData)>,
     feats: FeatsData,
+    bundles: [BundleData; 8],
     books: Vec<u32>,
 }
 
@@ -152,6 +180,7 @@ impl StoryData {
                 .map(|(id, person)| (id, person.into()))
                 .collect(),
             feats: world.feats().into(),
+            bundles: world.bundles().map(BundleData::from),
             books: world.books().iter().copied().collect(),
         }
     }
@@ -167,6 +196,7 @@ impl StoryData {
         }
 
         world.set_feats(self.feats.into_feats()?);
+        world.set_bundles(self.bundles.map(BundleState::from));
 
         world.apply(forager_sim::Change::Books(self.books));
 

@@ -144,6 +144,7 @@ impl Server {
             MenuAction::StopReel => world.stop_reel(id),
             &MenuAction::Heard(speaker) => world.heard(id, speaker),
             &MenuAction::Answer { speaker, choice } => world.answer(id, speaker, choice),
+            &MenuAction::Donate { bundle, slot, all } => world.donate(id, bundle, slot, all),
             &MenuAction::TradeBuy { trader, offer, all } => {
                 world.buy_from_trader(id, trader, offer, all);
             }

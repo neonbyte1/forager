@@ -5,8 +5,8 @@ use forager_sim::{HOP_FROG, Object, Person, TRADER, World, registry};
 
 use super::{field_mut, replace};
 use crate::slot::story::{
-    FEATS_COMPLETED, FEATS_PROGRESS, FEATS_UNLOCKED, HINTS, NOBODY, PLAYTIME, QUEST, REQUIREMENT,
-    SCROLL_TIMER, SPOKEN, STATE, offers, person, saga,
+    BUNDLES, COLLECTED, COMPLETE, COUNTS, FEATS_COMPLETED, FEATS_PROGRESS, FEATS_UNLOCKED, HINTS,
+    NOBODY, PLAYTIME, QUEST, REQUIREMENT, SCROLL_TIMER, SPOKEN, STATE, offers, person, saga,
 };
 use crate::slot::{GLOBALS, NOTHING, SlotError};
 
@@ -156,6 +156,12 @@ pub(super) fn globals(
         }
     }
 
+    if before.bundles != *world.bundles()
+        && let Some(value) = bundles(original, fields, world)
+    {
+        values.push((BUNDLES, value));
+    }
+
     if before.scroll_timer != world.scroll_timer() {
         values.push((SCROLL_TIMER, Value::U16(world.scroll_timer())));
     }
@@ -217,4 +223,29 @@ fn bits(
         len: *len,
         bytes: now,
     })
+}
+
+fn bundles(original: &SaveFile, fields: &[Field], world: &World) -> Option<Value> {
+    let Some(Value::Records(records)) = original.value(fields, BUNDLES) else {
+        return None;
+    };
+    let mut records = records.clone();
+
+    for (record, bundle) in records.iter_mut().zip(world.bundles()) {
+        if let Some(Value::Array { items, .. }) = field_mut(original, record, COUNTS) {
+            for (item, &count) in items.iter_mut().zip(&bundle.counts) {
+                if matches!(item, Value::U8(_)) {
+                    *item = Value::U8(count);
+                }
+            }
+        }
+
+        for (name, flag) in [(COMPLETE, bundle.complete), (COLLECTED, bundle.collected)] {
+            if let Some(value) = field_mut(original, record, name) {
+                *value = Value::Bool(u8::from(flag));
+            }
+        }
+    }
+
+    Some(Value::Records(records))
 }

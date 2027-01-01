@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 pub use self::content::{Bundle, Cosmetic, Npc, Outcome, Quest, Reward, Slot, State, Unlock};
 pub use self::spawns::{Cap, Cond, Spawn, Term};
 
+mod bundles;
 mod content;
 mod gear;
 mod items;
@@ -311,6 +312,11 @@ pub fn trivia_rounds() -> &'static [(u16, &'static [u16])] {
 /// The item numbers a trader's offers are drawn from.
 pub fn trader_pool() -> &'static [u16] {
     npcs::TRADER_POOL
+}
+
+/// By the index the save lists them in.
+pub fn bundles() -> &'static [Bundle] {
+    &bundles::BUNDLES
 }
 
 /// The item a save spells this way.

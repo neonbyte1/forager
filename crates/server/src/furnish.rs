@@ -155,6 +155,7 @@ pub(crate) fn stocked(slot: Slot) -> World {
     let saga = slot.saga;
 
     world.set_feats(saga.feats);
+    world.set_bundles(saga.bundles);
     world.set_scroll_timer(saga.scroll_timer);
     world.set_hints(saga.hints);
     world.set_playtime(saga.playtime);

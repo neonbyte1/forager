@@ -60,6 +60,10 @@ impl World {
             return self.bed_open(object);
         }
 
+        if object.name == super::MUSEUM_BUNDLE {
+            return self.bundle_open(object);
+        }
+
         if object.name == super::BOOKCASE {
             return self.has_book(object.id);
         }
@@ -448,6 +452,29 @@ impl World {
                 person.quest = Some("funny2".to_owned());
                 person.state = Some("talk".to_owned());
             });
+        }
+    }
+
+    /// With every bundle complete the archaeologist has his reward ready.
+    pub(super) fn run_archaeologist(&mut self) {
+        if !self.story.bundles.iter().all(|bundle| bundle.complete) {
+            return;
+        }
+
+        let waiting: Vec<u32> = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| object.name == ARCHAEOLOGIST)
+            .filter(|object| {
+                self.person(object)
+                    .is_some_and(|person| person.state.as_deref() == Some("notComplete"))
+            })
+            .map(|object| object.id)
+            .collect();
+
+        for id in waiting {
+            self.change_person(id, |person| person.state = Some("complete".to_owned()));
         }
     }
 }

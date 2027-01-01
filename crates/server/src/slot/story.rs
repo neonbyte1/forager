@@ -2,16 +2,22 @@
 //! the story.
 
 use forager_save::{Field, SaveFile, Value};
-use forager_sim::{Feats, HOP_FROG, Person, TRIVIA_LAST_ROUND, registry};
+use forager_sim::{
+    BUNDLE_SLOTS, BundleState, Feats, HOP_FROG, Person, TRIVIA_LAST_ROUND, registry,
+};
 
 use super::{string, whole};
 
 pub(crate) const FEATS_UNLOCKED: &str = "FeatsUnlocked";
 pub(crate) const FEATS_PROGRESS: &str = "FeatsProgress";
 pub(crate) const FEATS_COMPLETED: &str = "FeatsCompleted";
+pub(crate) const BUNDLES: &str = "Bundles";
 pub(crate) const SCROLL_TIMER: &str = "ScrollTimer";
 pub(crate) const HINTS: &str = "Hints";
 pub(crate) const PLAYTIME: &str = "Playtime";
+pub(crate) const COUNTS: &str = "Counts";
+pub(crate) const COMPLETE: &str = "Complete";
+pub(crate) const COLLECTED: &str = "Collected";
 pub(crate) const QUEST: &str = "Quest";
 pub(crate) const STATE: &str = "State";
 pub(crate) const SPOKEN: &str = "HasSpoken";
@@ -24,6 +30,7 @@ pub(crate) const NOBODY: &str = "<noone>";
 #[derive(Clone, Debug, Default)]
 pub struct Saga {
     pub feats: Feats,
+    pub bundles: [BundleState; 8],
     pub scroll_timer: u16,
     pub hints: [bool; 4],
     pub playtime: u32,
@@ -67,6 +74,21 @@ pub(crate) fn saga(game: &SaveFile, globals: &[Field]) -> Saga {
             && saved.is_finite()
         {
             *progress = saved.into();
+        }
+    }
+
+    if let Some(Value::Records(records)) = game.value(globals, BUNDLES) {
+        for (bundle, record) in saga.bundles.iter_mut().zip(records) {
+            for (count, value) in bundle
+                .counts
+                .iter_mut()
+                .zip(list(game, record, COUNTS).iter().take(BUNDLE_SLOTS))
+            {
+                *count = whole(value).and_then(|n| u8::try_from(n).ok()).unwrap_or(0);
+            }
+
+            bundle.complete = truth(game, record, COMPLETE);
+            bundle.collected = truth(game, record, COLLECTED);
         }
     }
 

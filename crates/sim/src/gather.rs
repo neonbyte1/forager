@@ -8,7 +8,7 @@ use crate::map::{Area, Dirt, Kind, Object, Riddle, Tile, Upkeep};
 use crate::progress::Progress;
 use crate::registry;
 use crate::stats::{Character, skill};
-use crate::story::{Feats, Person, Speech};
+use crate::story::{BundleState, Feats, Person, Speech};
 
 /// The secret in the ground.
 pub const DIG_SPOT: &str = "objDigSpot";
@@ -167,6 +167,7 @@ pub enum Change {
     Feat(u8),
     /// The counters of the feats moved.
     Feats(Box<Feats>),
+    Bundle(u8, BundleState),
     /// The bookcases that can be read.
     Books(Vec<u32>),
 }
