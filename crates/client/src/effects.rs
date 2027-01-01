@@ -2,9 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use forager_sim::{MUSHROOM, Object};
+use forager_sim::{MUSHROOM, Object, ShotKind, World};
 use macroquad::prelude::*;
+use macroquad::rand::gen_range;
 
+use crate::hud::elastic;
 use crate::scenery::Scenery;
 use crate::session::Hit;
 
@@ -29,6 +31,16 @@ const QUAKE_SECONDS: f64 = 0.5;
 const QUAKE_DISTANCE: f32 = 3.0;
 /// The colour of each mushroom, by its frame.
 const MUSHROOM_COLORS: [Color; 6] = [RED, YELLOW, PURPLE, BLUE, ORANGE, GREEN];
+const STEPS: f32 = 60.0;
+/// A stalled frame catches up no further than this.
+const MOST_STEPS: f32 = 6.0;
+const MOTE_GREEN: f32 = 128.0 / 255.0;
+const MOTE_KEEP: f32 = 0.95;
+const MOTE_DIRECTION: (f32, f32) = (30.0, 150.0);
+const MOTE_SPEED: (f32, f32) = (0.2, 0.6);
+const MOTE_SIZE: (f32, f32) = (3.0, 6.0);
+const MOTE_TICKS: f32 = 200.0;
+const BOLT_MOTE_PERCENT: f32 = 45.0;
 
 struct Debris {
     from: Vec2,
@@ -52,6 +64,24 @@ struct Known {
     color: Option<Color>,
 }
 
+impl Mote {
+    fn new(at: Vec2) -> Self {
+        let direction = gen_range(MOTE_DIRECTION.0, MOTE_DIRECTION.1).to_radians();
+        let speed = gen_range(MOTE_SPEED.0, MOTE_SPEED.1);
+
+        Self {
+            at,
+            step: vec2(direction.cos(), -direction.sin()) * speed,
+            size: gen_range(MOTE_SIZE.0, MOTE_SIZE.1),
+            age: 0.0,
+        }
+    }
+
+    fn radius(&self) -> f32 {
+        elastic(self.size, 0.0, self.age, MOTE_TICKS)
+    }
+}
+
 fn remember(object: &Object) -> Option<(u32, Known)> {
     let area = object.area();
     let known = Known {
@@ -66,8 +96,19 @@ fn remember(object: &Object) -> Option<(u32, Known)> {
     Some((object.id, known))
 }
 
+/// A green dot rising off what is poisoned (`objSmallWhiteCircle`).
+struct Mote {
+    at: Vec2,
+    step: Vec2,
+    size: f32,
+    age: f32,
+}
+
 #[derive(Default)]
 pub struct Effects {
+    motes: Vec<Mote>,
+    /// Steps of the original's sixty a second that no mote has been made for.
+    pending: f32,
     known: BTreeMap<u32, Known>,
     shaking: BTreeMap<u32, f64>,
     debris: Vec<Debris>,
@@ -91,6 +132,8 @@ impl Effects {
 
     pub fn hit(&mut self, hit: Hit, objects: &[Object], scenery: &Scenery, now: f64) {
         let (id, count) = match hit {
+            // A dummy shakes by the blow itself, which comes with this.
+            Hit::Harmed(..) => return,
             Hit::Struck(id) => {
                 self.shaking.insert(id, now + SHAKE_SECONDS);
 
@@ -172,6 +215,50 @@ impl Effects {
         self.collapses.retain(|c| now - c.born < COLLAPSE_SECONDS);
     }
 
+    /// Moves the motes on and gives off new ones: one a step from all that is
+    /// poisoned, and one most other steps from a venomous bolt.
+    pub fn poison(&mut self, world: &World, seconds: f32) {
+        self.pending = (self.pending + seconds * STEPS).min(MOST_STEPS);
+
+        while self.pending >= 1.0 {
+            self.pending -= 1.0;
+
+            self.motes.retain_mut(|mote| {
+                mote.age += 1.0;
+                mote.at += mote.step;
+
+                mote.radius() > 0.0
+            });
+
+            let scene = world.scene();
+            let objects = world
+                .map()
+                .objects()
+                .iter()
+                .filter(|object| scene.envenomed.contains(&object.id))
+                .map(|object| object.position);
+            let enemies = scene
+                .enemies
+                .iter()
+                .filter(|enemy| enemy.poisoned > 0)
+                .map(|enemy| enemy.position);
+
+            for at in objects.chain(enemies) {
+                let off = vec2(gen_range(-6.0, 6.0), gen_range(-6.0, 4.0));
+
+                self.motes.push(Mote::new(at + off));
+            }
+
+            for shot in &scene.shots {
+                if shot.kind == ShotKind::Venom && gen_range(0.0, 100.0) <= BOLT_MOTE_PERCENT {
+                    let off = vec2(gen_range(-4.0, 4.0), gen_range(-4.0, 4.0));
+
+                    self.motes.push(Mote::new(shot.position + off));
+                }
+            }
+        }
+    }
+
     /// How far a struck object is drawn from where it stands.
     pub fn shake(&self, id: u32, now: f64) -> Vec2 {
         if self.shaking.contains_key(&id) {
@@ -213,6 +300,15 @@ impl Effects {
             let size = DEBRIS_SIZE * scale;
 
             draw_rectangle(at.x, at.y, size, size, debris.color);
+        }
+
+        for mote in &self.motes {
+            // It pales towards white by a twentieth each step.
+            let pale = 1.0 - MOTE_KEEP.powf(mote.age);
+            let color = Color::new(pale, MOTE_GREEN + (1.0 - MOTE_GREEN) * pale, pale, 1.0);
+            let at = (mote.at - view.point()) * scale;
+
+            draw_circle(at.x, at.y, mote.radius() * scale, color);
         }
     }
 }

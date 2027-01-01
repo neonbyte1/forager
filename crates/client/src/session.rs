@@ -50,6 +50,8 @@ pub enum Game {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
     Struck(u32),
+    /// A training dummy took a blow of this much.
+    Harmed(u32, f32),
     Broke(u32),
     Appeared(u32),
     /// A puzzle paid out.
@@ -723,6 +725,7 @@ fn local_spawns(start: Vec2) -> [Vec2; 2] {
 const fn hit(change: &Change) -> Option<Hit> {
     match *change {
         Change::Struck(id) => Some(Hit::Struck(id)),
+        Change::Harmed(id, amount) => Some(Hit::Harmed(id, amount)),
         Change::Removed(id) => Some(Hit::Broke(id)),
         Change::Spawned(ref object) => Some(Hit::Appeared(object.id)),
         Change::Solved(_) => Some(Hit::Solved),

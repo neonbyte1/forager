@@ -22,7 +22,7 @@ use crate::input::{self};
 use crate::interact::VAULT;
 use crate::living;
 use crate::machines::Machines;
-use crate::marks::Marks;
+use crate::marks::{Looks, Marks};
 use crate::scenery::Scenery;
 use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
@@ -152,6 +152,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         effects.update(session.world().drops().iter().map(|drop| drop.id), now);
+        effects.poison(session.world(), elapsed);
         combat.mourn(session.world().enemies(), &mut effects, now);
 
         let fall = session.fall();
@@ -309,7 +310,12 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         effects.draw(&scenery, view, scale, now);
         machines.draw_darkness(world, view, scale, elapsed);
 
-        marks.draw(map, world.droids(), &font, view, scale);
+        let looks = Looks {
+            generic: shell.settings.secrets.on(Secret::GenericDroids),
+            baby: shell.settings.secrets.on(Secret::BabyDroids),
+        };
+
+        marks.draw(map, world.droids(), looks, &font, view, scale);
 
         let places: Vec<Vec2> = players
             .iter()
