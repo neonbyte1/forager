@@ -160,7 +160,7 @@ impl Panel {
 
         let structure = self.kind.structure();
 
-        if let Some(sprite) = sprite_of(gui, structure.object) {
+        if let Some(sprite) = crate::placement::sprite_of(gui, structure.object) {
             let (size, origin) = gui.measure(&sprite);
             let mut scale: f32 = 1.0;
 
@@ -571,12 +571,4 @@ pub fn fuel(gui: &mut Gui<'_>, strings: &Strings, world: &World, cells: u16) {
             if lui::button(gui, button, &label, colour, 1.0, enabled) {}
         }
     }
-}
-
-/// The picture a structure's object shows.
-fn sprite_of(gui: &Gui<'_>, object: &str) -> Option<String> {
-    gui.assets
-        .object(object)
-        .and_then(|info| info.sprite)
-        .map(str::to_owned)
 }

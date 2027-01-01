@@ -6,7 +6,8 @@ use macroquad::prelude::*;
 use crate::boon_panel::BoonPanel;
 use crate::camera::{self, Sight};
 use crate::craft_panel::Panel;
-use crate::player_menu::PlayerMenu;
+use crate::placement::Placement;
+use crate::player_menu::{PlayerMenu, Tab};
 use crate::session::Shown;
 use crate::socket_panel::SocketPanel;
 
@@ -18,6 +19,8 @@ const CHEST_SIGHT: f32 = 128.0;
 pub struct Screens {
     pub menu: Option<PlayerMenu>,
     pub craft: Option<Panel>,
+    /// The ghost being placed, and whose it is.
+    pub placing: Option<(Placement, usize)>,
     /// The shrine or altar whose boons are shown, and the socket or statue an item
     /// is being chosen for, both to the first player.
     pub boons: Option<BoonPanel>,
@@ -35,6 +38,7 @@ impl Screens {
                 .craft
                 .as_ref()
                 .is_some_and(|craft| craft.player == player)
+            || self.placing.as_ref().is_some_and(|(_, by)| *by == player)
             || player == 0 && (self.boons.is_some() || self.offering.is_some())
     }
 
@@ -42,6 +46,7 @@ impl Screens {
     pub fn pointing(&self) -> bool {
         self.menu.is_some()
             || self.craft.is_some()
+            || self.placing.is_some()
             || self.boons.is_some()
             || self.offering.is_some()
     }
@@ -51,6 +56,7 @@ impl Screens {
         self.craft
             .as_ref()
             .map(|craft| craft.player)
+            .or_else(|| self.placing.as_ref().map(|&(_, by)| by))
             .or_else(|| self.menu.as_ref().map(|menu| menu.player))
             .unwrap_or(0)
     }
@@ -58,6 +64,10 @@ impl Screens {
     /// Whether a pad moves a cursor over what is open. The other screens take its
     /// directions themselves.
     pub fn wants_cursor(&self) -> bool {
+        if self.placing.is_some() {
+            return false;
+        }
+
         self.craft.is_some() || self.menu.is_some()
     }
 
@@ -67,7 +77,9 @@ impl Screens {
             return;
         }
 
-        if let Some(menu) = &mut self.menu {
+        if self.placing.take().is_some() {
+            // Back to the list it was chosen from.
+        } else if let Some(menu) = &mut self.menu {
             if menu.back() {
                 self.menu = None;
             }
@@ -84,6 +96,7 @@ impl Screens {
 pub fn sight(
     players: &[Shown],
     map: &Map,
+    screens: &Screens,
     mouse: Option<Vec2>,
     (indoors, zoom): (bool, f32),
 ) -> Sight {
@@ -95,6 +108,10 @@ pub fn sight(
         .filter(|&position| region.contains(position))
         .collect();
     let player = together.iter().sum::<Vec2>() / together.len() as f32;
+    let placing = screens
+        .placing
+        .as_ref()
+        .map(|(placement, _)| placement.centre());
     let chest = || {
         map.objects()
             .iter()
@@ -102,11 +119,20 @@ pub fn sight(
             .map(|object| object.position)
             .find(|at| at.distance(player) <= CHEST_SIGHT)
     };
-    let zoom = if indoors { camera::ROOM_ZOOM } else { zoom };
+    let tab = screens.menu.as_ref().map(|menu| menu.tab);
+    let zoom = if indoors {
+        camera::ROOM_ZOOM
+    } else {
+        match tab {
+            Some(Tab::Build) if placing.is_some() => camera::PLACING_ZOOM,
+            Some(Tab::Build) => camera::BUILD_ZOOM,
+            _ => zoom,
+        }
+    };
 
     Sight {
         player,
-        other: chest(),
+        other: placing.or_else(chest),
         mouse,
         zoom,
     }

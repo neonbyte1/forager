@@ -11,8 +11,8 @@ use forager_sim::{Object, World};
 use macroquad::prelude::*;
 use macroquad::rand::gen_range;
 
-use crate::camera::Lens;
 use crate::gui::{Face, Gui, faded};
+use crate::placement::Lens;
 use crate::scenery::Scenery;
 use crate::sprite::Animation;
 

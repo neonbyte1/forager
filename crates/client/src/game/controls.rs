@@ -6,8 +6,10 @@ use macroquad::prelude::*;
 
 use super::screens::Screens;
 use crate::Shell;
-use crate::input::{self, action};
+use crate::gui;
+use crate::input::{self, Controls, action};
 use crate::interact::use_aimed;
+use crate::placement::Lens;
 use crate::session::{Session, Shown};
 
 /// What the original's stick has to leave before it rolls.
@@ -24,6 +26,12 @@ const NUMBER_KEYS: [KeyCode; 10] = [
     KeyCode::Key9,
     KeyCode::Key0,
 ];
+const DIRECTIONS: [(usize, Vec2); 4] = [
+    (action::UP, Vec2::new(0.0, -1.0)),
+    (action::RIGHT, Vec2::new(1.0, 0.0)),
+    (action::DOWN, Vec2::new(0.0, 1.0)),
+    (action::LEFT, Vec2::new(-1.0, 0.0)),
+];
 
 /// The state the local players' input keeps from frame to frame.
 pub struct Hands {
@@ -35,6 +43,8 @@ pub struct Hands {
     pub mouse_aims: bool,
     /// The secret `singleClickAttack` has the first swinging on.
     swinging: bool,
+    /// How far directions have moved the ghost being placed from where it is aimed.
+    ghost: Vec2,
 }
 
 impl Default for Hands {
@@ -44,6 +54,7 @@ impl Default for Hands {
             aims: [Vec2::ZERO; 2],
             mouse_aims: false,
             swinging: false,
+            ghost: Vec2::ZERO,
         }
     }
 }
@@ -203,9 +214,11 @@ impl Hands {
 
         for (index, (heading, aim)) in hands.take(session.local_players()).enumerate() {
             let controls = input::player(index);
+            let placing = screens.placing.as_ref().is_some_and(|(_, by)| *by == index);
             let direction = controls.direction();
 
-            if direction != Vec2::ZERO {
+            // While placing, the directions move the ghost and not the aim.
+            if direction != Vec2::ZERO && !placing {
                 *heading = direction.normalize();
             }
 
@@ -269,6 +282,39 @@ impl Hands {
         if first.pad {
             self.mouse_aims = false;
         }
+    }
+
+    /// Where the ghost of player `by` points, and whether they put it down.
+    pub fn place(&mut self, by: usize, lens: Lens) -> (Vec2, bool) {
+        let controls: Controls = input::player(by);
+
+        if by == 0 && !controls.pad && mouse_delta_position() != Vec2::ZERO {
+            self.mouse_aims = true;
+        }
+
+        let pointed = by == 0 && self.mouse_aims;
+
+        for (direction, way) in DIRECTIONS {
+            if controls.stepped(direction) {
+                self.ghost += way * TILE;
+            }
+        }
+
+        let at = if pointed {
+            lens.in_world(gui::mouse())
+        } else {
+            self.aims[by] + self.ghost
+        };
+        let confirmed = controls.pressed(action::INTERACT)
+            || controls.pad && controls.pressed(action::ATTACK)
+            || by == 0 && !controls.pad && is_mouse_button_pressed(MouseButton::Left);
+
+        (at, confirmed)
+    }
+
+    /// Puts the ghost back where it is aimed.
+    pub fn drop_ghost(&mut self) {
+        self.ghost = Vec2::ZERO;
     }
 }
 

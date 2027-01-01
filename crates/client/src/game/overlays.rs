@@ -4,11 +4,11 @@
 use forager_sim::{GAME_OVER_LEAD, GAME_OVER_TICKS, Map, Species, World};
 use macroquad::prelude::*;
 
-use crate::camera::Lens;
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::elastic;
 use crate::input::{Controls, action};
 use crate::lui;
+use crate::placement::Lens;
 use crate::session::Fall;
 use crate::strings::Strings;
 

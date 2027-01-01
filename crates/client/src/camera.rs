@@ -19,31 +19,11 @@ pub fn zoom_of(setting: f64) -> f32 {
     ZOOMS[place.min(ZOOMS.len() - 1)]
 }
 
-/// Where world positions fall on the screen.
-#[derive(Clone, Copy)]
-pub struct Lens {
-    pub view: Rect,
-    /// Screen pixels per world pixel.
-    pub scale: f32,
-}
-
-impl Lens {
-    /// Screen units per world pixel.
-    pub fn zoom(self) -> f32 {
-        self.scale / gui::unit()
-    }
-
-    pub fn on_screen(self, at: Vec2) -> Vec2 {
-        (at - self.view.point()) * self.zoom()
-    }
-
-    pub fn in_world(self, mouse: Vec2) -> Vec2 {
-        mouse / self.zoom() + self.view.point()
-    }
-}
-
 /// Inside buildings.
 pub const ROOM_ZOOM: f32 = 1.0;
+/// With the build tab open, and while placing.
+pub const BUILD_ZOOM: f32 = 1.2;
+pub const PLACING_ZOOM: f32 = 1.4;
 /// The targets are rounded to this many world pixels.
 const SNAP: f32 = 6.0;
 /// Shares of the way covered each tick.

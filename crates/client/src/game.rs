@@ -10,7 +10,6 @@ use self::controls::Hands;
 use self::overlays::{draw_death, draw_fps, draw_jobs};
 use self::screens::{Screens, sight};
 use crate::Shell;
-use crate::camera::Lens;
 use crate::camera::{self, Camera};
 use crate::combat::Combat;
 use crate::details::Details;
@@ -26,6 +25,7 @@ use crate::interact::VAULT;
 use crate::living;
 use crate::machines::Machines;
 use crate::marks::{Looks, Marks};
+use crate::placement::Lens;
 use crate::player_menu::Order;
 use crate::scenery::Scenery;
 use crate::session::{Hit, Session, Shown};
@@ -41,6 +41,7 @@ mod overlays;
 const GAME_OVER_SKIP: f32 = 0.5;
 /// How long a quake and its rumble last, and those of putting something down.
 const SHAKE_SECONDS: f32 = 0.25;
+const PLACE_SHAKE_SECONDS: f32 = 0.2;
 /// Frames per second of a working station.
 const WORKING_FRAMES_PER_SECOND: f64 = 8.0;
 
@@ -229,7 +230,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         let panned = mouse.filter(|_| shell.settings.flag(option::PAN));
         let zoom = camera::zoom_of(shell.settings.config.number(option::ZOOM));
 
-        let sight = sight(&players, map, panned, (indoors, zoom));
+        let sight = sight(&players, map, &screens, panned, (indoors, zoom));
         let (view, scale) = camera.follow(&sight, map, elapsed);
 
         // Only what is drawn shakes; aiming goes by the steady view.
@@ -406,6 +407,23 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         // Who the orders of this frame come from.
         let mut by = 0;
 
+        if let Some(&(_, player)) = screens.placing.as_ref() {
+            by = player;
+
+            let (pointer, confirmed) = hands.place(player, lens);
+
+            if let Some((placement, _)) = &mut screens.placing {
+                placement.aim(pointer, elapsed);
+                placement.draw(&mut gui, world, lens);
+
+                if confirmed {
+                    orders.extend(placement.confirm(world));
+                }
+            }
+        } else {
+            hands.drop_ghost();
+        }
+
         let own = players.iter().find(|player| player.local);
         let hp = own.map_or(world.vitals().hp, |own| own.hp);
         let preview = screens
@@ -440,7 +458,9 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             draw_death(&mut gui, &shell.strings, world, fall);
         }
 
-        if let Some(menu) = &mut screens.menu {
+        if screens.placing.is_none()
+            && let Some(menu) = &mut screens.menu
+        {
             by = menu.player;
             menu.frame(
                 &mut gui,
@@ -494,6 +514,12 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         for order in orders {
+            if matches!(order, Order::Build { .. }) {
+                shell
+                    .input
+                    .vibrate(&shell.settings, 1.0, PLACE_SHAKE_SECONDS);
+            }
+
             match order {
                 Order::Menu(action) => session.menu(by, action),
                 Order::Craft {
@@ -506,6 +532,17 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                     screens.craft = None;
                 }
                 Order::CancelCraft(station) => session.cancel(by, station),
+                Order::Build { structure, corner } => {
+                    session.build(by, structure, corner.x, corner.y);
+                }
+                Order::Place(placement) => {
+                    // One from the inventory closes the menu.
+                    if placement.carried() {
+                        screens.menu = None;
+                    }
+
+                    screens.placing = Some((placement, by));
+                }
                 Order::SkillGrid => {
                     screens.menu = None;
                 }
@@ -514,6 +551,14 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                     screens.menu = None;
                 }
             }
+        }
+
+        if screens
+            .placing
+            .as_ref()
+            .is_some_and(|(placement, _)| !placement.remains(session.world()))
+        {
+            screens.placing = None;
         }
 
         next_frame().await;

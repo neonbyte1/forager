@@ -11,6 +11,7 @@ use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::CHALK;
 use crate::input::{self, action};
 use crate::lui::{self, MIDDLE};
+use crate::placement::Placement;
 use crate::strings::Strings;
 
 const SLOT_SPRITE: &str = "sprInventorySlot";
@@ -304,7 +305,7 @@ impl Items {
 
         // Use: eaten, drunk or read, or placed.
         if consumable {
-            let usable = item.tile.is_none() && item.number != LANDFILL && structure.is_none();
+            let usable = item.tile.is_none() && item.number != LANDFILL;
 
             if usable
                 && lui::button(
@@ -316,6 +317,12 @@ impl Items {
                     true,
                 )
             {
+                if let Some(number) = structure {
+                    orders.push(Order::Place(Placement::of_item(number, chosen)));
+
+                    return;
+                }
+
                 orders.push(Order::Menu(MenuAction::Use(chosen.to_owned())));
 
                 if CLOSING.contains(&item.number) {

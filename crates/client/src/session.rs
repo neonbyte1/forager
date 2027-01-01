@@ -433,6 +433,22 @@ impl Session {
         }
     }
 
+    /// Has the local player `index` build a structure of the menu.
+    pub fn build(&mut self, index: usize, structure: u8, column: i32, row: i32) {
+        match &mut self.role {
+            Role::Owner { server, local, .. } => {
+                if let Some(&id) = local.get(index) {
+                    server.build(id, structure, column, row);
+                }
+            }
+            Role::Guest { link, .. } => link.send(&ClientMessage::Build {
+                structure,
+                column,
+                row,
+            }),
+        }
+    }
+
     /// What a swing towards `aim` by the local player `index` would hit.
     pub fn aimed_at(&self, index: usize, aim: Vec2) -> Option<&Object> {
         let (server, id) = match &self.role {

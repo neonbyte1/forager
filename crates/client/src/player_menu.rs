@@ -2,7 +2,7 @@
 //! and the way to the settings.
 
 use forager_protocol::MenuAction;
-use forager_sim::World;
+use forager_sim::{IVec2, World};
 use macroquad::prelude::*;
 
 use crate::gui::{self, Align, Face, Gui, faded};
@@ -11,6 +11,7 @@ use crate::input::{self, action};
 use crate::lui;
 use crate::strings::Strings;
 
+mod build;
 mod gear;
 mod items;
 
@@ -31,6 +32,7 @@ const NOT_CHOSEN: Color = Color::from_rgba(128, 128, 128, 128);
 pub enum Tab {
     Gear,
     Items,
+    Build,
 }
 
 impl Tab {
@@ -39,6 +41,7 @@ impl Tab {
         match self {
             Self::Gear => (0, "uiGear"),
             Self::Items => (1, "uiItems"),
+            Self::Build => (2, "uiBuild"),
         }
     }
 }
@@ -53,6 +56,13 @@ pub enum Order {
         amount: Option<u32>,
     },
     CancelCraft(u32),
+    /// Build a structure of the menu.
+    Build {
+        structure: u8,
+        corner: IVec2,
+    },
+    /// Start placing; the menu closes.
+    Place(crate::placement::Placement),
     SkillGrid,
     Feats,
     Close,
@@ -64,12 +74,20 @@ fn layout(indoors: bool) -> Vec<(Tab, f32)> {
     let first = size.x * 0.5 - TAB_STEP * 2.0;
     let place = |slot: f32| first + TAB_STEP * slot;
 
-    let shift = if indoors { 95.0 } else { 45.0 };
+    if indoors {
+        let tabs = [Tab::Gear, Tab::Items];
 
-    (0..)
-        .zip([Tab::Gear, Tab::Items])
-        .map(|(slot, tab)| (tab, place(slot as f32) + shift))
-        .collect()
+        (0..)
+            .zip(tabs)
+            .map(|(slot, tab)| (tab, place(slot as f32) + 95.0))
+            .collect()
+    } else {
+        vec![
+            (Tab::Gear, place(0.0) + 45.0),
+            (Tab::Items, place(1.0) + 45.0),
+            (Tab::Build, place(2.0) + 45.0),
+        ]
+    }
 }
 
 pub struct PlayerMenu {
@@ -82,6 +100,7 @@ pub struct PlayerMenu {
     dim: f32,
     gear: gear::Gear,
     pub items: items::Items,
+    build: build::Build,
 }
 
 impl PlayerMenu {
@@ -95,6 +114,7 @@ impl PlayerMenu {
             dim: 0.0,
             gear: gear::Gear::default(),
             items: items::Items::default(),
+            build: build::Build::default(),
         }
     }
 
@@ -103,6 +123,7 @@ impl PlayerMenu {
         !match self.tab {
             Tab::Gear => self.gear.back(),
             Tab::Items => self.items.back(),
+            _ => false,
         }
     }
 
@@ -124,7 +145,7 @@ impl PlayerMenu {
         orders: &mut Vec<Order>,
     ) {
         let ticks = elapsed * TICKS_PER_SECOND;
-        let dimmed = !matches!(self.tab, Tab::Items);
+        let dimmed = !matches!(self.tab, Tab::Build | Tab::Items);
 
         self.age += ticks;
         self.alpha = (self.alpha + FADING * ticks).min(1.0);
@@ -148,6 +169,7 @@ impl PlayerMenu {
         match self.tab {
             Tab::Gear => self.gear.frame(gui, strings, world, self.alpha, orders),
             Tab::Items => self.items.frame(gui, strings, world, elapsed, orders),
+            Tab::Build => self.build.frame(gui, strings, world, elapsed, orders),
         }
     }
 
@@ -233,6 +255,7 @@ impl PlayerMenu {
         if tab != self.tab {
             self.tab = tab;
             self.items = items::Items::default();
+            self.build = build::Build::default();
             self.gear = gear::Gear::default();
         }
     }
