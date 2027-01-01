@@ -204,6 +204,11 @@ impl Assets {
         credits::supporters(&program)
     }
 
+    /// The label of the box that locks the hotbar, which only the program holds.
+    pub fn toolbar_lock_label(&self) -> Option<String> {
+        self.program_text(12, 0x6ff5_cdb6_a240_3bc5)
+    }
+
     /// The 108 names of droid skins in their order, which the program holds among
     /// its literals; `None` without it. Four of them it shares with other lists,
     /// so they do not lie among the rest.

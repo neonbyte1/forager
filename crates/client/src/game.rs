@@ -17,7 +17,7 @@ use crate::effects::Effects;
 use crate::font::Font;
 use crate::gui::{self, Align, Face, Gui};
 use crate::held::Held;
-use crate::hotbar;
+use crate::hotbar::{self, BarMenu};
 use crate::hud::{Hud, draw_hearts};
 use crate::icons::Icons;
 use crate::input::{self};
@@ -72,6 +72,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
     let marks = Marks::load(assets)?;
     let sights = Sights::load(assets)?;
     let mut details = Details::load(assets)?;
+    let mut bar_menu = BarMenu::new(assets.toolbar_lock_label());
     let mut combat = Combat::load(assets)?;
     let mut machines = Machines::load(assets)?;
     let mut icons = Icons::default();
@@ -117,6 +118,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         let mouse = (hands.mouse_aims && !screens.pointing()).then(|| lens.in_world(gui::mouse()));
         let shown = session.players();
         // A click on the hotbar picks from it and does not swing.
+        let on_menu = !screens.pointing() && bar_menu.covers();
         let on_bar = (!screens.pointing())
             .then(|| {
                 shown
@@ -132,7 +134,14 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             session.select(0, place);
         }
 
-        let commands = hands.commands(&session, &screens, shell, &shown, mouse, on_bar.is_some());
+        let commands = hands.commands(
+            &session,
+            &screens,
+            shell,
+            &shown,
+            mouse,
+            on_bar.is_some() || on_menu,
+        );
 
         // Standing still only while there is something to choose from.
         if let Some(open) = &mut screens.boons
@@ -495,6 +504,10 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                 .collect();
 
             hotbar::draw(&mut gui, &shell.strings, world, own.position, &selected);
+
+            if !screens.pointing() {
+                bar_menu.draw(&mut gui, world, &mut orders);
+            }
         }
 
         if own.is_some_and(|own| own.dead > 0) {

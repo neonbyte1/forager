@@ -110,6 +110,8 @@ pub struct Session {
     role: Role,
     /// Objects hit since they were last asked for.
     hits: Vec<Hit>,
+    /// A box or trivia holds the only player, which stops the world.
+    frozen: bool,
     /// What is to be heard and was not asked for yet.
     sounds: Vec<Sfx>,
     store: Option<Store>,
@@ -160,6 +162,7 @@ impl Session {
         Ok(Self {
             role,
             hits: Vec::new(),
+            frozen: false,
             sounds: Vec::new(),
             store,
             unsaved: 0.0,
@@ -541,7 +544,8 @@ impl Session {
                     server.set_input(id, input);
                 }
 
-                let ticks = server.advance(elapsed);
+                let held = self.frozen && hosting.is_none() && local.len() == 1;
+                let ticks = server.advance(if held { 0.0 } else { elapsed });
 
                 let changes = server.take_changes();
                 let sounds = server.take_sounds();
