@@ -1,5 +1,5 @@
 use forager_save::{Field, SaveFile, Value};
-use forager_sim::{Change, Vec2, World, vec2};
+use forager_sim::{Building, Change, Upkeep, Vec2, World, cell, vec2};
 
 use crate::furnish::stocked;
 use crate::slot::{CHARACTER, GLOBALS, Slot, ZONE_DATA, load_slot};
@@ -178,6 +178,13 @@ fn load(files: &Original) -> (World, Slot) {
     (stocked(loaded), again)
 }
 
+fn upkeep(world: &mut World, number: u32, change: impl FnOnce(&mut Upkeep)) {
+    let mut upkeep = world.map().objects()[number as usize].upkeep;
+
+    change(&mut upkeep);
+    world.apply(Change::Upkeep(number, upkeep));
+}
+
 #[test]
 fn an_untouched_automated_world_is_written_as_it_was() {
     let files = original();
@@ -192,6 +199,102 @@ fn an_untouched_automated_world_is_written_as_it_was() {
         written.overworld.to_bytes().unwrap(),
         files.overworld.to_bytes().unwrap()
     );
+}
+
+#[test]
+fn what_farms_and_machines_keep_is_found_again() {
+    let files = original();
+    let (mut world, slot) = load(&files);
+
+    upkeep(&mut world, 0, |bank| {
+        bank.stored = 9;
+        bank.work = 40;
+    });
+    upkeep(&mut world, 1, |quarry| quarry.work = 640);
+    upkeep(&mut world, 2, |trap| trap.catch = Some(67));
+    world.set_building(
+        2,
+        Building {
+            fish: 340,
+            ..Building::default()
+        },
+    );
+    world.apply(Change::Stock(3, vec![(0, 0, 0), (1, 2, 3)]));
+    world.apply(Change::Locks(4, vec![Some("Forager.stone".to_owned())]));
+    upkeep(&mut world, 5, |furnace| furnace.nuclear = true);
+    world.map_mut().objects_mut()[5].structure = Some(81);
+    world.apply(Change::Dressed(5, "sprNuclearFurnace".to_owned()));
+    world.apply(Change::Switched(6, 3));
+    upkeep(&mut world, 7, |chicken| {
+        chicken.pet = 1800;
+        chicken.dye = Some(0x0012_3456);
+        chicken.rainbow = 600;
+    });
+    world.apply(Change::Moved(7, vec2(512.0, 210.0)));
+    upkeep(&mut world, 8, |pet| pet.sitting = true);
+    world.apply(Change::Undug(cell(vec2(104.0, 104.0))));
+    world.apply(Change::Dug(
+        cell(vec2(120.0, 104.0)),
+        forager_sim::Dirt {
+            irrigated: true,
+            frame: 0,
+        },
+    ));
+    world.apply(Change::Dug(
+        cell(vec2(152.0, 56.0)),
+        forager_sim::Dirt {
+            irrigated: false,
+            frame: 0,
+        },
+    ));
+    world.set_market_restock(123.0);
+    world.set_bank_coins(40);
+    world.set_pet_type(5);
+
+    let written = written_back(&files, &world, slot.player, None).unwrap();
+    let (again, slot) = load(&written);
+    let objects = again.map().objects();
+
+    assert_eq!((objects[0].upkeep.stored, objects[0].upkeep.work), (9, 40));
+    assert_eq!(objects[1].upkeep.work, 640);
+    assert_eq!(objects[2].upkeep.catch, Some(67));
+    assert_eq!(again.building(2).unwrap().fish, 340);
+    assert_eq!(again.building(3).unwrap().stock, [(0, 0, 0), (1, 2, 3)]);
+    assert_eq!(objects[4].locks, [Some("Forager.stone".to_owned())]);
+    assert!(objects[5].upkeep.nuclear);
+    assert_eq!(objects[5].structure, Some(81));
+    assert_eq!(objects[5].sprite.as_deref(), Some("sprNuclearFurnace"));
+    assert_eq!(objects[6].frame, 3);
+    assert_eq!(objects[7].upkeep.pet, 1800);
+    assert_eq!(objects[7].upkeep.dye, Some(0x0012_3456));
+    assert_eq!(objects[7].upkeep.rainbow, 600);
+    assert_eq!(objects[7].position, vec2(512.0, 210.0));
+    assert!(objects[8].upkeep.sitting);
+
+    // Row 6 of column 7, and row 3 of column 9, as the original unpacks them.
+    let places: Vec<Value> = match written
+        .overworld
+        .value(written.overworld.chunk(ZONE_DATA).unwrap().fields(), "Dirt")
+    {
+        Some(Value::Records(records)) => records
+            .iter()
+            .map(|record| written.overworld.value(record, "Position").unwrap().clone())
+            .collect(),
+        other => panic!("no dirt list: {other:?}"),
+    };
+
+    assert_eq!(places, [Value::U16(0x0706), Value::U16(0x0903)]);
+    assert_eq!(again.map().dirt().count(), 2);
+    assert!(
+        again
+            .map()
+            .dirt_at(cell(vec2(120.0, 104.0)))
+            .unwrap()
+            .irrigated
+    );
+    assert_eq!(slot.economy.market_restock, 123.0);
+    assert_eq!(slot.economy.bank_coins, 40);
+    assert_eq!(slot.economy.pet_type, 5);
 }
 
 #[test]

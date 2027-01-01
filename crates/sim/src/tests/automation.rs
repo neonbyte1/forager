@@ -9,7 +9,7 @@ use crate::{
     World, cell, vec2,
 };
 
-use super::gathering::{TREE_AT, lying, swing, tick, tree, world};
+use super::gathering::{PLAYER_AT, TREE_AT, lying, swing, tick, tree, world};
 
 const SECOND: u32 = 60;
 const BESIDE: Vec2 = TREE_AT;
@@ -229,6 +229,76 @@ fn a_bottle_takes_milk_from_a_cow_and_a_butterfly_whole() {
 
     assert_eq!(carried(&world, 14), 1);
     assert!(world.map().objects().is_empty());
+}
+
+/// Water from the third column east of the player's.
+fn shore(world: &mut World) {
+    for column in 8..20 {
+        for row in 0..12 {
+            world
+                .map_mut()
+                .set_tile((column, row).into(), crate::Tile::default());
+        }
+    }
+}
+
+#[test]
+fn a_line_waits_for_a_bite_and_walking_off_lands_it() {
+    let (mut world, id) = world(Vec::new());
+
+    shore(&mut world);
+    hold(&mut world, id::FISHING_ROD, 1);
+    press(&mut world, id, BESIDE);
+    assert_eq!(world.scene().bobbers.len(), 1);
+    assert_eq!(world.scene().bobbers[0].catch, None);
+
+    // The longest a fish takes to bite; a missed one comes back.
+    let mut bitten = false;
+
+    for _ in 0..40 * SECOND {
+        idle(&mut world, 1);
+
+        if world.scene().bobbers[0].catch.is_some() {
+            bitten = true;
+
+            break;
+        }
+    }
+
+    assert!(bitten);
+    world.place(id, PLAYER_AT - vec2(40.0, 0.0));
+    idle(&mut world, 2);
+
+    assert!(world.scene().bobbers.is_empty());
+    assert!(!world.drops().is_empty());
+}
+
+#[test]
+fn nothing_is_cast_where_there_is_no_water() {
+    let (mut world, id) = world(Vec::new());
+
+    hold(&mut world, id::FISHING_ROD, 1);
+    press(&mut world, id, BESIDE);
+
+    assert!(world.scene().bobbers.is_empty());
+}
+
+#[test]
+fn a_trap_catches_keeps_the_fish_and_hands_it_over() {
+    let (mut world, id) = world(vec![building(0, "objFishTrap", 12, BESIDE)]);
+
+    idle(&mut world, SECOND);
+
+    let catch = upkeep(&world).catch.unwrap();
+    let next = world.building(0).unwrap().fish;
+
+    assert!(next >= 60 * SECOND);
+    idle(&mut world, SECOND);
+    assert_eq!(world.building(0).unwrap().fish, next, "waits to be emptied");
+
+    assert!(world.use_object(id, 0));
+    assert_eq!(upkeep(&world).catch, None);
+    assert_eq!(lying(&world, registry::key(catch)), 1);
 }
 
 fn market() -> (World, PlayerId) {
@@ -556,6 +626,38 @@ fn a_deer_leaves_single_finds_and_teaches() {
     assert!(world.map().objects().is_empty());
     assert!(world.drops().iter().all(|drop| drop.count <= 8));
     assert!(world.vitals().experience >= 20.0);
+}
+
+#[test]
+fn a_droid_empties_a_trap_and_collects_from_an_animal() {
+    let mut sheep = thing(0, "objSheep", BESIDE);
+    let mut trap = building(1, "objFishTrap", 12, vec2(140.0, 100.0));
+
+    sheep.upkeep.pet = 0;
+    trap.upkeep.catch = Some(67);
+
+    let (mut world, _) = world(vec![sheep, trap]);
+
+    // Long before the next catch.
+    world.set_building(
+        1,
+        crate::Building {
+            fish: 100 * SECOND,
+            ..crate::Building::default()
+        },
+    );
+
+    world.set_droids(
+        vec![
+            crate::Droid::new(1, PLAYER_AT),
+            crate::Droid::new(2, PLAYER_AT),
+        ],
+        0,
+    );
+    idle(&mut world, 2 * SECOND);
+
+    assert!(world.map().objects()[0].upkeep.pet > 0);
+    assert_eq!(world.map().objects()[1].upkeep.catch, None);
 }
 
 #[test]

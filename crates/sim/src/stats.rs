@@ -24,6 +24,8 @@ pub(crate) mod skill {
     pub const BANKING: u16 = 26;
     /// Lands are cheaper.
     pub const COLONIZATION: u16 = 30;
+    /// Fish traps catch sooner.
+    pub const FISHING: u16 = 37;
     /// A tenth of what stations make comes out twice.
     pub const DOUBLE_CRAFT: u16 = 3;
     /// Digging also turns up coal.

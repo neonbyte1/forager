@@ -51,6 +51,7 @@ enum Target {
     Enemy(u32),
     Drop(u32),
     Chest(u32),
+    Trap(u32),
     Animal(u32),
 }
 
@@ -257,7 +258,7 @@ impl World {
 
     fn position_of(&self, target: Target) -> Option<Vec2> {
         match target {
-            Target::Object(id) | Target::Chest(id) | Target::Animal(id) => self
+            Target::Object(id) | Target::Chest(id) | Target::Trap(id) | Target::Animal(id) => self
                 .map
                 .objects()
                 .iter()
@@ -278,6 +279,21 @@ impl World {
 
     fn still_there(&self, target: Target) -> bool {
         self.position_of(target).is_some()
+    }
+
+    /// Traps with a catch, unless a fish net empties them.
+    fn full_traps(&self) -> impl Iterator<Item = u32> {
+        let net = self.wears_item(crate::fishing::NET);
+
+        self.map
+            .objects()
+            .iter()
+            .filter(move |object| {
+                !net && object.upkeep.catch.is_some()
+                    && object.id < ROOM_OBJECTS
+                    && self.near(object)
+            })
+            .map(|object| object.id)
     }
 
     /// Hands out work to idle droids: things to break, then drops to fetch, then
@@ -331,6 +347,14 @@ impl World {
         wanted -= drops.len();
 
         let taken = |target: Target| droids.iter().any(|droid| droid.fetching == Some(target));
+        let mut traps: Vec<Target> = self
+            .full_traps()
+            .map(Target::Trap)
+            .filter(|&target| !taken(target))
+            .take(wanted)
+            .collect();
+
+        wanted -= traps.len();
 
         let mut chests: Vec<Target> = self
             .map
@@ -378,9 +402,10 @@ impl World {
 
         self.shuffle(&mut drops);
         self.shuffle(&mut chests);
+        self.shuffle(&mut traps);
         self.shuffle(&mut animals);
 
-        let errands = drops.into_iter().chain(chests).chain(animals);
+        let errands = drops.into_iter().chain(traps).chain(chests).chain(animals);
 
         for (droid, target) in droids.iter_mut().filter(|droid| droid.idle()).zip(errands) {
             droid.fetching = Some(target);
@@ -437,6 +462,9 @@ impl World {
                     self.open_chest(&chest);
                 }
             }
+            Target::Trap(id) => {
+                self.empty_trap(id);
+            }
             Target::Animal(id) => {
                 self.collect_from(id);
             }
@@ -480,7 +508,7 @@ impl World {
                 droid.laser = Some(self.enemies()[index].centre());
                 self.damage_enemy(index, force, blow);
             }
-            Target::Drop(_) | Target::Chest(_) | Target::Animal(_) => return,
+            Target::Drop(_) | Target::Chest(_) | Target::Trap(_) | Target::Animal(_) => return,
         }
 
         self.sound(Sfx::DroidLaser);

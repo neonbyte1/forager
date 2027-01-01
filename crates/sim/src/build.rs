@@ -21,6 +21,7 @@ mod wear;
 
 const BANK: &str = "objBank";
 const MARKET: &str = "objMarket";
+const FISH_TRAP: &str = "objFishTrap";
 const SPIKES: &str = "objSpikes";
 const QUARRY: &str = "objQuarry";
 const DUMMY: &str = "objDummy";
@@ -64,6 +65,10 @@ const UNSOLD: [u16; 22] = [
     316, 317,
 ];
 const UNSOLD_ON_LANDS: [u16; 11] = [46, 47, 48, 49, 78, 50, 51, 79, 80, 81, 52];
+/// Seconds until a fish trap's first fish, and what the fishing skill takes off in
+/// ticks.
+const FISH_SECONDS: (f32, f32) = (90.0, 150.0);
+const FISHING_TICKS: f32 = 45.0;
 /// Health a bridge has, and the share of it that comes back per tick once left
 /// alone for five seconds.
 const BRIDGE_HEALTH: f32 = 3.0;
@@ -89,6 +94,8 @@ pub struct Building {
     pub face: i8,
     /// The words of a signpost.
     pub message: String,
+    /// Ticks until a fish trap's next catch.
+    pub fish: u32,
     /// What a market offers: item number, count and price.
     pub stock: Vec<(u16, u32, u32)>,
     /// Ticks since it was last struck below which it does not mend.
@@ -476,6 +483,17 @@ impl World {
             face: 1,
             ..Building::default()
         };
+
+        if name == FISH_TRAP {
+            let seconds = self.rng.between(FISH_SECONDS.0, FISH_SECONDS.1);
+            let mut ticks = seconds * TICKS_PER_SECOND;
+
+            if self.character.has(skill::FISHING) {
+                ticks -= FISHING_TICKS;
+            }
+
+            building.fish = ticks as u32;
+        }
 
         if name == MARKET {
             building.stock = self.market_stock();

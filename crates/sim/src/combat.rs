@@ -261,6 +261,8 @@ pub struct Scene {
     pub beams: Vec<Beam>,
     pub blasts: Vec<Blast>,
     pub bombs: Vec<Bomb>,
+    /// Fishing lines that are out.
+    pub bobbers: Vec<crate::fishing::Bobber>,
     /// Games at slot machines.
     pub slot_games: Vec<crate::economy::SlotGame>,
     /// An atomic bomb on its way down, and for how many ticks it has been.
@@ -732,6 +734,10 @@ impl World {
                 self.damage_enemy(index, harm, Blow::NOBODY);
             }
         }
+    }
+
+    pub(crate) fn arena_bobbers_mut(&mut self) -> &mut Vec<crate::fishing::Bobber> {
+        &mut self.arena.scene.bobbers
     }
 
     pub(crate) fn arena_beam(&mut self, beam: Beam) {

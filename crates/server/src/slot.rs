@@ -110,7 +110,7 @@ pub(crate) const ZONE_DATA: [u8; 4] = *b"DATA";
 pub(crate) const OBJECT_LISTS: [&str; 3] = ["Instances", "Herbs", "Entities"];
 
 pub use self::automation::Economy;
-pub(crate) use self::automation::{economy, keeps, ticks, upkeep};
+pub(crate) use self::automation::{economy, keeps, ticks, upkeep, whole};
 pub(crate) use self::ground::{dirt_cell, dirt_position};
 
 use self::ground::dig_marks;

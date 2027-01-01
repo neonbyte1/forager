@@ -52,6 +52,10 @@ pub(super) fn building(save: &SaveFile, record: &[Field]) -> Building {
             .value(record, "Message")
             .and_then(string)
             .unwrap_or_default(),
+        fish: match save.value(record, "Fish") {
+            Some(&Value::U16(fish)) => fish.into(),
+            _ => 0,
+        },
         stock,
         harmed: 0,
         placed: matches!(save.value(record, "Placed"), Some(Value::Bool(1..))),

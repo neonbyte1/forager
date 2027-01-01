@@ -9,7 +9,7 @@ use forager_sim::{Building, Object, World, registry};
 use super::{counted, field_mut, place, replace, zone};
 use crate::slot::{
     BANK_COINS, DIRT, DIRT_SPRITES, GLOBALS, MARKET_RESTOCK, NOTHING, PET_TYPE, SlotError, UNDYED,
-    ZONE_DATA, dirt_cell, dirt_position, economy, keeps, number, point, string,
+    ZONE_DATA, dirt_cell, dirt_position, economy, keeps, number, point, string, whole,
 };
 
 const BANK: &str = "objBank";
@@ -175,6 +175,14 @@ pub(super) fn market(
     let Some(building) = world.building(object.id) else {
         return false;
     };
+
+    if object.name == FISH_TRAP {
+        let before = original.value(record, "Fish").and_then(whole);
+        let now = i32::try_from(building.fish).unwrap_or(i32::MAX);
+
+        return before.is_some_and(|before| before != now)
+            && put_number(original, record, "Fish", building.fish.min(u16::MAX.into()));
+    }
 
     if object.name == SIGNPOST {
         return signpost(original, record, building);

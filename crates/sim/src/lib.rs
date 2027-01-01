@@ -29,6 +29,7 @@ pub use crate::dungeon::{
 pub use crate::economy::{BANK, MARKET, RESTOCK_TICKS, SLOT_MACHINE, SlotGame};
 pub use crate::farming::{SEED_REACH, plant_of};
 pub use crate::fences::{FENCE, GATE};
+pub use crate::fishing::Bobber;
 pub use crate::gather::{COIN, Change, DIG_SPOT, Drop, Inventory, REACH, damage, usable};
 pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
 pub use crate::husbandry::PET;
@@ -70,6 +71,7 @@ mod dungeon;
 mod economy;
 mod farming;
 mod fences;
+mod fishing;
 mod gather;
 mod gear;
 mod helpers;
@@ -636,7 +638,7 @@ impl World {
             .filter(|(id, player)| {
                 !player.pressing
                     && match self.tool_for(player.position, player.selected) {
-                        Tool::Bomb | Tool::Apply => true,
+                        Tool::Bomb | Tool::Apply | Tool::Fishing => true,
                         Tool::Use => self
                             .held_item(player.position, player.selected)
                             .is_some_and(|item| self.can_consume(**id, item)),
@@ -720,7 +722,7 @@ impl World {
                 &self.character,
             );
             let aim = aim.filter(|_| match tool {
-                Tool::Use | Tool::Bomb | Tool::Apply => usable.contains(&id),
+                Tool::Use | Tool::Bomb | Tool::Apply | Tool::Fishing => usable.contains(&id),
                 Tool::Hammer | Tool::Place => true,
                 // Bows and the thunder rod follow the button itself.
                 Tool::Other | Tool::Bow(_) => false,
@@ -786,6 +788,7 @@ impl World {
                         self.apply_item(id, from, aim, &item);
                     }
                 }
+                Tool::Fishing => self.fish(id),
                 Tool::Hammer => self.hammer(id, from, aim),
                 Tool::Place => {
                     if let Some(item) = self.held_item(from, selected).map(str::to_owned) {
@@ -830,6 +833,8 @@ impl World {
         self.regrow_beets();
         self.tend_creatures();
         self.tend_fields();
+        self.run_bobbers();
+        self.run_traps();
         self.run_markets();
         self.run_banks();
         self.spin_reels();
@@ -843,6 +848,7 @@ impl World {
     /// Ends what a player who leaves had going.
     fn forget_games(&mut self, id: PlayerId) {
         self.arena.scene.slot_games.retain(|game| game.player != id);
+        self.arena.scene.bobbers.retain(|line| line.owner != id);
     }
 }
 

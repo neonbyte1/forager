@@ -273,7 +273,13 @@ fn structure_extras(world: &World, object: &Object, values: &mut Vec<(&'static s
     };
 
     match object.name.as_str() {
-        FISH_TRAP => values.extend([("Catch", id(object.upkeep.catch.map_or(NOTHING, key_of)))]),
+        FISH_TRAP => values.extend([
+            (
+                "Fish",
+                Value::U16(u16::try_from(building.fish).unwrap_or(u16::MAX)),
+            ),
+            ("Catch", id(object.upkeep.catch.map_or(NOTHING, key_of))),
+        ]),
         QUARRY => values.push(("Count", Value::U32(object.upkeep.work))),
         VAULT => {
             let slots: Vec<(String, u32)> = object.storage.iter().map(stored).collect();

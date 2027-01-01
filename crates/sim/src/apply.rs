@@ -511,6 +511,7 @@ impl World {
 
         match name.as_str() {
             crate::economy::BANK => self.empty_bank(target),
+            "objFishTrap" => self.empty_trap(target),
             DUMMY => self.take_dummy(target),
             crate::fences::GATE => self.toggle_gate(target),
             crate::locomotive::LOCOMOTIVE => self.board(player, target),

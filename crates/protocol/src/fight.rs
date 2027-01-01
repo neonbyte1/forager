@@ -2,8 +2,8 @@
 //! it is sent with every state, so that a lost one is made up for by the next.
 
 use forager_sim::{
-    Beam, BeamKind, Blast, Bomb, Enemy, PlayerId, Pose, Scene, Shot, ShotKind, SlotGame, Species,
-    Vec2, vec2,
+    Beam, BeamKind, Blast, Bobber, Bomb, Enemy, PlayerId, Pose, Scene, Shot, ShotKind, SlotGame,
+    Species, Vec2, vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -73,12 +73,22 @@ pub struct FightData {
     blasts: Vec<(f32, f32, f32, u16)>,
     /// Place, fuse and whether it is an electromagnetic grenade.
     bombs: Vec<(f32, f32, u16, bool)>,
+    bobbers: Vec<BobberData>,
     slot_games: Vec<SlotData>,
     /// Place of a falling atomic bomb and its ticks in the air.
     atomic: Option<(f32, f32, u16)>,
     /// Place and ticks left of each falling star.
     falling: Vec<(f32, f32, u16)>,
     envenomed: Vec<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+struct BobberData {
+    owner: u32,
+    origin: (f32, f32),
+    target: f32,
+    out: u16,
+    catch: Option<u16>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -178,6 +188,17 @@ impl FightData {
                 .iter()
                 .map(|bomb| (bomb.position.x, bomb.position.y, bomb.fuse, bomb.emp))
                 .collect(),
+            bobbers: scene
+                .bobbers
+                .iter()
+                .map(|bobber| BobberData {
+                    owner: bobber.owner.number(),
+                    origin: bobber.origin.into(),
+                    target: bobber.target,
+                    out: bobber.out,
+                    catch: bobber.catch,
+                })
+                .collect(),
             slot_games: scene
                 .slot_games
                 .iter()
@@ -207,6 +228,7 @@ impl FightData {
             self.beams.len(),
             self.blasts.len(),
             self.bombs.len(),
+            self.bobbers.len(),
             self.slot_games.len(),
             self.falling.len(),
             self.envenomed.len(),
@@ -286,6 +308,20 @@ impl FightData {
                 Some(bomb)
             })
             .collect::<Option<_>>()?;
+        let bobbers = self
+            .bobbers
+            .into_iter()
+            .map(|data| {
+                let origin = finite(data.origin.0, data.origin.1)?;
+                let target = Some(data.target).filter(|target| target.is_finite())?;
+                let mut bobber =
+                    Bobber::shown(PlayerId::from_number(data.owner), origin, target, data.out);
+
+                bobber.catch = data.catch;
+
+                Some(bobber)
+            })
+            .collect::<Option<_>>()?;
         let slot_games = self
             .slot_games
             .into_iter()
@@ -317,6 +353,7 @@ impl FightData {
             beams,
             blasts,
             bombs,
+            bobbers,
             slot_games,
             atomic,
             envenomed: self.envenomed,

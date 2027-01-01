@@ -258,6 +258,7 @@ pub(crate) mod id {
     pub(crate) const OBSIDIAN: u16 = 210;
     pub(crate) const STAR_FRAGMENT: u16 = 211;
     pub(crate) const ATOMIC_BOMB: u16 = 316;
+    pub(crate) const FISHING_ROD: u16 = 280;
 
     pub(crate) const GEMS: [u16; 4] = [RUBY, EMERALD, TOPAZ, AMETHYST];
     /// The artifacts of the five biomes, which lie in the ground.

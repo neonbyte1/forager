@@ -422,7 +422,7 @@ impl World {
                 Some(item) if item == registry::key(registry::id::BOTTLED_WATER) => Sfx::Swing,
                 _ => Sfx::HeavySwing,
             },
-            Tool::Use | Tool::Bow(_) | Tool::Rod(..) | Tool::Bomb | Tool::Other => {
+            Tool::Use | Tool::Bow(_) | Tool::Rod(..) | Tool::Bomb | Tool::Fishing | Tool::Other => {
                 return;
             }
         };

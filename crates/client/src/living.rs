@@ -9,6 +9,9 @@ use crate::icons::Icons;
 use crate::scenery::Scenery;
 
 const FISH_TRAP: &str = "objFishTrap";
+const LINE: Color = Color::from_rgba(230, 230, 230, 200);
+const FLOAT: Color = Color::from_rgba(220, 60, 60, 255);
+const FLOAT_SIZE: f32 = 3.0;
 const ATOMIC_BOMB: u16 = 316;
 const COIN: &str = "Forager.coin";
 const TEXT_SCALE: f32 = 2.0;
@@ -24,6 +27,21 @@ pub fn draw(
     view: Rect,
     scale: f32,
 ) {
+    for bobber in &world.scene().bobbers {
+        let from = (bobber.origin - view.point()) * scale;
+        let float = bobber.position() - view.point();
+        let to = float * scale;
+
+        draw_line(from.x, from.y, to.x, to.y, scale * 0.5, LINE);
+        draw_circle(to.x, to.y, FLOAT_SIZE * scale, FLOAT);
+
+        if let Some(item) = bobber.catch.and_then(registry::item_number) {
+            let above = float - vec2(0.0, TILE);
+
+            icons.draw(assets, item.key, above, scale);
+        }
+    }
+
     for object in world.map().objects() {
         let above = object.position - vec2(0.0, TILE) - view.point();
 
