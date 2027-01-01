@@ -493,6 +493,8 @@ impl World {
             self.maintain(id, |upkeep| upkeep.work = crate::machines::QUARRY_START);
         }
 
+        self.raise_fence(id);
+
         if let Some(at) = self
             .map
             .objects()

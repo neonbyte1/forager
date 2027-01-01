@@ -319,6 +319,8 @@ pub(crate) fn hit_of(object: &Object) -> Option<Sfx> {
 
     if name == STARFALL {
         Some(Sfx::StarMined)
+    } else if crate::fences::is_fence(name) {
+        Some(fence_hit(object.sprite.as_deref()))
     } else if name == DUMMY || name.starts_with(GIANT_BEETS) {
         Some(Sfx::EnemyHit)
     } else if name == CACTUS {
@@ -329,6 +331,16 @@ pub(crate) fn hit_of(object: &Object) -> Option<Sfx> {
         Some(Sfx::HitRock)
     } else {
         None
+    }
+}
+
+/// A fence or gate sounds of its material, which its picture is named after; the
+/// plain one is wood.
+fn fence_hit(sprite: Option<&str>) -> Sfx {
+    match sprite {
+        None | Some("sprFence" | "sprGate" | "sprPlasticFence" | "sprPlasticGate") => Sfx::HitWood,
+        Some(sprite) if sprite.starts_with("sprSlime") => Sfx::HitSlime,
+        Some(_) => Sfx::HitRock,
     }
 }
 

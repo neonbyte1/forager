@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::gathering::{TREE_AT, gather_all, swing, tick, tree, world};
-use crate::{Command, Sfx, vec2};
+use crate::{Command, Object, Sfx, vec2};
 
 #[test]
 fn a_swing_a_blow_and_a_fall_are_heard() {
@@ -67,4 +67,30 @@ fn a_blow_that_cannot_land_is_not_heard() {
     // Still safe from the last.
     assert!(!world.hurt_player(id, 1));
     assert_eq!(world.take_sounds(), []);
+}
+
+#[test]
+fn a_blow_sounds_of_what_it_lands_on() {
+    let heard = |name: &str, sprite: Option<&str>| {
+        let thing = Object {
+            name: name.to_owned(),
+            sprite: sprite.map(str::to_owned),
+            ..tree(0, TREE_AT)
+        };
+
+        crate::sound::hit_of(&thing)
+    };
+
+    assert_eq!(heard("objFence", None), Some(Sfx::HitWood));
+    assert_eq!(heard("objGate", Some("sprPlasticGate")), Some(Sfx::HitWood));
+    assert_eq!(
+        heard("objFence", Some("sprSlimeFence")),
+        Some(Sfx::HitSlime)
+    );
+    assert_eq!(heard("objFence", Some("sprIronFence")), Some(Sfx::HitRock));
+    assert_eq!(heard("objDummy", None), Some(Sfx::EnemyHit));
+    assert_eq!(heard("objGiantBeetSmaller", None), Some(Sfx::EnemyHit));
+    assert_eq!(heard("objEyeStatue", None), Some(Sfx::HitRock));
+    assert_eq!(heard("objTreasureChestVoid", None), Some(Sfx::HitWood));
+    assert_eq!(heard("objWheat", None), None);
 }

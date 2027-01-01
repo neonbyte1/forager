@@ -2,7 +2,7 @@
 
 use crate::gather::Change;
 use crate::map::MAP_TILES;
-use crate::{World, dungeon};
+use crate::{World, dungeon, fences};
 
 impl World {
     /// Takes over a change made to the world this one mirrors.
@@ -39,6 +39,10 @@ impl World {
             Change::Switched(id, frame) => {
                 if let Some(object) = self.map.object_by_id(id) {
                     object.frame = frame;
+
+                    if object.name == fences::GATE {
+                        object.solid = frame & 1 == 0;
+                    }
 
                     dungeon::reframed(object);
                 }

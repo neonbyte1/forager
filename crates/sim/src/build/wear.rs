@@ -202,5 +202,7 @@ impl World {
                 self.drop_item(item, count, at);
             }
         }
+
+        self.join_fences(at);
     }
 }

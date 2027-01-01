@@ -7,8 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use forager_assets::Assets;
 use forager_sim::{
-    Area, Biome, Door, Droid, ENEMY_SPRITES, Kind, LAND_TILES, LANTERN_DOWN, Layer, Map, Mask,
-    Object, Outline, ROOM_OBJECTS, Room, Silhouette, TILE, Upkeep, Vec2, World, ZONE, dress,
+    Area, Biome, Door, Droid, ENEMY_SPRITES, GATE, Kind, LAND_TILES, LANTERN_DOWN, Layer, Map,
+    Mask, Object, Outline, ROOM_OBJECTS, Room, Silhouette, TILE, Upkeep, Vec2, World, ZONE, dress,
     registry, spawnable, vec2, weather_chest,
 };
 
@@ -413,7 +413,8 @@ pub fn furnish(map: &mut Map, assets: &Assets) {
 
         object.kind = kind(&info.ancestors);
         // An open gate lets through.
-        object.solid = info.ancestors.contains(&SOLID);
+        object.solid =
+            info.ancestors.contains(&SOLID) && !(object.name == GATE && object.frame & 1 == 1);
 
         if object.structure.is_none() && info.ancestors.contains(&STRUCTURE) {
             object.structure =

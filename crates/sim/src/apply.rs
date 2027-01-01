@@ -42,6 +42,7 @@ impl World {
         crate::husbandry::can_collect(object)
             || object.name == "objFishTrap" && object.upkeep.catch.is_some()
             || object.name == DUMMY
+            || object.name == crate::fences::GATE
     }
 
     /// What E does with such a thing.
@@ -58,6 +59,7 @@ impl World {
 
         match name.as_str() {
             DUMMY => self.take_dummy(target),
+            crate::fences::GATE => self.toggle_gate(target),
             _ => self.collect_from(target),
         }
     }

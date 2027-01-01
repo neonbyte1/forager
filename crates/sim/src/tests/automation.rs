@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::registry::{self, id};
-use crate::{Kind, Object, PlayerId, Upkeep, Vec2, World, vec2};
+use crate::{Inventory, Kind, Object, PlayerId, Upkeep, Vec2, World, cell, vec2};
 
 use super::gathering::{TREE_AT, lying, swing, tick, tree, world};
 
@@ -46,6 +46,14 @@ fn upkeep(world: &World) -> Upkeep {
 fn press(world: &mut World, id: PlayerId, aim: Vec2) {
     tick(world, &swing(id, aim));
     idle(world, SECOND);
+}
+
+fn prototype(name: &str, kind: Kind) -> Object {
+    Object {
+        name: name.to_owned(),
+        kind,
+        ..thing(0, name, Vec2::ZERO)
+    }
 }
 
 #[test]
@@ -104,6 +112,40 @@ fn a_quarry_counts_up_to_its_rocks() {
 
     idle(&mut world, 5 * SECOND);
     assert!(upkeep(&world).work < crate::QUARRY_START, "starts over");
+}
+
+#[test]
+fn a_gate_opens_and_shuts_and_fences_join_it() {
+    let (mut world, id) = world(Vec::new());
+
+    world.set_prototypes(vec![
+        Object {
+            solid: true,
+            ..prototype("objGate", Kind::Other)
+        },
+        prototype("objFence", Kind::Other),
+    ]);
+
+    let mut inventory = Inventory::empty(4);
+
+    // Wooden fence and gate.
+    assert!(inventory.add(registry::key(199), 1));
+    assert!(inventory.add(registry::key(200), 1));
+    world.set_inventory(inventory);
+
+    assert!(world.put_down(id, registry::key(199), cell(vec2(104.0, 116.0))));
+    assert!(world.put_down(id, registry::key(200), cell(vec2(120.0, 116.0))));
+
+    let fence = &world.map().objects()[0];
+    let gate = &world.map().objects()[1];
+    let (gate_id, closed) = (gate.id, gate.frame);
+
+    assert_eq!(fence.frame, 2, "joined to the east");
+    assert!(gate.solid);
+    world.place(id, vec2(122.0, 104.0));
+    assert!(world.use_object(id, gate_id));
+    assert_eq!(world.map().objects()[1].frame, closed + 1);
+    assert!(!world.map().objects()[1].solid);
 }
 
 #[test]

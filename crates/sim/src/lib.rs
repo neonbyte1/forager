@@ -25,6 +25,7 @@ pub use crate::dungeon::{
     BARRIER, CART, DOOR, DUNGEON_RECEPTOR, EMITTER, FAIRY, FIRE_BRAZIER, FROZEN_SMALL, Finds, KEY,
     LANTERN, MIRROR, TURRET, Tint, VINE, WALL, WIRE, ZONE, dress, is_boss_zone,
 };
+pub use crate::fences::{FENCE, GATE};
 pub use crate::gather::{COIN, Change, DIG_SPOT, Drop, Inventory, REACH, damage, usable};
 pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
 pub use crate::husbandry::PET;
@@ -62,6 +63,7 @@ mod dig;
 mod droid;
 mod drops;
 mod dungeon;
+mod fences;
 mod gather;
 mod gear;
 mod helpers;

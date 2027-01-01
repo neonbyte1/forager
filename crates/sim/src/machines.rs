@@ -5,7 +5,7 @@ use glam::{Vec2, vec2};
 
 use crate::Sfx;
 use crate::combat::{Beam, BeamKind, Shot, ShotKind, Species};
-use crate::gather::{breakable, damage};
+use crate::gather::{Change, breakable, damage};
 use crate::map::{Kind, ROOM_OBJECTS};
 use crate::registry::{self, id};
 use crate::stats::skill;
@@ -373,6 +373,13 @@ impl World {
             }
 
             self.drop_item(registry::key(id::SAND).to_owned(), count, at);
+        }
+    }
+
+    pub(crate) fn dress(&mut self, id: u32, sprite: String) {
+        if let Some(object) = self.map.object_by_id(id) {
+            object.sprite = Some(sprite.clone());
+            self.changes.push(Change::Dressed(id, sprite));
         }
     }
 }
