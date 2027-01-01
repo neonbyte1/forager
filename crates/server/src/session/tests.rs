@@ -76,6 +76,7 @@ fn a_guest_moves_sees_it_and_leaves() {
         x: 1.0,
         y: 0.0,
         swing: None,
+        pointer: None,
     });
 
     let mut seen = SPAWN.x;
@@ -130,7 +131,7 @@ fn a_guest_learns_of_dropped_items() {
 
     server
         .world_mut()
-        .drop_item("Forager.wood".to_owned(), 2, vec2(1.0, 1.0));
+        .drop_item("Forager.wood".to_owned(), 1, vec2(1.0, 1.0));
 
     let changes = server.take_changes();
 

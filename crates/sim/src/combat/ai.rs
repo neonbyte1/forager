@@ -4,8 +4,9 @@
 use glam::Vec2;
 
 use super::{Beam, BeamKind, Blow, Enemy, Pose, Shot, ShotKind, Species, Weapon, path};
+use crate::helpers::blocked;
 use crate::map::Area;
-use crate::{PlayerId, World, blocked, vec2};
+use crate::{PlayerId, World, vec2};
 
 /// Outdoors enemies sleep while no player is this near.
 const AWAKE: f32 = 320.0;

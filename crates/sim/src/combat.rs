@@ -8,8 +8,8 @@ use glam::Vec2;
 
 pub(crate) use self::ai::crosses;
 pub use self::bestiary::Species;
-pub use self::life::FighterState;
-pub(crate) use self::life::ROLL_SPEED;
+pub use self::life::{FighterState, GAME_OVER_LEAD, GAME_OVER_TICKS};
+pub(crate) use self::life::{ROLL_SPEED, ROLL_TILT};
 pub use self::shots::{Beam, BeamKind, Blast, Bomb, Shot, ShotKind};
 pub(crate) use self::weapons::BOMB;
 pub use self::weapons::{Ally, Fighter, RodKind};

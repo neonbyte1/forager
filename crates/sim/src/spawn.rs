@@ -168,7 +168,7 @@ impl World {
         }
 
         self.next_object += 1;
-        self.changes.push(Change::Spawned(object.clone()));
+        self.changes.push(Change::Spawned(Box::new(object.clone())));
         self.map.add_object(object);
     }
 

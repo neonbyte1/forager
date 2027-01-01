@@ -5,21 +5,22 @@ use crate::{
     PlayerId, REACH, Room, TICK, Tile, Upkeep, Vec2, World, damage, vec2,
 };
 
-pub(super) const PLAYER_AT: Vec2 = vec2(100.0, 100.0);
+pub(crate) const PLAYER_AT: Vec2 = vec2(100.0, 100.0);
 /// Just east of the player.
-pub(super) const TREE_AT: Vec2 = vec2(116.0, 100.0);
+pub(crate) const TREE_AT: Vec2 = vec2(116.0, 100.0);
 const SLOTS: usize = 2;
 /// Two swings of a basic pickaxe.
 const TREE_HEALTH: f32 = 2.0;
 /// Longer than any swing.
 const SWING_SECONDS: f32 = 0.45;
-const BODY: Area = Area {
+pub(crate) const BODY: Area = Area {
     min: vec2(-4.0, -3.0),
     max: vec2(4.0, 3.0),
 };
 
-pub(super) fn tree(id: u32, position: Vec2) -> Object {
+pub(crate) fn tree(id: u32, position: Vec2) -> Object {
     Object {
+        silhouette: None,
         id,
         name: "objTree".to_owned(),
         sprite: None,
@@ -31,10 +32,10 @@ pub(super) fn tree(id: u32, position: Vec2) -> Object {
             min: vec2(-5.0, -5.0),
             max: vec2(5.0, 5.0),
         },
-        silhouette: None,
         solid: true,
         job: None,
         storage: Vec::new(),
+        locks: Vec::new(),
         door: None,
         hidden: false,
         riddle: Default::default(),
@@ -45,7 +46,7 @@ pub(super) fn tree(id: u32, position: Vec2) -> Object {
     }
 }
 
-pub(super) fn world(objects: Vec<Object>) -> (World, PlayerId) {
+pub(crate) fn world(objects: Vec<Object>) -> (World, PlayerId) {
     let tiles = vec![
         Tile {
             ground: 1,
@@ -63,20 +64,40 @@ pub(super) fn world(objects: Vec<Object>) -> (World, PlayerId) {
     (world, id)
 }
 
-pub(super) fn swing(id: PlayerId, aim: Vec2) -> BTreeMap<PlayerId, Command> {
+pub(crate) fn swing(id: PlayerId, aim: Vec2) -> BTreeMap<PlayerId, Command> {
     BTreeMap::from([(
         id,
         Command {
             direction: Vec2::ZERO,
             swing: Some(aim),
+            pointer: None,
         },
     )])
 }
 
 /// One tick as the server runs it.
-pub(super) fn tick(world: &mut World, commands: &BTreeMap<PlayerId, Command>) {
+pub(crate) fn tick(world: &mut World, commands: &BTreeMap<PlayerId, Command>) {
     world.step(commands);
     world.gather(commands);
+}
+
+/// Points at every drop until it has landed and been gathered.
+pub(crate) fn gather_all(world: &mut World, id: PlayerId) {
+    // Landing takes a second.
+    for _ in 0..=60 {
+        tick(world, &BTreeMap::new());
+    }
+
+    let places: Vec<Vec2> = world.drops().iter().map(|drop| drop.position).collect();
+
+    for place in places {
+        let pointing = Command {
+            pointer: Some(place),
+            ..Command::default()
+        };
+
+        tick(world, &BTreeMap::from([(id, pointing)]));
+    }
 }
 
 /// How many of an item lie on the ground.
@@ -112,12 +133,13 @@ fn a_tree_falls_after_enough_swings_and_its_wood_is_picked_up() {
     tick(&mut world, &swing(id, TREE_AT));
 
     assert!(world.map().objects().is_empty());
+    assert!((2..=3).contains(&lying(&world, "Forager.wood")));
+
+    gather_all(&mut world, id);
+
     assert!(world.drops().is_empty());
 
-    let (item, count) = world.inventory().slots[0].as_ref().unwrap();
-
-    assert_eq!(item, "Forager.wood");
-    assert!((2..=3).contains(count));
+    assert!((2..=3).contains(&world.stock("Forager.wood")));
 }
 
 #[test]
@@ -144,13 +166,22 @@ fn nothing_out_of_reach_or_away_from_the_aim_is_hit() {
 }
 
 #[test]
-fn a_solid_tree_stops_a_player() {
-    let (mut world, id) = world(vec![tree(0, TREE_AT)]);
+fn a_solid_wall_stops_a_player() {
+    // Too tall to slip round.
+    let wall = Object {
+        extent: Area {
+            min: vec2(-5.0, -40.0),
+            max: vec2(5.0, 40.0),
+        },
+        ..tree(0, TREE_AT)
+    };
+    let (mut world, id) = world(vec![wall]);
     let right = BTreeMap::from([(
         id,
         Command {
             direction: Vec2::X,
             swing: None,
+            pointer: None,
         },
     )]);
 
@@ -237,6 +268,7 @@ fn vault(id: u32, item: &str, count: u32) -> Object {
         name: "objVault".to_owned(),
         kind: Kind::Other,
         storage: vec![Some((item.to_owned(), count)), None],
+        locks: Vec::new(),
         ..tree(id, vec2(400.0, 400.0))
     }
 }

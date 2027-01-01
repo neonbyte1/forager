@@ -240,6 +240,7 @@ pub async fn run(
                 Command {
                     direction,
                     swing: held.then_some(aims[index]),
+                    pointer: mouse.filter(|_| index == 0),
                 }
             })
             .collect();

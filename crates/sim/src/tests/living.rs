@@ -401,6 +401,7 @@ fn use_items_are_not_swung_in_a_mirror_without_effect() {
         Command {
             direction: Vec2::ZERO,
             swing: Some(TREE_AT),
+            pointer: None,
         },
     )]));
 

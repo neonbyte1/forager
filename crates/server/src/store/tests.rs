@@ -304,7 +304,7 @@ fn progress_is_found_again_and_the_source_is_left_alone() {
     world.set_inventory(inventory.clone());
     world.apply(Change::Removed(0));
     world.apply(Change::Taken(0));
-    world.drop_item("Forager.fiber".to_owned(), 7, vec2(8.0, 9.0));
+    world.lay("Forager.fiber".to_owned(), 7, vec2(8.0, 9.0), false);
     store.save(&world, MOVED, None).unwrap();
 
     let slot = open_slot(&source, Some(&destination)).unwrap();
@@ -420,6 +420,7 @@ fn with_chests(source: &Path, destination: &Path) -> (World, super::Store, Playe
                 solid: true,
                 job: None,
                 storage: Vec::new(),
+                locks: Vec::new(),
                 door: None,
                 hidden: false,
                 riddle: Default::default(),
@@ -613,6 +614,7 @@ fn enemies_of_the_save_keep_their_wounds_and_stay_dead() {
         Command {
             direction: Vec2::ZERO,
             swing: Some(aim),
+            pointer: None,
         },
     )]);
 
@@ -751,6 +753,7 @@ fn what_puzzles_remember_is_found_again() {
                 solid: true,
                 job: None,
                 storage: Vec::new(),
+                locks: Vec::new(),
                 door: None,
                 hidden: false,
                 riddle: Default::default(),

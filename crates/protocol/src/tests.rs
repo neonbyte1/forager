@@ -17,6 +17,7 @@ fn overworld() -> Map {
         id: 4,
         job: None,
         storage: Vec::new(),
+        locks: Vec::new(),
         door: None,
         health: 0.0,
         kind: Kind::Other,
@@ -85,6 +86,7 @@ fn refuses_extra_and_missing_bytes() {
         x: 1.0,
         y: 0.0,
         swing: None,
+        pointer: None,
     })
     .unwrap();
 

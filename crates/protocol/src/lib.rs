@@ -43,9 +43,13 @@ pub enum ClientMessage {
         x: f32,
         y: f32,
         swing: Option<(f32, f32)>,
+        /// Where the mouse points, if the player has one.
+        pointer: Option<(f32, f32)>,
     },
-    /// Roll out of the way.
-    Roll,
+    /// Roll out of the way, toward what a controller's stick points at.
+    Roll {
+        toward: Option<(f32, f32)>,
+    },
     /// Take what is at this place of the hotbar in hand.
     Select {
         slot: u8,
@@ -127,6 +131,7 @@ pub enum WireChange {
     Removed(u32),
     Dropped(DropData),
     Taken(u32),
+    Stacked(u32, u32),
     Inventory(InventoryData),
     Station(u32, JobData),
     Storage(u32, Storage),
@@ -282,6 +287,7 @@ impl SpawnData {
             solid: false,
             job: None,
             storage: Storage::new(),
+            locks: Vec::new(),
             door: None,
             hidden: false,
             riddle: Default::default(),
@@ -509,6 +515,7 @@ impl From<&Change> for WireChange {
             Change::Removed(id) => Self::Removed(*id),
             Change::Dropped(drop) => Self::Dropped(drop.into()),
             Change::Taken(id) => Self::Taken(*id),
+            Change::Stacked(id, count) => Self::Stacked(*id, *count),
             Change::Inventory(inventory) => Self::Inventory(inventory.into()),
             Change::Station(id, job) => Self::Station(*id, job.into()),
             Change::Storage(id, storage) => Self::Storage(*id, storage.clone()),
@@ -547,6 +554,7 @@ impl WireChange {
             Self::Removed(id) => Change::Removed(id),
             Self::Dropped(drop) => Change::Dropped(drop.into_drop()?),
             Self::Taken(id) => Change::Taken(id),
+            Self::Stacked(id, count) => Change::Stacked(id, count),
             Self::Inventory(inventory) => Change::Inventory(inventory.into_inventory()?),
             Self::Station(id, job) => Change::Station(id, job.into_job()?),
             Self::Storage(id, storage) => {
@@ -558,7 +566,7 @@ impl WireChange {
                 Change::Dug(at.into(), dirt)
             }
             Self::Equipped(category, item) => Change::Equipped(category, item),
-            Self::Spawned(spawn) => Change::Spawned(spawn.into_object()?),
+            Self::Spawned(spawn) => Change::Spawned(Box::new(spawn.into_object()?)),
             Self::Upkeep(id, upkeep) => Change::Upkeep(id, upkeep.into()),
             Self::Riddle(id, riddle) => Change::Riddle(id, riddle.into_riddle()?),
             Self::Moved(id, x, y) => {
@@ -643,6 +651,7 @@ struct ObjectData {
     id: u32,
     job: Option<JobData>,
     storage: Storage,
+    locks: Vec<Option<String>>,
     name: String,
     sprite: Option<String>,
     frame: u8,
@@ -705,6 +714,7 @@ impl WorldData {
                     id: object.id,
                     job: object.job.as_ref().map(JobData::from),
                     storage: object.storage.clone(),
+                    locks: object.locks.clone(),
                     name: object.name.clone(),
                     sprite: object.sprite.clone(),
                     frame: object.frame,
@@ -799,7 +809,10 @@ impl WorldData {
             .map(|object| {
                 let position = vec2(object.x, object.y);
 
-                if !position.is_finite() || object.storage.len() > MAX_VAULT {
+                if !position.is_finite()
+                    || object.storage.len() > MAX_VAULT
+                    || object.locks.len() > MAX_VAULT
+                {
                     return None;
                 }
 
@@ -812,6 +825,7 @@ impl WorldData {
                     id: object.id,
                     job,
                     storage: object.storage,
+                    locks: object.locks,
                     door: None,
                     hidden: object.hidden,
                     riddle: object.riddle.into_riddle()?,

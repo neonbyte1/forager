@@ -635,7 +635,7 @@ impl World {
         let collect = self.character.has(skill::AUTOMATION);
         let stack_at = made.position + OUTPUT;
 
-        self.lay(output.to_owned(), count, stack_at, collect);
+        self.scatter(output, count, made.position, Some(stack_at), collect);
     }
 
     /// Takes from the inventory first, then from vaults. Coins are the players' own.

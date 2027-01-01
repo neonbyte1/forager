@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::helpers::{free, roll_impulse, take_from};
 use crate::rng::Rng;
 
 pub use glam::{Vec2, vec2};
@@ -10,8 +11,8 @@ pub use glam::{Vec2, vec2};
 pub use crate::boon::SHRINE;
 pub use crate::clock::Clock;
 pub use crate::combat::{
-    Ally, Beam, BeamKind, Blast, Blow, Bomb, Enemy, Fighter, FighterState, Impact, Pose, RodKind,
-    Scene, Shot, ShotKind, Species, Weapon,
+    Ally, Beam, BeamKind, Blast, Blow, Bomb, Enemy, Fighter, FighterState, GAME_OVER_LEAD,
+    GAME_OVER_TICKS, Impact, Pose, RodKind, Scene, Shot, ShotKind, Species, Weapon,
 };
 pub use crate::craft::{Job, NOTHING, Offer, Station, Storage};
 pub use crate::dig::{dig_reach, dig_size};
@@ -20,9 +21,7 @@ pub use crate::dungeon::{
     BARRIER, CART, DOOR, DUNGEON_RECEPTOR, EMITTER, FAIRY, FIRE_BRAZIER, FROZEN_SMALL, Finds, KEY,
     LANTERN, MIRROR, TURRET, Tint, VINE, WALL, WIRE, ZONE, dress, is_boss_zone,
 };
-pub use crate::gather::{
-    AIM_SLACK, COIN, Change, DIG_SPOT, Drop, Inventory, PICKUP_RADIUS, REACH, damage, usable,
-};
+pub use crate::gather::{COIN, Change, DIG_SPOT, Drop, Inventory, REACH, damage, usable};
 pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
 pub use crate::map::{
     Area, Biome, Dirt, Door, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object, ROOM_OBJECTS,
@@ -45,9 +44,11 @@ mod consume;
 mod craft;
 mod dig;
 mod droid;
+mod drops;
 mod dungeon;
 mod gather;
 mod gear;
+mod helpers;
 mod items;
 mod loot;
 mod map;
@@ -66,6 +67,8 @@ pub const TICK: f32 = 1.0 / TICKS_PER_SECOND;
 const TICKS_PER_SECOND: f32 = 60.0;
 /// Energy a swing at something takes.
 const SWING_ENERGY: f32 = 0.35;
+/// How far the upward part of a roll's speed strays from what its way gives.
+const ROLL_JITTER: (f32, f32) = (0.85, 1.15);
 /// What the dexterous boon multiplies walking speed and divides swing times by.
 const DEXTEROUS_SPEED: f32 = 1.9;
 const DEXTEROUS_SWING: f32 = 1.8;
@@ -75,8 +78,6 @@ const PLANT_SKILL_EXPERIENCE: f32 = 1.25;
 /// How near a structure's side a player has to stand to use it, besides half of
 /// it.
 const STRUCTURE_REACH: f32 = 8.0;
-/// Ticks before something that comes by itself is gathered.
-const COLLECT_DELAY: u16 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PlayerId(u32);
@@ -94,12 +95,19 @@ pub struct Command {
     pub direction: Vec2,
     /// Where the pickaxe is swung to, while the button is held.
     pub swing: Option<Vec2>,
+    /// Where the mouse points; `None` for somebody who plays by keys.
+    pub pointer: Option<Vec2>,
 }
 
 pub struct World {
     map: Map,
     /// The space a player takes up, relative to their position.
     body: Area,
+    /// The middle of a player's sprite, relative to their position; reach is
+    /// measured from it.
+    middle: Vec2,
+    /// The space a drop takes up, relative to its position.
+    drop_box: Area,
     drops: Vec<Drop>,
     inventory: Inventory,
     changes: Vec<Change>,
@@ -107,8 +115,8 @@ pub struct World {
     gear: Vec<(String, String)>,
     character: Character,
     toolbar: Toolbar,
-    /// Ticks left before each drop that comes by itself is gathered.
-    collecting: BTreeMap<u32, u16>,
+    /// Ticks left before each new drop has landed.
+    settling: BTreeMap<u32, u16>,
     /// What a locked hotbar holds.
     locked_bar: Option<Vec<String>>,
     /// Ticks the owner has run, which paces the stations.
@@ -155,6 +163,8 @@ impl World {
                 min: Vec2::ZERO,
                 max: Vec2::ZERO,
             },
+            middle: Vec2::ZERO,
+            drop_box: Area::default(),
             drops: Vec::new(),
             inventory: Inventory {
                 slots: Vec::new(),
@@ -172,7 +182,7 @@ impl World {
                 .collect(),
             character: Character::default(),
             toolbar: Toolbar::default(),
-            collecting: BTreeMap::new(),
+            settling: BTreeMap::new(),
             locked_bar: None,
             ticks: 0,
             rng: Rng::new(0),
@@ -243,6 +253,15 @@ impl World {
         self.body = body;
     }
 
+    /// Where the middle of a player's sprite is, relative to their position.
+    pub const fn set_middle(&mut self, middle: Vec2) {
+        self.middle = middle;
+    }
+
+    pub const fn set_drop_box(&mut self, drop_box: Area) {
+        self.drop_box = drop_box;
+    }
+
     /// Whether a player stands near enough to use a structure.
     pub(crate) fn within_reach(&self, player: PlayerId, object: &Object) -> bool {
         let size = registry::structure_of_object(&object.name).map_or(1, |found| found.size);
@@ -307,12 +326,18 @@ impl World {
         }
     }
 
-    /// World pixels walked per tick.
-    fn walking_speed(&self) -> f32 {
-        if self.has_buff(buff::DEXTEROUS) {
-            self.character.max_speed * DEXTEROUS_SPEED
+    /// How somebody standing at `position` walks.
+    fn walking_pace(&self) -> player::Pace {
+        let buffed = if self.has_buff(buff::DEXTEROUS) {
+            DEXTEROUS_SPEED
         } else {
-            self.character.max_speed
+            1.0
+        };
+
+        player::Pace {
+            max_speed: self.character.max_speed * buffed,
+            acceleration: self.character.acceleration * buffed,
+            friction: self.character.friction * buffed,
         }
     }
 
@@ -393,7 +418,7 @@ impl World {
     /// What a swing from the player towards `aim` would hit.
     pub fn aimed_at(&self, id: PlayerId, aim: Vec2) -> Option<&Object> {
         let from = self.players.get(&id)?.position;
-        let index = gather::target(self.map.objects(), from, aim)?;
+        let index = gather::target(self.map.objects(), from + self.middle, aim)?;
 
         self.map.objects().get(index)
     }
@@ -408,31 +433,6 @@ impl World {
 
     pub fn set_inventory(&mut self, inventory: Inventory) {
         self.inventory = inventory;
-    }
-
-    /// Lays an item on the ground.
-    pub fn drop_item(&mut self, item: String, count: u32, position: Vec2) {
-        self.lay(item, count, position, false);
-    }
-
-    /// As [`World::drop_item`]; with `collect` it comes to the players by itself.
-    pub fn lay(&mut self, item: String, count: u32, position: Vec2, collect: bool) {
-        let collect = collect || self.has_buff(buff::HOARDER);
-        let drop = Drop {
-            id: self.next_drop,
-            item,
-            count,
-            position,
-            collect,
-        };
-
-        if collect {
-            self.collecting.insert(drop.id, COLLECT_DELAY);
-        }
-
-        self.next_drop += 1;
-        self.changes.push(Change::Dropped(drop.clone()));
-        self.drops.push(drop);
     }
 
     /// What changed since the last call.
@@ -476,6 +476,11 @@ impl World {
             }
             Change::Removed(id) => self.map.remove(id),
             Change::Dropped(drop) => self.drops.push(drop),
+            Change::Stacked(id, count) => {
+                if let Some(drop) = self.drops.iter_mut().find(|drop| drop.id == id) {
+                    drop.count = count;
+                }
+            }
             Change::Taken(id) => self.drops.retain(|drop| drop.id != id),
             Change::Inventory(inventory) => self.inventory = inventory,
             Change::Station(id, job) => {
@@ -490,7 +495,7 @@ impl World {
             }
             Change::Dug(at, dirt) => self.map.set_dirt(at, dirt),
             Change::Equipped(category, item) => self.wear(&category, &item),
-            Change::Spawned(object) => self.take_over(object),
+            Change::Spawned(object) => self.take_over(*object),
             Change::Upkeep(id, upkeep) => {
                 if let Some(object) = self.map.object_by_id(id) {
                     object.upkeep = upkeep;
@@ -502,7 +507,7 @@ impl World {
     /// Players without an entry in `commands` stand still.
     pub fn step(&mut self, commands: &BTreeMap<PlayerId, Command>) {
         let seconds = self.swing_seconds();
-        let speed = self.walking_speed();
+        let pace = self.walking_pace();
         // Items are used once per press, and only when that does something.
         let usable: Vec<PlayerId> = self
             .players
@@ -527,25 +532,42 @@ impl World {
             .map(|(&id, _)| id)
             .collect();
 
+        let size = self.map.size();
+
         for (id, player) in &mut self.players {
             let held =
                 player.fighter.frozen > 0 || player.fighter.dead > 0 || player.fighter.riding;
             let command = commands.get(id).filter(|_| !held);
-            let mut direction = command.map_or(Vec2::ZERO, |command| command.direction);
-            let mut pace = speed;
-            let before = player.position;
+            let direction = command.map_or(Vec2::ZERO, |command| command.direction);
 
-            player.fighter.heading = direction.normalize_or_zero();
             player.fighter.roll_rest = player.fighter.roll_rest.saturating_sub(1);
 
-            if player.fighter.roll > 0 && !held {
-                player.fighter.roll -= 1;
-                direction = player.fighter.roll_way;
-                pace *= combat::ROLL_SPEED;
-            }
+            if held {
+                player.velocity = Vec2::ZERO;
+                player.walking = false;
+                player.fighter.rolling = false;
+            } else {
+                player.accelerate(direction, pace);
 
-            player.update(direction, pace, self.map.size());
-            player.position = blocked(&self.map, self.body, before, player.position);
+                if std::mem::take(&mut player.fighter.rolling) {
+                    let jitter = self.rng.between(ROLL_JITTER.0, ROLL_JITTER.1);
+
+                    player.velocity =
+                        roll_impulse(player, self.character.max_speed * combat::ROLL_SPEED);
+                    player.velocity.y *= jitter;
+                }
+
+                // A drawn bow slows by half its count, which at its very start is
+                // faster.
+                if player.fighter.draw > 0 {
+                    player.velocity /= f32::from(player.fighter.draw) * 0.5;
+                }
+
+                let (map, body) = (&self.map, self.body);
+
+                player.travel(|from, to| free(map, body, from, to));
+                player.position = player.position.clamp(Vec2::ZERO, size);
+            }
 
             let aim = command.and_then(|command| command.swing);
 
@@ -582,24 +604,25 @@ impl World {
     pub fn gather(&mut self, commands: &BTreeMap<PlayerId, Command>) {
         self.forget_impacts();
 
-        let swings: Vec<(PlayerId, Vec2, Vec2, u8)> = self
+        let swings: Vec<(PlayerId, Vec2, Command, u8)> = self
             .players
             .iter()
             .filter(|(_, player)| player.swing.started)
             .filter_map(|(&id, player)| {
-                Some((
-                    id,
-                    player.position,
-                    commands.get(&id)?.swing?,
-                    player.selected,
-                ))
+                Some((id, player.position, *commands.get(&id)?, player.selected))
             })
             .collect();
 
-        for (id, from, aim, selected) in swings {
+        for (id, from, command, selected) in swings {
+            let Some(aim) = command.swing else {
+                continue;
+            };
+
             match self.tool_for(from, selected) {
                 Tool::Pickaxe => self.strike(id, from, aim),
-                Tool::Shovel(tier) => self.dig(from, aim, tier),
+                Tool::Shovel(tier) => {
+                    self.dig(id, from + self.middle, aim, tier, command.pointer.is_some());
+                }
                 tool @ (Tool::Sword(_) | Tool::Obliterator) => self.slash(id, from, aim, tool),
                 Tool::Bomb => self.drop_bomb(id),
                 Tool::Use => {
@@ -611,104 +634,19 @@ impl World {
             }
         }
 
-        for ticks in self.collecting.values_mut() {
-            *ticks = ticks.saturating_sub(1);
-        }
-
         self.ticks = self.ticks.wrapping_add(1);
 
         if self.ticks.is_multiple_of(craft::WORK_PERIOD) {
             self.work_stations();
         }
 
-        self.pick_up();
+        self.land_drops();
+        self.pick_up(commands);
         self.work_droids();
         self.fight(commands);
         self.run_puzzles();
         self.run_dungeons();
         self.live();
-    }
-
-    /// How much of an item the players have, in the inventory and in vaults. Coins
-    /// are their own count, droids those that were built.
-    pub fn stock(&self, item: &str) -> u32 {
-        if item == COIN {
-            return self.inventory.coins.max(0.0) as u32;
-        }
-
-        if item == registry::key(registry::id::DROID) {
-            return self.owned_droids();
-        }
-
-        let held = |slots: &[Option<(String, u32)>]| {
-            slots
-                .iter()
-                .flatten()
-                .filter(|(held, _)| held == item)
-                .map(|&(_, count)| count)
-                .sum::<u32>()
-        };
-
-        self.map
-            .objects()
-            .iter()
-            .map(|object| held(&object.storage))
-            .sum::<u32>()
-            .saturating_add(held(&self.inventory.slots))
-    }
-
-    /// Whether [`World::stow`] would take the item.
-    fn has_room(&self, item: &str) -> bool {
-        let holds =
-            |slot: &Option<(String, u32)>| slot.as_ref().is_some_and(|(held, _)| held == item);
-
-        item == COIN
-            || self
-                .map
-                .objects()
-                .iter()
-                .any(|object| object.storage.iter().any(holds))
-            || self
-                .inventory
-                .slots
-                .iter()
-                .any(|slot| slot.is_none() || holds(slot))
-    }
-
-    /// Puts items where the game does: into a vault that already holds them, else
-    /// into the inventory. `false` if there is no room.
-    fn stow(&mut self, item: &str, count: u32) -> bool {
-        if item == COIN {
-            self.inventory.coins += f64::from(count) * self.coin_multiplier();
-            self.changes.push(Change::Inventory(self.inventory.clone()));
-
-            return true;
-        }
-
-        for object in self.map.objects_mut() {
-            let Some((_, held)) = object
-                .storage
-                .iter_mut()
-                .flatten()
-                .find(|(held, _)| held == item)
-            else {
-                continue;
-            };
-
-            *held = held.saturating_add(count);
-            self.changes
-                .push(Change::Storage(object.id, object.storage.clone()));
-
-            return true;
-        }
-
-        let added = self.inventory.add(item, count);
-
-        if added {
-            self.changes.push(Change::Inventory(self.inventory.clone()));
-        }
-
-        added
     }
 
     fn strike(&mut self, id: PlayerId, from: Vec2, aim: Vec2) {
@@ -721,7 +659,7 @@ impl World {
             return;
         }
 
-        let Some(index) = gather::target(self.map.objects(), from, aim)
+        let Some(index) = gather::target(self.map.objects(), from + self.middle, aim)
             .filter(|&index| gather::breakable(&self.map.objects()[index]))
         else {
             if self.puzzle_target(from, aim).is_some() {
@@ -778,7 +716,7 @@ impl World {
         let collect = !by_player && self.character.has(stats::skill::AUTOMATION);
 
         for (item, count) in loot {
-            self.lay(item.to_owned(), count, position, collect);
+            self.scatter(item, count, position, None, collect);
         }
 
         self.map.remove(id);
@@ -811,80 +749,6 @@ impl World {
 
         experience
     }
-
-    fn pick_up(&mut self) {
-        let near: Vec<Drop> = self
-            .drops
-            .iter()
-            .filter(|drop| {
-                self.collecting.get(&drop.id) == Some(&0)
-                    || self
-                        .players
-                        .values()
-                        .any(|player| player.position.distance(drop.position) <= PICKUP_RADIUS)
-            })
-            .cloned()
-            .collect();
-
-        for drop in near {
-            // Gear is put on and needs no room; the rest stays where there is none.
-            if drop.item == registry::key(registry::id::DROID) {
-                for _ in 0..drop.count {
-                    self.build_droid(drop.position);
-                }
-            } else if !self.equip(&drop.item) && !self.stow(&drop.item, drop.count) {
-                continue;
-            }
-
-            self.drops.retain(|other| other.id != drop.id);
-            self.collecting.remove(&drop.id);
-            self.changes.push(Change::Taken(drop.id));
-        }
-    }
-}
-
-/// Removes up to `needed` of an item from `slots`, counting `needed` down. Emptied
-/// slots are cleared. Says whether anything was taken.
-fn take_from(slots: &mut [Option<(String, u32)>], item: &str, needed: &mut u32) -> bool {
-    let mut taken = false;
-
-    for slot in slots {
-        if *needed == 0 {
-            break;
-        }
-
-        let Some((held, count)) = slot else {
-            continue;
-        };
-
-        if held != item || *count == 0 {
-            continue;
-        }
-
-        let part = (*count).min(*needed);
-
-        *count -= part;
-        *needed -= part;
-        taken = true;
-
-        if *count == 0 {
-            *slot = None;
-        }
-    }
-
-    taken
-}
-
-/// Where a move ends: water and solid objects stop it, but a player slides along
-/// them. One who already stands on water may leave in any direction.
-fn blocked(map: &Map, body: Area, from: Vec2, to: Vec2) -> Vec2 {
-    let free =
-        |end: Vec2| (map.walkable(end) || !map.walkable(from)) && !map.obstructed(body, from, end);
-
-    [to, vec2(to.x, from.y), vec2(from.x, to.y)]
-        .into_iter()
-        .find(|&end| free(end))
-        .unwrap_or(from)
 }
 
 #[cfg(test)]

@@ -3,12 +3,12 @@
 
 use glam::{IVec2, Vec2};
 
-use crate::gather::{Change, DIG_SPOT};
-use crate::map::{Biome, Dirt, Kind, LAND_TILES, MAP_TILES, TILE, cell};
+use crate::gather::{Change, DIG_SPOT, pointed};
+use crate::map::{Area, Biome, Dirt, Kind, LAND_TILES, MAP_TILES, TILE, cell};
 use crate::registry::{self, id};
 use crate::stats::skill;
 use crate::vitals::buff;
-use crate::{World, loot};
+use crate::{Object, PlayerId, World, loot};
 
 /// How far each shovel reaches, by tier.
 const REACH: [f32; 5] = [40.0, 80.0, 100.0, 120.0, 140.0];
@@ -86,16 +86,50 @@ impl World {
             })
     }
 
-    /// Digs the square that starts at the aimed tile, if that tile is in reach.
-    pub(crate) fn dig(&mut self, from: Vec2, aim: Vec2, tier: u8) {
+    /// Whether pointing at `aim` means the ground: a bare tile with nothing on it.
+    /// A mouse cannot point at a tile somebody stands on.
+    fn points_at_ground(&self, centre: Vec2, aim: Vec2, mouse: bool) -> bool {
+        let at = cell(aim);
+        let corner = at.as_vec2() * TILE;
+        let tile = Area {
+            min: corner,
+            max: corner + Vec2::splat(TILE),
+        };
+        let occupied = mouse
+            && self
+                .players
+                .values()
+                .any(|player| self.body.at(player.position).overlaps(tile));
+
+        let selected = |object: &Object| {
+            object.name != DIG_SPOT
+                && (object.solid || object.kind != Kind::Other || object.structure.is_some())
+                && pointed(object.area(), centre, aim)
+        };
+
+        !occupied
+            && !self.map.floored(at)
+            && !self.map.objects().iter().any(selected)
+            && !self
+                .enemies()
+                .iter()
+                .any(|enemy| pointed(enemy.area(), centre, aim))
+    }
+
+    /// Digs the square that starts at the pointed tile, whose corner has to be in
+    /// reach of `centre`. Dug from indoors, nothing happens.
+    pub(crate) fn dig(&mut self, id: PlayerId, centre: Vec2, aim: Vec2, tier: u8, mouse: bool) {
         let corner = cell(aim);
 
-        if self::centre(corner).distance(from) > dig_reach(tier) {
+        if !self.outdoors(centre)
+            || (corner.as_vec2() * TILE).distance(centre) > dig_reach(tier)
+            || !self.points_at_ground(centre, aim, mouse)
+        {
             return;
         }
 
         let size = i32::from(dig_size(tier));
-        let mut dug = false;
+        let mut dug = 0_u16;
 
         for column in 0..size {
             for row in 0..size {
@@ -103,16 +137,16 @@ impl World {
 
                 if self.diggable(at) {
                     self.turn_over(at, tier);
-                    dug = true;
+                    dug += 1;
                 }
             }
         }
 
-        if !dug {
+        if dug == 0 {
             return;
         }
 
-        self.tire(SHOVEL_ENERGY);
+        self.tire_of(id, SHOVEL_ENERGY * f32::from(dug));
 
         let position = self::centre(corner);
 

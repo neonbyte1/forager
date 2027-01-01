@@ -6,7 +6,7 @@ use crate::{
     SHOVEL, Station, TICK, TILE, Tool, Toolbar, Vec2, World, cell, vec2,
 };
 
-use super::gathering::{PLAYER_AT, TREE_AT, swing, tick, tree, world};
+use super::gathering::{PLAYER_AT, TREE_AT, gather_all, lying, swing, tick, tree, world};
 
 const AMULET: &str = "Forager.Amulet";
 const BOOTS: &str = "Forager.Boots";
@@ -150,13 +150,13 @@ fn a_station_drops_gear_which_is_put_on_when_picked_up() {
     let drop = &world.drops()[0];
 
     assert_eq!(drop.item, "Forager.smallbackpack");
-    assert_eq!(drop.position, TREE_AT + vec2(0.0, TILE));
+    // A single item falls within a tile of its station.
+    assert!(drop.position.distance(TREE_AT) <= TILE);
     assert!(!drop.collect);
     assert_eq!(world.worn(BACKPACK), Some("Forager.basicbackpack"));
     assert!(!offered(&world, sewing()).contains(&"Forager.mediumbackpack"));
 
-    world.place(id, TREE_AT);
-    tick(&mut world, &BTreeMap::new());
+    gather_all(&mut world, id);
 
     assert!(world.drops().is_empty());
     assert_eq!(world.worn(BACKPACK), Some("Forager.smallbackpack"));
@@ -188,8 +188,8 @@ fn with_automation_the_output_comes_by_itself() {
 fn boots_and_gloves_change_the_character_once() {
     let (mut world, _) = world(Vec::new());
 
-    world.drop_item("Forager.slimeboots".to_owned(), 1, PLAYER_AT);
-    world.drop_item("Forager.slimegloves".to_owned(), 1, PLAYER_AT);
+    world.restore("Forager.slimeboots".to_owned(), 1, PLAYER_AT, false);
+    world.restore("Forager.slimegloves".to_owned(), 1, PLAYER_AT, false);
     run(&mut world, 0.1);
 
     let character = world.character();
@@ -201,7 +201,7 @@ fn boots_and_gloves_change_the_character_once() {
     assert_eq!(world.worn(BOOTS), Some("Forager.slimeboots"));
     assert_eq!(world.worn(GLOVES), Some("Forager.slimegloves"));
 
-    world.drop_item("Forager.skullboots".to_owned(), 1, PLAYER_AT);
+    world.restore("Forager.skullboots".to_owned(), 1, PLAYER_AT, false);
     run(&mut world, 0.1);
 
     assert!((world.character().max_speed - (1.005 * 1.25 + 0.1)).abs() < 1e-5);
@@ -221,15 +221,21 @@ fn a_player_walks_at_the_saved_speed() {
         crate::Command {
             direction: Vec2::X,
             swing: None,
+            pointer: None,
         },
     )]);
 
+    for _ in 0..30 {
+        world.step(&right);
+    }
+
+    let before = world.player(id).unwrap().position;
+
     world.step(&right);
 
-    assert_eq!(
-        world.player(id).unwrap().position,
-        PLAYER_AT + vec2(1.5, 0.0)
-    );
+    // A started pixel counts, so 1.5 walks two.
+    assert_eq!(world.player(id).unwrap().velocity, vec2(1.5, 0.0));
+    assert_eq!(world.player(id).unwrap().position - before, vec2(2.0, 0.0));
 }
 
 #[test]
@@ -248,7 +254,7 @@ fn an_amulet_multiplies_stacks_and_rounds_halves_to_even() {
                 wear(&mut world, &[(AMULET, amulet)]);
                 tick(&mut world, &swing(id, TREE_AT));
 
-                world.drops()[0].count
+                lying(&world, "Forager.wood")
             })
             .collect();
 
@@ -265,7 +271,7 @@ fn a_wallet_multiplies_the_coins_picked_up() {
     let (mut world, _) = world(Vec::new());
 
     wear(&mut world, &[(WALLET, "Forager.slimewallet")]);
-    world.drop_item(COIN.to_owned(), 5, PLAYER_AT);
+    world.restore(COIN.to_owned(), 5, PLAYER_AT, false);
     tick(&mut world, &BTreeMap::new());
 
     assert_eq!(world.inventory().coins, 6.25);

@@ -33,6 +33,7 @@ fn object(name: &str, at: Vec2, half: f32, solid: bool) -> Object {
         solid,
         job: None,
         storage: Vec::new(),
+        locks: Vec::new(),
         door: None,
         hidden: false,
         riddle: Default::default(),
@@ -165,6 +166,7 @@ fn slash(world: &mut World, id: PlayerId, aim: Vec2) {
             Command {
                 direction: Vec2::ZERO,
                 swing: Some(AT + aim),
+                pointer: None,
             },
         )]),
     );
@@ -506,6 +508,7 @@ fn a_minecart_takes_its_rider_to_the_end_and_back() {
         Command {
             direction: Vec2::X,
             swing: None,
+            pointer: None,
         },
     )]);
 

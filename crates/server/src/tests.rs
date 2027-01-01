@@ -12,7 +12,8 @@ fn only_whole_ticks_are_simulated() {
     assert_eq!(server.world().player(id).unwrap().position.x, 10.0);
 
     server.advance(TICK * 0.6);
-    assert!((server.world().player(id).unwrap().position.x - (10.0 + speed())).abs() < 1e-4);
+    // Speeding up, a started pixel counts.
+    assert_eq!(server.world().player(id).unwrap().position.x, 11.0);
 }
 
 #[test]
@@ -23,10 +24,7 @@ fn a_long_stall_is_capped() {
     server.set_input(id, walk(1.0, 0.0));
     server.advance(60.0);
 
-    assert!(
-        server.world().player(id).unwrap().position.x
-            <= 10.0 + speed() * MAX_CATCH_UP / TICK + 1e-3
-    );
+    assert!(server.world().player(id).unwrap().position.x <= 10.0 + pixels() * MAX_CATCH_UP / TICK);
 }
 
 #[test]
@@ -47,10 +45,14 @@ fn input_that_is_not_finite_is_ignored() {
 fn a_screen_faster_than_the_ticks_sees_even_steps() {
     let mut server = Server::new(Map::open(vec2(100.0, 100.0)));
     let id = server.join(vec2(10.0, 10.0));
-    let half_step = speed() * 0.5;
+    let half_step = pixels() * 0.5;
 
     server.set_input(id, walk(1.0, 0.0));
-    server.advance(TICK);
+
+    // Up to full speed first.
+    for _ in 0..10 {
+        server.advance(TICK);
+    }
 
     let mut before = server.shown_position(id).unwrap().x;
 
@@ -68,14 +70,15 @@ fn a_screen_faster_than_the_ticks_sees_even_steps() {
     }
 }
 
-/// Pixels per tick of a new character.
-fn speed() -> f32 {
-    Character::default().max_speed
+/// Pixels per tick of a new character at full speed.
+fn pixels() -> f32 {
+    Character::default().max_speed.ceil()
 }
 
 fn walk(x: f32, y: f32) -> Command {
     Command {
         direction: vec2(x, y),
         swing: None,
+        pointer: None,
     }
 }

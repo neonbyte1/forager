@@ -90,6 +90,7 @@ fn walk(x: f32, y: f32) -> Command {
     Command {
         direction: vec2(x, y),
         swing: None,
+        pointer: None,
     }
 }
 
@@ -99,4 +100,5 @@ mod gathering;
 mod gear;
 mod living;
 mod modes;
+mod parity;
 mod puzzles;

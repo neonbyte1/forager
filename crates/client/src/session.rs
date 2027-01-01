@@ -247,7 +247,7 @@ impl Session {
         match &mut self.role {
             Role::Owner { server, local, .. } => {
                 if let Some(&id) = local.get(index) {
-                    server.roll(id);
+                    server.roll(id, None);
                 }
             }
             Role::Guest {
@@ -256,8 +256,8 @@ impl Session {
                 me,
                 ..
             } => {
-                prediction.roll(*me);
-                link.send(&ClientMessage::Roll);
+                prediction.roll(*me, None);
+                link.send(&ClientMessage::Roll { toward: None });
             }
         }
     }
@@ -481,6 +481,7 @@ impl Session {
                         x: input.direction.x,
                         y: input.direction.y,
                         swing: input.swing.map(Into::into),
+                        pointer: input.pointer.map(Into::into),
                     });
                     *sent = input;
                 }

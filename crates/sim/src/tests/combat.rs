@@ -30,6 +30,7 @@ fn foe(id: u32, species: Species, position: Vec2) -> Object {
         solid: false,
         job: None,
         storage: Vec::new(),
+        locks: Vec::new(),
         door: None,
         hidden: false,
         riddle: Default::default(),
@@ -145,6 +146,7 @@ fn a_dead_player_returns_home_with_all_hearts_after_three_seconds() {
         Command {
             direction: Vec2::X,
             swing: None,
+            pointer: None,
         },
     )]);
 
@@ -166,7 +168,7 @@ fn a_dead_player_returns_home_with_all_hearts_after_three_seconds() {
 fn a_roll_dashes_ahead_and_wards_off_blows_for_a_moment() {
     let (mut world, id) = world(Vec::new());
 
-    world.roll(id);
+    world.roll(id, None);
     assert!(!world.hurt_player(id, 1));
 
     let speed = world.character().max_speed;
@@ -182,7 +184,7 @@ fn a_roll_dashes_ahead_and_wards_off_blows_for_a_moment() {
     let rolled = world.player(id).unwrap().position;
 
     // It has to rest before the next.
-    world.roll(id);
+    world.roll(id, None);
     tick(&mut world, &BTreeMap::new());
     assert_eq!(world.player(id).unwrap().position, rolled);
 }

@@ -35,6 +35,13 @@ impl Rng {
         low + (self.next() % (u64::from(high - low) + 1)) as u32
     }
 
+    /// A number from `low` up to `high`.
+    pub fn between(&mut self, low: f32, high: f32) -> f32 {
+        const STEPS: u32 = 1 << 24;
+
+        low + (high - low) * self.range(0, STEPS) as f32 / STEPS as f32
+    }
+
     /// One of `items`, each as likely as the others.
     pub fn pick<T: Copy>(&mut self, items: &[T]) -> Option<T> {
         let index = self.next().checked_rem(items.len() as u64)?;

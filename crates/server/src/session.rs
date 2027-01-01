@@ -64,12 +64,19 @@ impl Hosting {
                 } => self.admit(server, peer, &hello, outbox),
                 Event::Message {
                     peer,
-                    message: ClientMessage::Input { x, y, swing },
+                    message:
+                        ClientMessage::Input {
+                            x,
+                            y,
+                            swing,
+                            pointer,
+                        },
                 } => {
                     if let Some(guest) = self.guests.get(&peer) {
                         let command = Command {
                             direction: vec2(x, y),
                             swing: swing.map(Vec2::from),
+                            pointer: pointer.map(Vec2::from),
                         };
 
                         server.set_input(guest.id, command);
@@ -114,10 +121,10 @@ impl Hosting {
                 }
                 Event::Message {
                     peer,
-                    message: ClientMessage::Roll,
+                    message: ClientMessage::Roll { toward },
                 } => {
                     if let Some(guest) = self.guests.get(&peer) {
-                        server.roll(guest.id);
+                        server.roll(guest.id, toward.map(|(x, y)| vec2(x, y)));
                     }
                 }
                 Event::Message {

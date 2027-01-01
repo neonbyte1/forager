@@ -6,11 +6,14 @@ use glam::Vec2;
 
 use super::{Beam, BeamKind, Blow, Impact, Shot, ShotKind, Species, Weapon, ai};
 use crate::gear::Tool;
+use crate::helpers::blocked;
 use crate::map::Area;
 use crate::stats::skill;
 use crate::vitals::buff;
-use crate::{Command, PlayerId, TILE, World, blocked, gather, vec2};
+use crate::{Command, PlayerId, TILE, World, gather, vec2};
 
+/// How far from what is aimed at a pickaxe still hits an enemy.
+const AIM_SLACK: f32 = 16.0;
 const ARROW: &str = "Forager.arrow";
 pub(crate) const BOMB: &str = "Forager.bomb";
 const QUIVER: &str = "Forager.Quiver";
@@ -122,8 +125,9 @@ pub struct Fighter {
     pub safe: u16,
     /// Ticks the player cannot move.
     pub frozen: u16,
-    /// Ticks left of a roll.
-    pub roll: u16,
+    /// A roll starts with the next step, this way if one was given.
+    pub(crate) rolling: bool,
+    pub(crate) roll_way: Option<Vec2>,
     /// Ticks until a dead player is back; zero while alive.
     pub dead: u16,
     /// Ticks the bow has been drawn.
@@ -133,9 +137,6 @@ pub struct Fighter {
     /// Ticks of thunder left in the rod.
     pub charge: u16,
     pub(crate) roll_rest: u16,
-    pub(crate) roll_way: Vec2,
-    /// The direction held last step.
-    pub(crate) heading: Vec2,
     aim: Vec2,
     pub(crate) rest: [u16; 4],
     pub(crate) bow_rest: u16,
@@ -148,14 +149,13 @@ impl Default for Fighter {
             hp: 0,
             safe: 0,
             frozen: 0,
-            roll: 0,
+            rolling: false,
+            roll_way: None,
             dead: 0,
             draw: 0,
             riding: false,
             charge: CHARGE,
             roll_rest: 0,
-            roll_way: Vec2::ZERO,
-            heading: Vec2::ZERO,
             aim: Vec2::ZERO,
             rest: [ROD_REST; 4],
             bow_rest: 0,
@@ -302,7 +302,7 @@ impl World {
             .enumerate()
             .filter(|(_, enemy)| enemy.area().distance(from) <= crate::REACH)
             .map(|(index, enemy)| (index, enemy.area().distance(aim)))
-            .filter(|&(_, distance)| distance <= crate::AIM_SLACK)
+            .filter(|&(_, distance)| distance <= AIM_SLACK)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(index, _)| index)
         else {

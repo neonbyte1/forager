@@ -1,19 +1,24 @@
 //! Hearts of each player: being hurt, rolling out of the way, dying and coming back.
 
-use glam::Vec2;
-
 use crate::vitals::buff;
-use crate::{PlayerId, World, vec2};
+use crate::{PlayerId, Vec2, World};
 
-/// Ticks nothing can hurt a player after a blow.
 const SAFE_TICKS: u16 = 120;
 const ROLL_SAFE_TICKS: u16 = 18;
-const ROLL_TICKS: u16 = 12;
 const ROLL_REST_TICKS: u16 = 48;
-/// A roll is this much faster than walking.
+/// Ticks of safety a blow that cannot land in a minecart gives.
+const RIDING_SAFE_TICKS: u16 = 30;
+/// A roll starts this much faster than walking; friction does the rest.
 pub(crate) const ROLL_SPEED: f32 = 4.0;
+/// The direction of a roll from standing, in degrees above east or west.
+pub(crate) const ROLL_TILT: f32 = 2.0;
 /// Ticks until a dead player is back.
 const RESPAWN_TICKS: u16 = 180;
+/// Ticks the game over screen waits before it leaves by itself.
+pub const GAME_OVER_TICKS: u16 = 360;
+/// A lone player's screen leaves this many ticks before the world would bring
+/// them back.
+pub const GAME_OVER_LEAD: u16 = 30;
 const FAIRY: &str = "Forager.bottledfairy";
 
 /// What a mirror is told about a player's fight.
@@ -42,31 +47,35 @@ impl World {
         }
     }
 
-    /// Starts a roll the way the player walks or looks.
-    pub fn roll(&mut self, id: PlayerId) {
+    /// Starts a roll the way of `toward`, which a controller's right stick gives, else
+    /// the way the player walks or looks.
+    pub fn roll(&mut self, id: PlayerId, toward: Option<Vec2>) {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
         let fighter = &mut player.fighter;
 
-        if fighter.dead > 0 || fighter.frozen > 0 || fighter.roll_rest > 0 {
+        if fighter.dead > 0 || fighter.frozen > 0 || fighter.roll_rest > 0 || fighter.draw > 0 {
             return;
         }
 
-        fighter.roll = ROLL_TICKS;
+        fighter.rolling = true;
+        // A guest's word: nothing but a direction comes of it.
+        fighter.roll_way = toward.and_then(Vec2::try_normalize);
         fighter.roll_rest = ROLL_REST_TICKS;
-        fighter.safe = fighter.safe.max(ROLL_SAFE_TICKS);
-        fighter.roll_way = if fighter.heading == Vec2::ZERO {
-            vec2(if player.facing_left { -1.0 } else { 1.0 }, 0.0)
-        } else {
-            fighter.heading
-        };
+        fighter.safe = fighter.safe.saturating_add(ROLL_SAFE_TICKS);
     }
 
     /// Takes hearts from a player unless they are safe or dodge. Says whether it did.
+    /// A dodge gives no safety.
     pub fn hurt_player(&mut self, id: PlayerId, hearts: u8) -> bool {
+        self.wound(id, hearts, true)
+    }
+
+    /// As [`World::hurt_player`], for what may or may not be dodged.
+    pub(crate) fn wound(&mut self, id: PlayerId, hearts: u8, dodgeable: bool) -> bool {
         let dodge = self.dodge_percent();
-        let Some(fighter) = self.players.get(&id).map(|player| &player.fighter) else {
+        let Some(fighter) = self.players.get_mut(&id).map(|player| &mut player.fighter) else {
             return false;
         };
 
@@ -74,15 +83,20 @@ impl World {
             return false;
         }
 
+        if fighter.riding {
+            fighter.safe = RIDING_SAFE_TICKS;
+
+            return false;
+        }
+
         let hp = fighter.hp;
-        let dodged = self.rng.percent(dodge);
+
+        if dodgeable && dodge > 0 && self.rng.between(0.0, 100.0) <= dodge as f32 {
+            return false;
+        }
 
         if let Some(player) = self.players.get_mut(&id) {
             player.fighter.safe = SAFE_TICKS;
-        }
-
-        if dodged {
-            return false;
         }
 
         let left = hp.saturating_sub(hearts);
@@ -137,9 +151,16 @@ impl World {
 
         self.arena.deaths = self.arena.deaths.saturating_add(1);
 
+        // A lone player's game is over for as long as `objGameOver` stays.
+        let out = if self.players.len() == 1 {
+            GAME_OVER_TICKS + GAME_OVER_LEAD
+        } else {
+            RESPAWN_TICKS
+        };
+
         if let Some(player) = self.players.get_mut(&id) {
-            player.fighter.dead = RESPAWN_TICKS;
-            player.fighter.roll = 0;
+            player.fighter.dead = out;
+            player.fighter.rolling = false;
             player.fighter.frozen = 0;
             player.fighter.draw = 0;
         }

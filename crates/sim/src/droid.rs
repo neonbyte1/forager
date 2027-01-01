@@ -2,7 +2,7 @@
 //! fast they fly is guessed; what they do, how far and how hard is the original's.
 
 use crate::combat::{Blow, Species, Weapon};
-use crate::gather::{Change, Drop, breakable};
+use crate::gather::{Drop, breakable};
 use crate::map::{Object, ROOM_OBJECTS};
 use crate::registry::{self, ItemType};
 use crate::stats::skill;
@@ -260,6 +260,7 @@ impl World {
     /// Whether there is room for it. Gear is for the players to put on.
     fn fetchable(&self, drop: &Drop) -> bool {
         registry::item_of(&drop.item).is_none_or(|item| item.kind != ItemType::Gear)
+            && self.settled(drop.id)
             && self.has_room(&drop.item)
     }
 
@@ -281,12 +282,7 @@ impl World {
                 droid.fly_to(drop.position, 0.0);
 
                 if droid.position.distance(drop.position) <= TOUCH {
-                    if self.stow(&drop.item, drop.count) {
-                        self.drops.retain(|other| other.id != id);
-                        self.collecting.remove(&id);
-                        self.changes.push(Change::Taken(id));
-                    }
-
+                    self.collect(id);
                     droid.target = None;
                 }
             }

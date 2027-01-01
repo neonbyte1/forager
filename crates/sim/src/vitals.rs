@@ -45,6 +45,8 @@ const STARTING_HEARTS: u8 = 3;
 const STARTING_ENERGY: f32 = 72.0;
 /// Experience is gained up to this level.
 const TOP_LEVEL: u32 = 65;
+/// Energy right after starving, before half of all of it comes back.
+const STARVED_ENERGY: f32 = 6.0;
 /// Experience the first level takes; each further one takes this much more.
 const FIRST_LEVEL: f32 = 80.0;
 const LEVEL_GROWTH: f32 = 1.15;
@@ -162,12 +164,16 @@ impl World {
     /// Time passing for the shared character, in the world that owns the game.
     pub(crate) fn live(&mut self) {
         // Checked before energy comes back, as the game does.
-        if self.vitals.energy <= 0.0 {
-            if let Some(id) = self.starving() {
-                self.hurt_player(id, 1);
-            }
-
+        if self.vitals.energy <= 0.0
+            && let Some(id) = self.starving()
+            && self
+                .players
+                .get(&id)
+                .is_some_and(|player| player.fighter.hp > 0)
+        {
+            self.vitals.energy = STARVED_ENERGY.min(self.vitals.max_energy);
             self.vitals.energy_gain = self.vitals.max_energy * 0.5;
+            self.wound(id, 1, false);
         }
 
         self.vitals.pass();

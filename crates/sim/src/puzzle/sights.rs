@@ -5,7 +5,7 @@ use glam::Vec2;
 
 use super::{CUBE, FROZEN_CHEST, MUSHROOM, hittable};
 use crate::map::Area;
-use crate::{AIM_SLACK, Impact, MIRROR, Object, REACH, World};
+use crate::{Impact, MIRROR, Object, REACH, World};
 
 /// Wants a shot from below.
 pub const EYE: &str = "objEyeStatue";
@@ -22,6 +22,8 @@ const SHOT_SLACK: f32 = 3.0;
 const DEMON_PICKAXE: &str = "Forager.demonpickaxe";
 const BOW: &str = "Forager.Bow";
 const DEMON_BOW: &str = "Forager.demonbow";
+
+const AIM_SLACK: f32 = 16.0;
 
 impl World {
     /// The puzzle object a pickaxe swung from `from` towards `at` would hit.

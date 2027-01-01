@@ -208,6 +208,8 @@ pub struct Object {
     pub job: Option<Job>,
     /// What a vault holds; empty for everything else.
     pub storage: Storage,
+    /// The item each slot of a vault is kept for.
+    pub locks: Vec<Option<String>>,
     /// Set for entrances and exits.
     pub door: Option<Door>,
     /// A dig spot of a puzzle, which nothing shows.

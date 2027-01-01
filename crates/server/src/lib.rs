@@ -111,8 +111,8 @@ impl Server {
     }
 
     /// Rolls out of the way; see [`World::roll`].
-    pub fn roll(&mut self, id: PlayerId) {
-        self.world.roll(id);
+    pub fn roll(&mut self, id: PlayerId, toward: Option<Vec2>) {
+        self.world.roll(id, toward);
     }
 
     /// Takes something from the hotbar in hand; see [`World::select`].
@@ -146,7 +146,9 @@ impl Server {
     /// The input stays in effect until it is replaced. Unknown players and values
     /// that are not finite are ignored: input will arrive from the network.
     pub fn set_input(&mut self, id: PlayerId, input: Command) {
-        let finite = input.direction.is_finite() && input.swing.is_none_or(Vec2::is_finite);
+        let finite = input.direction.is_finite()
+            && input.swing.is_none_or(Vec2::is_finite)
+            && input.pointer.is_none_or(Vec2::is_finite);
 
         if finite && self.world.player(id).is_some() {
             self.inputs.insert(id, input);
