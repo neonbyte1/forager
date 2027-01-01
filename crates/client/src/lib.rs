@@ -63,6 +63,7 @@ mod settings;
 mod sights;
 mod skill_grid;
 mod socket_panel;
+mod soundscape;
 mod sprite;
 mod status;
 mod story;
@@ -294,8 +295,10 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
 
 /// Plays what the screens drawn want heard, and fades the music on.
 fn hear(gui: &mut Gui<'_>, shell: &mut Shell) {
+    let now = get_time();
+
     for cue in gui.take_sounds() {
-        shell.audio.play(&cue);
+        shell.audio.play(&cue, now);
     }
 }
 

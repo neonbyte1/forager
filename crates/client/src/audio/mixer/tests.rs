@@ -28,6 +28,27 @@ fn render(mixer: &mut Mixer, frames: usize) -> Vec<f32> {
 }
 
 #[test]
+fn a_voice_ends_with_its_recording_unless_looped() {
+    let mut once = mixer(1.0, 0);
+    let mut looped = mixer(1.0, 0);
+
+    once.play(0, false, 1.0, 1.0).unwrap();
+    looped.play(0, true, 1.0, 1.0).unwrap();
+
+    assert_eq!(render(&mut once, 6), [0.125, 0.25, 0.375, 0.5, 0.0, 0.0]);
+    assert_eq!(once.voices(), 0);
+    assert_eq!(
+        render(&mut looped, 6),
+        [0.125, 0.25, 0.375, 0.5, 0.125, 0.25]
+    );
+    assert!(looped.is_playing(0));
+
+    looped.stop_sound(0);
+
+    assert!(!looped.is_playing(0));
+}
+
+#[test]
 fn the_pitch_of_a_sound_moves_voices_that_already_play() {
     let mut mixer = mixer(1.0, 0);
 

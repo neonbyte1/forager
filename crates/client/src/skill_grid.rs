@@ -84,6 +84,11 @@ impl SkillGrid {
         self.looking.take().is_none()
     }
 
+    /// Whether a skill is looked at.
+    pub const fn looking(&self) -> bool {
+        self.looking.is_some()
+    }
+
     pub fn frame(
         &mut self,
         gui: &mut Gui<'_>,

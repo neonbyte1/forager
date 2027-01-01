@@ -4,9 +4,10 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use forager_assets::Assets;
+use forager_sim::Sfx;
 use macroquad::rand::gen_range;
 
-pub use self::cues::{Cue, Pitch, sound, ui};
+pub use self::cues::{Cue, Mode, Pitch, sound, ui, world as world_cue};
 
 use self::decode::Recording;
 use self::device::Device;
@@ -18,6 +19,9 @@ mod device;
 mod mixer;
 
 const EFFECTS_GROUP: usize = 0;
+/// Balanced sounds are heard once in this many windows a second, which is ten of
+/// the original's ticks.
+const WINDOWS_PER_SECOND: f64 = 6.0;
 /// The rate mixed for where there are no speakers.
 const SILENT_RATE: u32 = 44_100;
 
@@ -32,6 +36,9 @@ pub struct Audio {
     /// Dropped, the speakers fall silent.
     _output: Option<cpal::Stream>,
     volumes: Volumes,
+    window: u64,
+    /// The balanced sounds heard in this window.
+    windowed: Vec<u16>,
 }
 
 impl Audio {
@@ -64,6 +71,8 @@ impl Audio {
             mixer,
             _output: output,
             volumes,
+            window: 0,
+            windowed: Vec::new(),
         }
     }
 
@@ -91,11 +100,40 @@ impl Audio {
     }
 
     /// Plays a cue at `now`, in seconds.
-    pub fn play(&mut self, cue: &Cue) {
+    pub fn play(&mut self, cue: &Cue, now: f64) {
         let Some(&number) = cue.sounds.get(gen_range(0, cue.sounds.len())) else {
             return;
         };
         let sound = usize::from(number);
+
+        match cue.mode {
+            Mode::Stop => {
+                self.mixer().stop_sound(sound);
+
+                return;
+            }
+            Mode::Alone if self.mixer().is_playing(sound) => return,
+            Mode::Limited(percent)
+                if self.mixer().is_playing(sound) && gen_range(0.0, 100.0) > f32::from(percent) =>
+            {
+                return;
+            }
+            Mode::Balanced => {
+                let window = (now * WINDOWS_PER_SECOND) as u64;
+
+                if window != self.window {
+                    self.window = window;
+                    self.windowed.clear();
+                }
+
+                if self.windowed.contains(&number) {
+                    return;
+                }
+
+                self.windowed.push(number);
+            }
+            _ => {}
+        }
 
         let mut mixer = self.mixer();
         let voice_pitch = match cue.pitch {
@@ -105,9 +143,18 @@ impl Audio {
 
                 1.0
             }
+            Pitch::Voice(low, high) => gen_range(low, high),
         };
 
         mixer.play(sound, false, 1.0, voice_pitch);
+    }
+
+    /// Plays what happened in the world. The falling of a star is a loop of the
+    /// game's, which [`loops::Loops`] makes of the event.
+    pub fn hear(&mut self, sfx: Sfx, now: f64) {
+        if let Some(cue) = cues::world(sfx) {
+            self.play(&cue, now);
+        }
     }
 }
 

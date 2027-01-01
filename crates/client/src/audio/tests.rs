@@ -1,11 +1,26 @@
 use std::path::Path;
 
 use forager_assets::Assets;
+use forager_sim::Sfx;
 
+use super::cues::{self, ui};
 use super::decode::Recording;
 
 /// How many sounds the game of 4.1.9 has.
 const SOUNDS: usize = 219;
+
+#[test]
+fn every_cue_names_sounds_the_game_has() {
+    let numbers = Sfx::ALL
+        .iter()
+        .filter_map(|&sfx| cues::world(sfx))
+        .flat_map(|cue| cue.sounds)
+        .chain(ui::HOVER.sounds);
+
+    for &number in numbers {
+        assert!(usize::from(number) < SOUNDS, "no sound {number}");
+    }
+}
 
 /// Needs the player's own game files beside the repository, which are never part
 /// of it.

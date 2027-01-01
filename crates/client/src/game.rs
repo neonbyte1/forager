@@ -40,6 +40,7 @@ use crate::scenery::Scenery;
 use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
 use crate::skill_grid::SkillGrid;
+use crate::soundscape::Soundscape;
 use crate::status::Status;
 use crate::story::{Costume, FeatList, SignBox, StoryUi, costume::Stance, museum};
 use crate::voidland::Voidland;
@@ -113,6 +114,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
     let mut hud = Hud::new(session.world());
     let mut screens = Screens::default();
+    let mut soundscape = Soundscape::default();
     let mut camera = Camera::default();
     let mut lens = Lens {
         view: Rect::default(),
@@ -255,6 +257,8 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         let chest_came = sounds.contains(&Sfx::VoidChestSpawn);
+
+        soundscape.hear(&mut shell.audio, sounds, &shell.settings.secrets);
 
         let now = get_time();
         let mut told = session.take_told();
@@ -895,6 +899,23 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         hear(&mut gui, shell);
+
+        if let Some(own) = session.players().iter().find(|player| player.local) {
+            let prompt = session
+                .aimed_at(0, hands.aims[0])
+                .filter(|object| {
+                    !screens.pointing() && opens(object) && session.world().welcomes(object)
+                })
+                .map(|object| object.id);
+
+            soundscape.frame(
+                &mut shell.audio,
+                session.world(),
+                &screens,
+                (own.selected, prompt),
+                elapsed,
+            );
+        }
 
         next_frame().await;
     };

@@ -107,6 +107,14 @@ impl Mixer {
         Some(VoiceId(self.started))
     }
 
+    pub fn stop_sound(&mut self, sound: usize) {
+        self.voices.retain(|voice| voice.sound != sound);
+    }
+
+    pub fn is_playing(&self, sound: usize) -> bool {
+        self.voices.iter().any(|voice| voice.sound == sound)
+    }
+
     /// The pitch of a sound, which every voice of it follows.
     pub fn set_pitch(&mut self, sound: usize, pitch: f32) {
         if let Some(setting) = self.settings.get_mut(sound) {
