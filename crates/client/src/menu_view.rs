@@ -13,7 +13,8 @@ use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::{CHALK, wave};
 use crate::input::{self, action};
 use crate::lui::{self, END, MIDDLE, START};
-use crate::menu::{Action, Choice, Menu, Screen, Step};
+use crate::menu::{Action, Choice, MAIN, Menu, Screen, Step};
+use crate::options::{ConfigMenu, Outcome};
 use crate::sprite::Animation;
 
 mod modes;
@@ -26,6 +27,7 @@ const BLANK_FRAME: usize = 1;
 const GREEN_BUTTON: &str = "sprMainMenuPlay";
 const YELLOW_BUTTON: &str = "sprMainMenuExtras";
 const RED_BUTTON: &str = "sprMainMenuExit";
+const OPTIONS_BUTTON: &str = "sprMainMenuOptions";
 /// The shadow, highlight and face of the text on the green button.
 const GREEN_LABEL: [Color; 3] = [
     Color::from_rgba(24, 102, 69, 255),
@@ -106,10 +108,16 @@ impl Loading {
     }
 }
 
+/// What lies over the menu.
+enum Overlay {
+    Options(Box<ConfigMenu>),
+}
+
 #[derive(Default)]
 pub struct MenuView {
     selected: usize,
     scroll: f32,
+    overlay: Option<Overlay>,
     /// `Yes` rather than `No` is marked in the question about deleting.
     yes: bool,
 }
@@ -140,6 +148,10 @@ impl MenuView {
         slots: &[SlotInfo],
     ) -> Action {
         draw_backdrop(gui);
+
+        if self.over_menu(gui, shell) {
+            return Action::Stay;
+        }
 
         let buttons = match menu.screen {
             Screen::Main | Screen::Coop | Screen::Join => self.room(labels, gui, shell, menu),
@@ -197,7 +209,39 @@ impl MenuView {
             self.selected = 0;
         }
 
-        menu.choose(choice)
+        let action = menu.choose(choice);
+
+        if action == Action::Options {
+            self.overlay = Some(Overlay::Options(Box::new(ConfigMenu::new(false))));
+        }
+
+        action
+    }
+
+    /// The button of the main menu the cursor returns to.
+    fn mark(&mut self, choice: Choice) {
+        self.selected = MAIN.iter().position(|&other| other == choice).unwrap_or(0);
+    }
+
+    /// The options or another page, while one of them is up.
+    fn over_menu(&mut self, gui: &mut Gui<'_>, shell: &mut Shell) -> bool {
+        let elapsed = get_frame_time();
+        // Whether it stays, and the button the cursor is on once it has gone: the
+        // one the original sets when a page of the menu closes, where it does.
+        let (open, back) = match &mut self.overlay {
+            Some(Overlay::Options(options)) => (
+                options.frame(gui, shell, elapsed) == Outcome::Open,
+                Choice::Options,
+            ),
+            None => return false,
+        };
+
+        if !open {
+            self.overlay = None;
+            self.mark(back);
+        }
+
+        true
     }
 
     /// The button chosen with the directions or the mouse, and the cursor on it.
@@ -389,6 +433,12 @@ impl MenuView {
                     spot(60.0, 24.0),
                     GREEN_BUTTON,
                     named("uiPlay"),
+                ),
+                (
+                    Choice::Options,
+                    spot(36.0, 162.0),
+                    OPTIONS_BUTTON,
+                    named("uiConfig"),
                 ),
                 (Choice::Exit, spot(94.0, 162.0), RED_BUTTON, named("uiExit")),
                 (

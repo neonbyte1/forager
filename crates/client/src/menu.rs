@@ -43,6 +43,7 @@ pub enum Choice {
     Paste,
     Connect,
     Back,
+    Options,
     /// A slot's delete button, and the answers to its question.
     Delete(usize),
     Yes,
@@ -64,6 +65,7 @@ pub enum Action {
         game: (u8, bool),
     },
     Connect(String),
+    Options,
     /// By position in the list of slots.
     Delete(usize),
 }
@@ -76,6 +78,10 @@ pub enum Step {
     Left,
     Right,
 }
+
+/// The main menu's buttons in the order `objMainMenuControl` walks them, with ours
+/// where the original has its modding button.
+pub const MAIN: [Choice; 4] = [Choice::Play, Choice::Options, Choice::Exit, Choice::Coop];
 
 /// The classic game, which is always open.
 const CLASSIC: u8 = 0;
@@ -235,6 +241,7 @@ impl Menu {
                 }
             }
             Choice::Back => return self.back(),
+            Choice::Options => return Action::Options,
             Choice::Delete(slot) => {
                 if matches!(self.screen, Screen::Slots(_)) {
                     self.deleting = Some(slot);

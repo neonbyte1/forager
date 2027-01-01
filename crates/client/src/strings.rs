@@ -26,6 +26,24 @@ const ENGLISH: &str = "english";
 /// What the files write where a line ends.
 const BREAK: char = '*';
 
+/// What the option calls a language: itself, as the original writes it.
+pub fn language_name(language: &str) -> &str {
+    match language {
+        "chinese" => "简体中文",
+        "chinese_traditional" => "繁體中文",
+        "french" => "français",
+        "german" => "deutsch",
+        "japanese" => "日本語",
+        "korean" => "한국어",
+        "portuguese" => "português",
+        "russian" => "русский",
+        "spanish" => "español",
+        "thai" => "ภาษาไทย",
+        "turkish" => "türkçe",
+        other => other,
+    }
+}
+
 pub struct Strings {
     texts: BTreeMap<String, String>,
     /// `NumDisplay`'s switch among the secret settings.

@@ -51,6 +51,7 @@ mod machines;
 mod marks;
 mod menu;
 mod menu_view;
+mod options;
 mod panels;
 mod pinned;
 mod placement;
@@ -375,7 +376,7 @@ async fn choose(
         next_frame().await;
 
         match action {
-            Action::Stay => {}
+            Action::Stay | Action::Options => {}
             Action::Quit => return Ok(None),
             Action::Paste => menu.paste(&shell.clipboard.text()),
             Action::Connect(code) => return Ok(Some(Chosen::Play(Request::Join(code)))),

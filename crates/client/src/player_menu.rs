@@ -38,6 +38,7 @@ pub enum Tab {
     Items,
     Build,
     Land,
+    Settings,
 }
 
 impl Tab {
@@ -48,6 +49,7 @@ impl Tab {
             Self::Items => (1, "uiItems"),
             Self::Build => (2, "uiBuild"),
             Self::Land => (3, "uiBuyLand"),
+            Self::Settings => (4, "uiConfig"),
         }
     }
 }
@@ -87,7 +89,7 @@ fn layout(world: &World, indoors: bool) -> Vec<(Tab, f32)> {
     let place = |slot: f32| first + TAB_STEP * slot;
 
     if indoors {
-        let tabs = [Tab::Gear, Tab::Items];
+        let tabs = [Tab::Gear, Tab::Items, Tab::Settings];
 
         (0..)
             .zip(tabs)
@@ -98,9 +100,10 @@ fn layout(world: &World, indoors: bool) -> Vec<(Tab, f32)> {
             (Tab::Gear, place(0.0) + 45.0),
             (Tab::Items, place(1.0) + 45.0),
             (Tab::Build, place(2.0) + 45.0),
+            (Tab::Settings, place(4.0) - 50.0),
         ]
     } else {
-        [Tab::Gear, Tab::Items, Tab::Build, Tab::Land]
+        [Tab::Gear, Tab::Items, Tab::Build, Tab::Land, Tab::Settings]
             .into_iter()
             .enumerate()
             .map(|(slot, tab)| (tab, place(slot as f32)))
@@ -190,6 +193,8 @@ impl PlayerMenu {
             Tab::Build => self.build.frame(gui, strings, world, elapsed, orders),
             // The signs are drawn into the world; see `signs`.
             Tab::Land => {}
+            // `objConfigMenu`, which the game draws over the tabs.
+            Tab::Settings => {}
         }
     }
 
@@ -253,7 +258,8 @@ impl PlayerMenu {
                 );
             }
 
-            if hover && gui::clicked() {
+            // The options lie over the tabs, and their arrows reach them.
+            if hover && gui::clicked() && self.tab != Tab::Settings {
                 gui.select();
                 self.choose(tab);
             }

@@ -30,6 +30,7 @@ use crate::lighting::Lighting;
 use crate::living;
 use crate::machines::Machines;
 use crate::marks::{Looks, Marks};
+use crate::options::{ConfigMenu, Outcome};
 use crate::panels;
 use crate::pinned;
 use crate::placement::Lens;
@@ -762,8 +763,22 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             );
         }
 
+        let mut left_by_options = false;
         let mut left_by_end = false;
         let menu_was_open = screens.menu.is_some();
+        let options = screens.placing.is_none()
+            && screens
+                .menu
+                .as_ref()
+                .is_some_and(|menu| menu.tab == Tab::Settings);
+
+        if options {
+            let config = screens.config.get_or_insert_with(|| ConfigMenu::new(true));
+
+            left_by_options = config.frame(&mut gui, shell, elapsed) == Outcome::Exit;
+        } else if screens.config.take().is_some() {
+            shell.settings.keep();
+        }
 
         if let Some(craft) = &mut screens.craft {
             by = craft.player;
@@ -831,7 +846,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             draw_fps(&mut gui);
         }
 
-        if left_by_end {
+        if left_by_options || left_by_end {
             break Left::ToMenu;
         }
 

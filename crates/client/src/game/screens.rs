@@ -6,6 +6,7 @@ use macroquad::prelude::*;
 use crate::boon_panel::BoonPanel;
 use crate::camera::{self, Sight};
 use crate::craft_panel::Panel;
+use crate::options::ConfigMenu;
 use crate::panels;
 use crate::placement::Placement;
 use crate::player_menu::{PlayerMenu, Tab};
@@ -20,6 +21,8 @@ const CHEST_SIGHT: f32 = 128.0;
 #[derive(Default)]
 pub struct Screens {
     pub menu: Option<PlayerMenu>,
+    /// The options, while the menu shows their tab.
+    pub config: Option<ConfigMenu>,
     pub skills: Option<SkillGrid>,
     pub craft: Option<Panel>,
     /// The ghost being placed, and whose it is.
@@ -93,7 +96,12 @@ impl Screens {
             return false;
         }
 
-        self.panel.is_some() || self.craft.is_some() || self.menu.as_ref().is_some()
+        self.panel.is_some()
+            || self.craft.is_some()
+            || self
+                .menu
+                .as_ref()
+                .is_some_and(|menu| menu.tab != Tab::Settings)
     }
 
     /// Esc or `B`: closes what is in front, else opens the menu of `player`.
