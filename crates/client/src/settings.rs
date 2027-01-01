@@ -31,6 +31,8 @@ pub struct Settings {
     pub config: Config,
     pub secrets: Secrets,
     folder: PathBuf,
+    /// Whether options were saved before, ours or the original's.
+    pub saved_before: bool,
 }
 
 /// The first of our file and the original's that there is.
@@ -56,6 +58,7 @@ impl Settings {
     pub fn load(folder: &Path, originals: Option<&Path>) -> Self {
         let language = system_language();
         let found = first(folder, originals, CONFIG_FILE);
+        let saved_before = found.is_some();
         let config = found
             .and_then(|(path, text)| {
                 Config::parse(&text, language)
@@ -69,6 +72,7 @@ impl Settings {
             config,
             secrets,
             folder: folder.to_owned(),
+            saved_before,
         };
 
         // The original's `portuguse` and languages there are no texts of.

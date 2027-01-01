@@ -26,6 +26,7 @@ use crate::hud::{Hud, draw_hearts};
 use crate::icons::Icons;
 use crate::input::{self, action};
 use crate::interact::{VAULT, driving};
+use crate::intro::Intro;
 use crate::lighting::Lighting;
 use crate::living;
 use crate::machines::Machines;
@@ -105,6 +106,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
     let mut bar_menu = BarMenu::new(assets.toolbar_lock_label());
     let mut combat = Combat::load(assets)?;
     let mut machines = Machines::load(assets)?;
+    let mut intro = Intro::default();
     let mut icons = Icons::default();
     let mut effects = Effects::new(session.world().map().objects());
     let held = Held::load(assets)?;
@@ -563,7 +565,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         living::draw(world, &mut icons, gui.assets, &font, view, scale);
         details.draw_smoke(view, scale);
         effects.draw(&scenery, view, scale, now);
-        machines.draw_darkness(world, view, scale, elapsed);
+        machines.draw_darkness(world, &mut intro, view, scale, elapsed);
 
         if !atmosphere.washing() {
             lighting.draw(gui.assets, world, &players, view, scale);
@@ -744,6 +746,13 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                 bar_menu.draw(&mut gui, world, &mut orders);
             }
         }
+
+        // Bosses of the Void come without a card.
+        if !world.in_void() {
+            intro.watch(world.enemies());
+        }
+
+        intro.draw(&font, elapsed);
 
         if own.is_some_and(|own| own.dead > 0) {
             draw_death(&mut gui, &shell.strings, world, fall);

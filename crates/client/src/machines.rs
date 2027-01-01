@@ -7,10 +7,11 @@ use anyhow::Result;
 use forager_assets::Assets;
 use forager_sim::{
     DOOR, EMITTER, FAIRY, FIRE_BRAZIER, FROZEN_SMALL, ICE, KEY, LANTERN, MIRROR, Object, Tint,
-    VINE, World, ZONE,
+    VINE, World, ZONE, is_boss_zone,
 };
 use macroquad::prelude::*;
 
+use crate::intro::{Intro, title};
 use crate::sprite::Animation;
 
 const ICE_DOOR: &str = "sprCrystalCaveDoor";
@@ -131,7 +132,14 @@ impl Machines {
 
     /// Covers what nobody has entered; it lifts once somebody does, which is when a
     /// boss is announced.
-    pub fn draw_darkness(&mut self, world: &World, view: Rect, scale: f32, elapsed: f32) {
+    pub fn draw_darkness(
+        &mut self,
+        world: &World,
+        intro: &mut Intro,
+        view: Rect,
+        scale: f32,
+        elapsed: f32,
+    ) {
         for zone in world
             .map()
             .objects()
@@ -146,6 +154,17 @@ impl Machines {
                 let Some(alpha) = self.dark.get_mut(&zone.id) else {
                     continue;
                 };
+
+                if *alpha >= 1.0
+                    && world.instance_of(zone.id).is_some_and(is_boss_zone)
+                    && let Some(name) = world
+                        .enemies()
+                        .iter()
+                        .filter(|enemy| zone.area().contains(enemy.position))
+                        .find_map(|enemy| title(enemy.species))
+                {
+                    intro.announce(name);
+                }
 
                 *alpha -= LIFTING * elapsed * TICKS_PER_SECOND;
 

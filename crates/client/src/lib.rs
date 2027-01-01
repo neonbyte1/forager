@@ -46,9 +46,11 @@ mod hud;
 mod icons;
 mod input;
 mod interact;
+mod intro;
 mod launch;
 mod lighting;
 mod living;
+mod logos;
 mod lui;
 mod machines;
 mod marks;
@@ -193,6 +195,8 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
         feats: shell.settings.config.total_feats.max(0.0) as u32,
         ..Menu::default()
     };
+    // The logos come once, before anything is asked.
+    let mut opening = !direct;
     // `objInputSelect` asks at the start, when there is a pad to choose.
     let mut select = (!direct && shell.input.pads() > 0).then(InputSelect::default);
 
@@ -208,6 +212,10 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
                 let mut gui = Gui::new(&mut assets)?;
 
                 shell.speak(&mut gui)?;
+
+                if std::mem::take(&mut opening) && !logos::show(&mut gui, &mut shell).await? {
+                    return Ok(());
+                }
 
                 shell.audio.music_of(&track::MENU);
 
