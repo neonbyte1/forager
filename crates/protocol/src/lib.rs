@@ -238,6 +238,7 @@ pub enum WireChange {
     Bar(Vec<String>, Option<Vec<String>>),
     Pin(Option<PinData>),
     Undug(i32, i32),
+    PetType(u8),
     Dressed(u32, String),
     Locks(u32, Vec<Option<String>>),
     Prompt(u32, u32),
@@ -684,6 +685,7 @@ impl From<&Change> for WireChange {
             Change::Bar(gear, locked) => Self::Bar(gear.clone(), locked.clone()),
             Change::Pin(pin) => Self::Pin(pin.map(PinData::from)),
             Change::Undug(at) => Self::Undug(at.x, at.y),
+            Change::PetType(kind) => Self::PetType(*kind),
             Change::Dressed(id, sprite) => Self::Dressed(*id, sprite.clone()),
             Change::Locks(id, locks) => Self::Locks(*id, locks.clone()),
             Change::Prompt(player, sign) => Self::Prompt(player.number(), *sign),
@@ -751,6 +753,7 @@ impl WireChange {
                 Change::Bar((!long).then_some(gear)?, locked)
             }
             Self::Undug(column, row) => Change::Undug(cell_within(column, row)?),
+            Self::PetType(kind) => Change::PetType(kind),
             Self::Zone => Change::Zone,
             Self::Dressed(id, sprite) => Change::Dressed(id, sprite),
             Self::Locks(id, locks) => {

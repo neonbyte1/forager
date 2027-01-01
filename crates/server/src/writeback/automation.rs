@@ -8,8 +8,8 @@ use forager_sim::{Building, Object, World, registry};
 
 use super::{counted, field_mut, place, replace, zone};
 use crate::slot::{
-    DIRT, DIRT_SPRITES, NOTHING, SlotError, UNDYED, ZONE_DATA, dirt_cell, dirt_position, keeps,
-    number, point, string,
+    DIRT, DIRT_SPRITES, GLOBALS, NOTHING, PET_TYPE, SlotError, UNDYED, ZONE_DATA, dirt_cell,
+    dirt_position, economy, keeps, number, point, string,
 };
 
 const BANK: &str = "objBank";
@@ -243,7 +243,28 @@ pub(super) fn market(
 }
 
 /// The restock timer, banked coins and the pet.
-pub(super) fn globals() -> Result<(), SlotError> {
+pub(super) fn globals(
+    original: &SaveFile,
+    out: &mut SaveFile,
+    world: &World,
+) -> Result<(), SlotError> {
+    let fields = original
+        .chunk(GLOBALS)
+        .ok_or(SlotError::Missing("GLOB chunk"))?
+        .fields();
+    let before = economy(original, fields);
+
+    if before.pet_type != world.pet_type()
+        && let Some(like) = original.value(fields, PET_TYPE)
+    {
+        let kind = match like {
+            Value::U8(_) => Value::U8(world.pet_type()),
+            _ => counted(like, world.pet_type().into()).ok_or(SlotError::Missing(PET_TYPE))?,
+        };
+
+        replace(original, out, GLOBALS, PET_TYPE, kind)?;
+    }
+
     Ok(())
 }
 

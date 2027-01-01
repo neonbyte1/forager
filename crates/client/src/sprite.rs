@@ -50,6 +50,21 @@ impl Animation {
         );
     }
 
+    /// Draws a frame to fill `area`, in screen pixels, mirrored if asked.
+    pub fn draw_mirrored(&self, frame: usize, area: Rect, flipped: bool) {
+        draw_texture_ex(
+            &self.frames[frame % self.frames.len()],
+            area.x,
+            area.y,
+            WHITE,
+            DrawTextureParams {
+                dest_size: Some(area.size()),
+                flip_x: flipped,
+                ..Default::default()
+            },
+        );
+    }
+
     /// Draws a frame to fill `area`, in screen pixels.
     pub fn draw_stretched(&self, frame: usize, area: Rect, tint: Color) {
         draw_texture_ex(

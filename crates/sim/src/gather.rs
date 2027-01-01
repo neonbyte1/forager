@@ -148,6 +148,8 @@ pub enum Change {
     Flagged(String, bool),
     /// Dirt went away.
     Undug(IVec2),
+    /// The kind of pet a game got.
+    PetType(u8),
     /// An object looks different now.
     Dressed(u32, String),
     /// What each slot of a vault is kept for.

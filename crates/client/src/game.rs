@@ -198,7 +198,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         let numbers = shell.settings.secrets.on(Secret::DamageNumbers);
 
-        details.update(session.world(), numbers, elapsed);
+        details.update(session.world(), numbers, elapsed, now);
 
         for hit in session.take_hits() {
             if let Hit::Harmed(id, amount) = hit
@@ -282,6 +282,8 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         details.draw_leaving(&scenery, view, scale);
 
+        let friend = shell.settings.secrets.value(Secret::PickAFriend);
+
         let standing: Vec<(f32, Standing<'_>)> = map
             .objects()
             .iter()
@@ -310,6 +312,10 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         for (_, thing) in standing {
             match thing {
                 Standing::Object(object) => {
+                    if details.draw_pet(object, friend, view, scale, now) {
+                        continue;
+                    }
+
                     let mut shift = effects.shake(object.id, now);
 
                     if shell.settings.flag(option::FLOATING) && floats(object) {

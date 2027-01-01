@@ -93,6 +93,7 @@ pub fn world_of(slot: Slot, assets: &Assets) -> (World, Vec2) {
     world.set_prototypes(prototypes(assets));
     world.set_enemy_silhouettes(enemy_silhouettes(assets));
     world.set_frame_counts(frame_counts(assets));
+    world.adopt_pet(player);
     world.take_changes();
     world.take_sounds();
 
@@ -126,6 +127,7 @@ pub(crate) fn stocked(slot: Slot) -> World {
     world.set_slime_ritual(slot.slime_ritual);
     world.set_bombs(slot.bombs);
     world.set_progress(slot.progress);
+    world.set_pet_type(slot.economy.pet_type);
 
     for (id, building) in slot.buildings {
         world.set_building(id, building);

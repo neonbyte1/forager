@@ -74,7 +74,7 @@ const SPAWNABLE: [&str; 45] = [
 ];
 
 /// What lands are laid out with, and what turns up by itself.
-const SCENERY: [&str; 38] = [
+const SCENERY: [&str; 39] = [
     "objTreasureChestVoid",
     "objVoidRose",
     "objVoidstoneRock",
@@ -113,6 +113,7 @@ const SCENERY: [&str; 38] = [
     "objUraniumRock",
     "objMagicDeer",
     "objWizard",
+    crate::PET,
 ];
 
 /// Every kind of object that can be put into the world. It needs an example of

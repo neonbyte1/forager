@@ -27,6 +27,7 @@ pub use crate::dungeon::{
 };
 pub use crate::gather::{COIN, Change, DIG_SPOT, Drop, Inventory, REACH, damage, usable};
 pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
+pub use crate::husbandry::PET;
 pub use crate::land::{LandOffer, Layouts};
 pub use crate::leniency::Leniency;
 pub use crate::map::{
@@ -62,6 +63,7 @@ mod dungeon;
 mod gather;
 mod gear;
 mod helpers;
+mod husbandry;
 mod items;
 mod land;
 mod leniency;
@@ -196,6 +198,10 @@ pub struct World {
     /// made.
     rescaled: BTreeSet<u8>,
     unlocked_items: BTreeSet<u16>,
+    /// What animals, critters and the pet are about.
+    minds: BTreeMap<u32, husbandry::Mind>,
+    /// Which animal the pet is; zero for none.
+    pet_type: u8,
 
     /// Ticks each structure a thunder rod shone on still works the harder.
     charged: BTreeMap<u32, u8>,
@@ -232,6 +238,8 @@ impl World {
             wounded_beets: BTreeMap::new(),
             rescaled: BTreeSet::new(),
             unlocked_items: BTreeSet::new(),
+            minds: BTreeMap::new(),
+            pet_type: 0,
             charged: BTreeMap::new(),
             next_object,
             vitals: Vitals::default(),
@@ -741,6 +749,7 @@ impl World {
         self.grow_plants();
         self.tend_structures();
         self.regrow_beets();
+        self.tend_creatures();
     }
 }
 

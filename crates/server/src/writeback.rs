@@ -70,7 +70,7 @@ pub(crate) fn written_back(
     inventory(&original.game, &mut out.game, world.inventory())?;
     coins(&original.game, &mut out.game, world.inventory().coins)?;
     living(&original.game, &mut out.game, world)?;
-    automation::globals()?;
+    automation::globals(&original.game, &mut out.game, world)?;
     deaths(&original.game, &mut out.game, world)?;
     found(&original.game, &mut out.game, world)?;
     droids(&original.game, &mut out.game, world)?;

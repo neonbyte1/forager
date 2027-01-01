@@ -44,6 +44,7 @@ impl World {
                 }
             }
             Change::Undug(at) => self.map.remove_dirt(at),
+            Change::PetType(kind) => self.pet_type = kind,
             Change::Dressed(id, sprite) => {
                 if let Some(object) = self.map.object_by_id(id) {
                     object.sprite = Some(sprite);

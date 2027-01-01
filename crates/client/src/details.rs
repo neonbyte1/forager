@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use forager_assets::Assets;
-use forager_sim::{Object, World};
+use forager_sim::{Object, PET, World};
 use macroquad::prelude::*;
 use macroquad::rand::gen_range;
 
@@ -17,6 +17,23 @@ use crate::scenery::Scenery;
 use crate::sprite::Animation;
 
 const TICKS_PER_SECOND: f32 = 60.0;
+/// The pets there are, as their sprites spell them.
+const PETS: [&str; 5] = ["Beet", "Giraffe", "Chicken", "Cat", "Dog"];
+/// What their sprites are called after the name, by the way the pet faces: west,
+/// south, east and north, standing and walking. West is east mirrored.
+const FACINGS: [[&str; 2]; 4] = [
+    ["EastIdle", "EastMove"],
+    ["DownIdle", "DownMove"],
+    ["EastIdle", "EastMove"],
+    ["UpIdle", "UpMove"],
+];
+const WEST: usize = 0;
+const SOUTH: usize = 1;
+const PET_FRAMES_PER_SECOND: f64 = 15.0;
+/// A sitting pet is drawn this much smaller.
+const SITTING_SIZE: f32 = 0.75;
+/// Seconds without moving after which a pet stands.
+const STANDS_AFTER: f64 = 0.1;
 
 const GRADIENT: &str = "sprGradient";
 const FUEL: &str = "sprFuelCell";
@@ -39,6 +56,12 @@ const NUMBER_SIZE: f32 = 0.35;
 const NUMBER_HELD: f32 = 40.0;
 const NUMBER_GRAVITY: f32 = 0.05;
 const LEAST_DAMAGE: f32 = 0.01;
+
+struct Walker {
+    at: Vec2,
+    facing: usize,
+    moved: f64,
+}
 
 struct Number {
     text: String,
@@ -72,7 +95,10 @@ struct Ghost {
 }
 
 pub struct Details {
+    /// By pet and facing: standing and walking.
+    pets: BTreeMap<String, Animation>,
     smoke: Animation,
+    walkers: BTreeMap<u32, Walker>,
     numbers: Vec<Number>,
     /// Health of each enemy as last seen.
     health: BTreeMap<u32, f32>,
@@ -89,8 +115,24 @@ pub struct Details {
 
 impl Details {
     pub fn load(assets: &mut Assets) -> Result<Self> {
+        let mut pets = BTreeMap::new();
+
+        for pet in PETS {
+            for [standing, walking] in FACINGS {
+                for way in [standing, walking] {
+                    let name = format!("spr{pet}{way}");
+
+                    if !pets.contains_key(&name) {
+                        pets.insert(name.clone(), Animation::load(assets, &name)?);
+                    }
+                }
+            }
+        }
+
         Ok(Self {
+            pets,
             smoke: Animation::load(assets, SMOKE)?,
+            walkers: BTreeMap::new(),
             numbers: Vec::new(),
             health: BTreeMap::new(),
             puffs: Vec::new(),
@@ -127,7 +169,30 @@ impl Details {
     }
 
     /// Follows the world; `numbers` says whether the damage secret is on.
-    pub fn update(&mut self, world: &World, numbers: bool, elapsed: f32) {
+    pub fn update(&mut self, world: &World, numbers: bool, elapsed: f32, now: f64) {
+        for object in world.map().objects() {
+            if object.name == PET {
+                let walker = self.walkers.entry(object.id).or_insert(Walker {
+                    at: object.position,
+                    facing: SOUTH,
+                    moved: 0.0,
+                });
+                let step = object.position - walker.at;
+
+                if step != Vec2::ZERO {
+                    walker.facing = if step.x.abs() >= step.y.abs() {
+                        if step.x < 0.0 { WEST } else { 2 }
+                    } else if step.y > 0.0 {
+                        SOUTH
+                    } else {
+                        3
+                    };
+                    walker.at = object.position;
+                    walker.moved = now;
+                }
+            }
+        }
+
         self.watch_leavers(world);
 
         let mut seen = BTreeMap::new();
@@ -265,6 +330,62 @@ impl Details {
             .washed
             .map(|ticks| ticks + 1.0)
             .filter(|&ticks| (ticks - WASH_HOLD) * WASH_FADE < 1.0);
+    }
+
+    /// Draws the pet, as the one `pickAFriend` names if it names one. `false` for
+    /// anything else.
+    pub fn draw_pet(&self, object: &Object, friend: u32, view: Rect, scale: f32, now: f64) -> bool {
+        if object.name != PET {
+            return false;
+        }
+
+        let Some(pet) = object
+            .sprite
+            .as_deref()
+            .and_then(|sprite| PETS.iter().find(|pet| sprite.contains(*pet)))
+        else {
+            return false;
+        };
+        let (facing, walking) = self
+            .walkers
+            .get(&object.id)
+            .map_or((SOUTH, false), |walker| {
+                (walker.facing, now - walker.moved < STANDS_AFTER)
+            });
+        let picked = friend.checked_sub(1).map_or(*pet, |friend| {
+            PETS[usize::try_from(friend).map_or(PETS.len() - 1, |at| at.min(PETS.len() - 1))]
+        });
+        let name = format!("spr{picked}{}", FACINGS[facing][usize::from(walking)]);
+        let Some(animation) = self.pets.get(&name) else {
+            return false;
+        };
+        let size = if object.upkeep.sitting {
+            SITTING_SIZE
+        } else {
+            1.0
+        };
+        let frame = (now * PET_FRAMES_PER_SECOND) as usize;
+        let bounds = animation.bounds(Vec2::ZERO);
+        let mirrored = facing == WEST;
+        let left = if mirrored {
+            -(bounds.x + bounds.w)
+        } else {
+            bounds.x
+        };
+        let corner = (object.position - view.point() + vec2(left, bounds.y) * size) * scale;
+
+        animation.draw_mirrored(
+            frame,
+            Rect::new(
+                corner.x,
+                corner.y,
+                bounds.w * size * scale,
+                bounds.h * size * scale,
+            ),
+            mirrored,
+        );
+
+        true
     }
 
     /// What lies over an object that has just been drawn.

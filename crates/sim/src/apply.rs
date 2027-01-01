@@ -1,11 +1,14 @@
 //! Items used on what is pointed at, and what using things that stand about does.
 //! Amounts are those of Forager 4.1.9.
 
+use glam::Vec2;
+
 use crate::World;
 use crate::map::Object;
 use crate::registry::{self};
 
 const DUMMY: &str = "objDummy";
+const LURE: &str = "objLure";
 
 impl World {
     /// A dummy is taken down and becomes its item again.
@@ -36,7 +39,9 @@ impl World {
 
     /// Whether E does something with this thing, beyond doors and switches.
     pub fn handles(object: &Object) -> bool {
-        object.name == "objFishTrap" && object.upkeep.catch.is_some() || object.name == DUMMY
+        crate::husbandry::can_collect(object)
+            || object.name == "objFishTrap" && object.upkeep.catch.is_some()
+            || object.name == DUMMY
     }
 
     /// What E does with such a thing.
@@ -51,6 +56,16 @@ impl World {
             return false;
         };
 
-        name == DUMMY && self.take_dummy(target)
+        match name.as_str() {
+            DUMMY => self.take_dummy(target),
+            _ => self.collect_from(target),
+        }
+    }
+
+    /// What a lure put down does at once.
+    pub(crate) fn placed(&mut self, name: &str, at: Vec2) {
+        if name == LURE {
+            self.call_creatures(at);
+        }
     }
 }

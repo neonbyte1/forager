@@ -49,7 +49,7 @@ impl World {
                 .filter(|player| player.fighter.dead == 0)
                 .filter(|player| enemy.zone.is_none_or(|zone| zone.contains(player.position)))
                 .map(|player| player.position),
-            Target::Structure(id) => self
+            Target::Animal(id) | Target::Structure(id) => self
                 .map
                 .objects()
                 .iter()
@@ -88,6 +88,12 @@ impl World {
 
         if self.leniency.animals {
             return Target::None;
+        }
+
+        for kind in victims::ANIMALS {
+            if let Some(id) = nearest(&|object| object.name == kind) {
+                return Target::Animal(id);
+            }
         }
 
         nearest(&victims::is_demolishable).map_or(Target::None, Target::Structure)
@@ -251,6 +257,7 @@ impl World {
                 Target::Player(id) => {
                     self.hurt_player(id, damage);
                 }
+                Target::Animal(id) => self.hurt_animal(id, f32::from(damage)),
                 Target::Structure(id) => self.hurt_structure(id, f32::from(damage)),
                 Target::None => {}
             }

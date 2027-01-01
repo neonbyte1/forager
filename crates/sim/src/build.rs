@@ -487,6 +487,16 @@ impl World {
         }
 
         self.buildings.insert(id, building);
+
+        if let Some(at) = self
+            .map
+            .objects()
+            .iter()
+            .find(|object| object.id == id)
+            .map(|object| object.position)
+        {
+            self.placed(&name, at);
+        }
     }
 
     /// Puts down the item in hand where the player points, within their reach.

@@ -51,6 +51,7 @@ enum Target {
     Enemy(u32),
     Drop(u32),
     Chest(u32),
+    Animal(u32),
 }
 
 /// A droid that follows its owner.
@@ -256,7 +257,7 @@ impl World {
 
     fn position_of(&self, target: Target) -> Option<Vec2> {
         match target {
-            Target::Object(id) | Target::Chest(id) => self
+            Target::Object(id) | Target::Chest(id) | Target::Animal(id) => self
                 .map
                 .objects()
                 .iter()
@@ -329,6 +330,8 @@ impl World {
 
         wanted -= drops.len();
 
+        let taken = |target: Target| droids.iter().any(|droid| droid.fetching == Some(target));
+
         let mut chests: Vec<Target> = self
             .map
             .objects()
@@ -341,6 +344,19 @@ impl World {
                         .any(|droid| droid.fetching == Some(Target::Chest(object.id)))
             })
             .map(|object| Target::Chest(object.id))
+            .take(wanted)
+            .collect();
+
+        wanted -= chests.len();
+
+        let mut animals: Vec<Target> = self
+            .map
+            .objects()
+            .iter()
+            .filter(overworld)
+            .filter(|object| object.name != crate::PET && crate::husbandry::can_collect(object))
+            .map(|object| Target::Animal(object.id))
+            .filter(|&target| !taken(target))
             .take(wanted)
             .collect();
 
@@ -362,8 +378,9 @@ impl World {
 
         self.shuffle(&mut drops);
         self.shuffle(&mut chests);
+        self.shuffle(&mut animals);
 
-        let errands = drops.into_iter().chain(chests);
+        let errands = drops.into_iter().chain(chests).chain(animals);
 
         for (droid, target) in droids.iter_mut().filter(|droid| droid.idle()).zip(errands) {
             droid.fetching = Some(target);
@@ -420,6 +437,9 @@ impl World {
                     self.open_chest(&chest);
                 }
             }
+            Target::Animal(id) => {
+                self.collect_from(id);
+            }
             Target::Object(_) | Target::Enemy(_) => {}
         }
 
@@ -460,7 +480,7 @@ impl World {
                 droid.laser = Some(self.enemies()[index].centre());
                 self.damage_enemy(index, force, blow);
             }
-            Target::Drop(_) | Target::Chest(_) => return,
+            Target::Drop(_) | Target::Chest(_) | Target::Animal(_) => return,
         }
 
         self.sound(Sfx::DroidLaser);

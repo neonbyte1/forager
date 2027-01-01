@@ -44,6 +44,7 @@ pub(super) enum Target {
     #[default]
     None,
     Player(PlayerId),
+    Animal(u32),
     Structure(u32),
 }
 
@@ -293,6 +294,9 @@ impl World {
 
         // Nothing stirs while everybody sleeps, and the original keeps only what
         // is on somebody's screen awake.
+        if !self.in_view(enemy.position) {
+            return;
+        }
 
         let Some(prey) = self.prey(enemy) else {
             return;

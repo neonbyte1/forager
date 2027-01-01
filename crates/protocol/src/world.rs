@@ -39,6 +39,7 @@ pub struct WorldData {
     pub(crate) locked: Vec<u16>,
     pub(crate) puzzles: [u8; PROGRESS],
     pub(crate) clock: ClockData,
+    pub(crate) pet_type: u8,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -98,6 +99,7 @@ impl WorldData {
             puzzles: world.puzzles(),
             progress: Box::new(world.progress().into()),
             clock: world.clock().into(),
+            pet_type: world.pet_type(),
             size: map.overworld_size().into(),
             tiles: map
                 .tiles()

@@ -111,7 +111,11 @@ pub(crate) const ANIMALS: [&str; 4] = ["objCow", "objChicken", "objSheep", "objM
 
 /// Whether the save keeps an object of this name among its entities.
 pub fn is_entity(name: &str) -> bool {
-    PEOPLE.contains(&name) || CRITTERS.contains(&name) || ANIMALS.contains(&name) || name == DUMMY
+    PEOPLE.contains(&name)
+        || CRITTERS.contains(&name)
+        || ANIMALS.contains(&name)
+        || name == crate::PET
+        || name == DUMMY
 }
 
 impl World {

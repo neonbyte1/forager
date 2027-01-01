@@ -3,9 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use crate::{Kind, Object, PlayerId, Vec2, World, vec2};
+use crate::registry::{self, id};
+use crate::{Kind, Object, PlayerId, Upkeep, Vec2, World, vec2};
 
-use super::gathering::{TREE_AT, swing, tick, tree, world};
+use super::gathering::{TREE_AT, lying, swing, tick, tree, world};
 
 const SECOND: u32 = 60;
 const BESIDE: Vec2 = TREE_AT;
@@ -34,9 +35,43 @@ fn building(id: u32, name: &str, number: u8, position: Vec2) -> Object {
     }
 }
 
+fn first(world: &World) -> &Object {
+    &world.map().objects()[0]
+}
+
+fn upkeep(world: &World) -> Upkeep {
+    first(world).upkeep
+}
+
 fn press(world: &mut World, id: PlayerId, aim: Vec2) {
     tick(world, &swing(id, aim));
     idle(world, SECOND);
+}
+
+#[test]
+fn a_chicken_gives_an_egg_and_then_has_to_rest() {
+    let (mut world, id) = world(vec![thing(0, "objChicken", BESIDE)]);
+
+    assert!(world.use_object(id, 0));
+    assert_eq!(lying(&world, registry::key(id::EGG)), 1);
+
+    let rest = upkeep(&world).pet;
+
+    assert!((30 * SECOND..=90 * SECOND).contains(&rest));
+    assert!(!world.use_object(id, 0), "nothing yet");
+    assert_eq!(lying(&world, registry::key(id::EGG)), 1);
+}
+
+#[test]
+fn an_animals_rest_runs_out_twice_as_fast_while_seen() {
+    let (mut world, id) = world(vec![thing(0, "objSheep", BESIDE)]);
+
+    assert!(world.use_object(id, 0));
+
+    let rest = upkeep(&world).pet;
+
+    idle(&mut world, 20);
+    assert_eq!(upkeep(&world).pet, rest - 40);
 }
 
 #[test]
