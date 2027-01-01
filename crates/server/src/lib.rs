@@ -116,6 +116,12 @@ impl Server {
         self.world.toggle_droid(id, structure);
     }
 
+    /// Tells the world a lone player is looking at a menu; see
+    /// [`World::set_menu_open`].
+    pub fn set_menu_open(&mut self, open: bool) {
+        self.world.set_menu_open(open);
+    }
+
     /// Rolls out of the way; see [`World::roll`].
     pub fn roll(&mut self, id: PlayerId, toward: Option<Vec2>) {
         self.world.roll(id, toward);

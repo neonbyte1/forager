@@ -37,6 +37,8 @@ pub(crate) mod skill {
     pub const PROSPECTING: u16 = 43;
     /// Enemies drop coins.
     pub const HUNTING: u16 = 36;
+    /// Bosses leave half as much again.
+    pub const BOSS_LOOT: u16 = 44;
     /// Arrows fly in threes.
     pub const ARCHERY: u16 = 40;
     /// A kill gives back energy.

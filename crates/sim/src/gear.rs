@@ -420,6 +420,25 @@ impl World {
         (1.0 + TIER_BONUS * f32::from(amulet)) * self.buff_multiplier()
     }
 
+    /// Whether the gear `number` or a better one of its category is worn by a
+    /// player who has that category's tool in hand. Perks build up upwards.
+    pub(crate) fn has_gear(&self, id: PlayerId, number: u16) -> bool {
+        let Some(wanted) = registry::item_number(number) else {
+            return false;
+        };
+        let Some(worn) =
+            registry::category_of_item(wanted).and_then(|category| self.worn(category.key))
+        else {
+            return false;
+        };
+        let held = self
+            .players
+            .get(&id)
+            .and_then(|player| self.held_item(player.position, player.selected));
+
+        held == Some(worn) && tier(worn) >= tier(wanted.key)
+    }
+
     /// What coins that are picked up are multiplied by.
     pub(crate) fn coin_multiplier(&self) -> f64 {
         let wallet = self.worn(WALLET).map_or(0, tier);

@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::mask::{Outline, Shape};
+
 use glam::Vec2;
 
 pub(crate) use self::ai::crosses;
@@ -19,20 +21,18 @@ use crate::{Command, PlayerId, World, vec2};
 
 mod ai;
 mod bestiary;
+mod casters;
 mod life;
 mod path;
 mod reap;
 mod shots;
+mod victims;
+mod walkers;
 mod weapons;
-mod wild;
 
 /// How long what was struck shows it.
 const FLASH_TICKS: u16 = 8;
-/// The box of an enemy whose sprite was not looked up.
-const FALLBACK_EXTENT: Area = Area {
-    min: vec2(-6.0, -10.0),
-    max: vec2(6.0, 2.0),
-};
+const HARD_HEALTH: f32 = 1.25;
 
 /// What an enemy is doing, for the eyes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -66,8 +66,16 @@ pub struct Enemy {
     pub flash: u16,
     /// A big skeleton.
     pub big: bool,
+    /// One of those the last of which leaves a chest.
+    pub drops_chest: bool,
+    /// How high above the ground it jumps.
+    pub lift: f32,
+    /// How far a watcher's gaze has gathered, from 0 to 1.
+    pub charge: f32,
     /// Relative to the position.
     pub extent: Area,
+    /// Set where only some of that space collides.
+    silhouette: Outline,
     /// Its number in the room of `data.win`, which doors list.
     pub instance: Option<u32>,
     /// Experience it gives.
@@ -78,8 +86,14 @@ pub struct Enemy {
 }
 
 impl Enemy {
+    /// Whether a skeleton stays when day breaks, which its record keeps.
+    pub const fn survives_day(&self) -> bool {
+        self.mind.survives_day
+    }
+
     pub fn new(species: Species, id: u32, position: Vec2) -> Self {
         let health = species.stats().health;
+        let half = species.fallback_half();
 
         Self {
             id,
@@ -94,16 +108,28 @@ impl Enemy {
             poisoned: 0,
             flash: 0,
             big: false,
-            extent: FALLBACK_EXTENT,
+            drops_chest: false,
+            lift: 0.0,
+            charge: 0.0,
+            extent: Area {
+                min: vec2(-half, -half * 1.5),
+                max: vec2(half, half * 0.5),
+            },
+            silhouette: None,
             instance: None,
-            xp: species.experience(health),
+            xp: (health * species.stats().experience.0) as u32,
             zone: None,
-            mind: ai::Mind::new(species, position),
+            mind: ai::Mind::new(position),
         }
     }
 
     pub fn area(&self) -> Area {
         self.extent.at(self.position)
+    }
+
+    /// What of the area collides.
+    pub fn shape(&self) -> Shape<'_> {
+        Shape::of(self.silhouette.as_deref(), self.area(), 0)
     }
 
     pub fn centre(&self) -> Vec2 {
@@ -114,6 +140,15 @@ impl Enemy {
 
     fn alive(&self) -> bool {
         self.health > 0.0
+    }
+
+    /// The hearts a blow of it takes.
+    pub(crate) fn damage(&self) -> u8 {
+        if self.big {
+            bestiary::BIG_DAMAGE
+        } else {
+            self.species.stats().damage
+        }
     }
 }
 
@@ -136,17 +171,46 @@ pub struct Blow {
     pub by: Option<PlayerId>,
 }
 
+impl Blow {
+    /// Of nobody in particular.
+    pub const NOBODY: Self = Self {
+        weapon: Weapon::Other,
+        by: None,
+    };
+}
+
 /// Something that hit the world in the last step, which doors, switches and walls
 /// react to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Impact {
-    Sword { area: Area, from: Vec2 },
-    Pickaxe { at: Vec2, from: Vec2 },
-    Arrow { at: Vec2, direction: Vec2 },
-    Beam { from: Vec2, to: Vec2 },
-    Fire { at: Vec2 },
-    Ice { at: Vec2, direction: Vec2 },
-    Explosion { at: Vec2, radius: f32 },
+    Sword {
+        area: Area,
+        from: Vec2,
+    },
+    Pickaxe {
+        at: Vec2,
+        from: Vec2,
+    },
+    Arrow {
+        at: Vec2,
+        direction: Vec2,
+    },
+    /// A thunder rod's.
+    Beam {
+        from: Vec2,
+        to: Vec2,
+    },
+    Fire {
+        at: Vec2,
+    },
+    Ice {
+        at: Vec2,
+        direction: Vec2,
+    },
+    Explosion {
+        at: Vec2,
+        radius: f32,
+    },
 }
 
 /// What is in the fight and changes all the time. Guests are sent all of it.
@@ -162,7 +226,7 @@ pub struct Scene {
 
 #[derive(Default)]
 pub(crate) struct Arena {
-    scene: Scene,
+    pub(crate) scene: Scene,
     /// The enemies of the rooms as they are on entering.
     nest: Vec<Enemy>,
     /// Who died in this step and of what.
@@ -171,11 +235,9 @@ pub(crate) struct Arena {
     /// Instance ids of dungeon enemies that died in this step.
     slain: Vec<u32>,
     /// Instance ids of enemies that are kept from acting.
-    stilled: BTreeSet<u32>,
+    pub(crate) stilled: BTreeSet<u32>,
     /// Ticks each burning object still burns.
     burning: BTreeMap<u32, u16>,
-    /// Ticks until something may turn up outdoors.
-    wild_wait: u32,
     /// Where the first player of the world appeared.
     pub(crate) home: Option<Vec2>,
     /// Who spent energy last, and so pays when there is none.
@@ -191,7 +253,8 @@ impl World {
             .map
             .objects()
             .iter()
-            .filter(|object| Species::of(&object.name).is_some())
+            // A spike trap somebody built is a structure, not an enemy.
+            .filter(|object| object.structure.is_none() && Species::of(&object.name).is_some())
             .map(|object| object.id)
             .collect();
 
@@ -209,6 +272,8 @@ impl World {
                 enemy.extent = object.extent;
             }
 
+            self.reshape(&mut enemy);
+
             let room = self
                 .map
                 .rooms()
@@ -224,20 +289,15 @@ impl World {
                         .find(|zone| zone.contains(object.position))
                         .unwrap_or(room.area),
                 );
-
-                if room.large.contains(&id) {
-                    enemy.big = true;
-                    enemy.max_health *= bestiary::BIG_HEALTH;
-                    enemy.health = enemy.max_health;
-                    enemy.xp = species.experience(enemy.max_health);
-                }
-
+                enemy.big = room.large.contains(&id);
                 enemy
                     .mind
-                    .follow_path(species, object.position - room.area.min, room.area.min);
+                    .settle(species, object.position - room.area.min, room.area.min);
                 self.arena.nest.push(enemy.clone());
+                self.spawned_anew(&mut enemy);
             } else {
                 enemy.health = object.health;
+                enemy.mind.survives_day = species != Species::Skeleton;
 
                 if object.max_health > 0 {
                     enemy.max_health = object.max_health as f32;
@@ -253,6 +313,60 @@ impl World {
         }
 
         self.survey_dungeons();
+    }
+
+    /// A fresh enemy, numbered like any other new thing and as large as the game's
+    /// data says.
+    pub(crate) fn enemy_at(&mut self, species: Species, position: Vec2) -> Enemy {
+        let mut enemy = Enemy::new(species, self.next_object, position);
+
+        self.next_object += 1;
+
+        if let Some(prototype) = self.prototypes.get(species.object_name()) {
+            enemy.extent = prototype.extent;
+        }
+
+        self.reshape(&mut enemy);
+
+        enemy
+    }
+
+    /// Gives an enemy the box and mask of the picture it shows.
+    pub(crate) fn reshape(&self, enemy: &mut Enemy) {
+        let Some(silhouette) = self.silhouettes.get(enemy.species.pose_sprite(enemy.pose)) else {
+            return;
+        };
+
+        enemy.extent = silhouette.extent;
+        enemy.silhouette = (!silhouette.masks.is_empty()).then(|| silhouette.clone());
+    }
+
+    /// What the game rolls when an enemy is created.
+    pub(crate) fn spawned_anew(&mut self, enemy: &mut Enemy) {
+        let stats = enemy.species.stats();
+
+        if enemy.big {
+            enemy.max_health = bestiary::BIG_HEALTH;
+        }
+
+        let mut health = enemy.max_health;
+        let experience = if enemy.big {
+            bestiary::BIG_EXPERIENCE
+        } else {
+            (
+                (health * stats.experience.0) as u32,
+                (health * stats.experience.1) as u32,
+            )
+        };
+
+        enemy.xp = self.rng.range(experience.0, experience.1);
+
+        if self.character.is_hard() {
+            health *= HARD_HEALTH;
+        }
+
+        enemy.max_health = health;
+        enemy.health = health;
     }
 
     pub fn enemies(&self) -> &[Enemy] {
@@ -284,7 +398,7 @@ impl World {
             .any(|enemy| enemy.instance == Some(instance) && enemy.alive())
     }
 
-    /// Keeps a dungeon enemy from acting, as powered receptors do to watchers.
+    /// Keeps a dungeon enemy from acting, as a watcher without power is.
     pub fn set_stilled(&mut self, instance: u32, stilled: bool) {
         if stilled {
             self.arena.stilled.insert(instance);
@@ -326,7 +440,7 @@ impl World {
             return;
         }
 
-        enemy.health = if blow.weapon == Weapon::Obliterator {
+        enemy.health = if blow.weapon == Weapon::Obliterator && !enemy.species.unbreakable() {
             0.0
         } else {
             enemy.health - amount
@@ -346,9 +460,9 @@ impl World {
         self.run_bombs();
         self.run_shots();
         self.think();
+        self.spring_traps();
         self.burn_objects();
         self.reap();
-        self.populate();
     }
 
     /// Notes a pickaxe swing that no enemy and nothing breakable took.
@@ -378,21 +492,27 @@ impl World {
             .scene
             .enemies
             .retain(|enemy| !area.contains(enemy.position));
-        arena.scene.enemies.extend(
-            arena
-                .nest
-                .iter()
-                .filter(|enemy| {
-                    enemy
-                        .zone
-                        .is_some_and(|zone| area.contains((zone.min + zone.max) * 0.5))
-                })
-                .cloned(),
-        );
         arena
             .scene
             .shots
             .retain(|shot| !area.contains(shot.position));
+
+        let mut back: Vec<Enemy> = arena
+            .nest
+            .iter()
+            .filter(|enemy| {
+                enemy
+                    .zone
+                    .is_some_and(|zone| area.contains((zone.min + zone.max) * 0.5))
+            })
+            .cloned()
+            .collect();
+
+        for enemy in &mut back {
+            self.spawned_anew(enemy);
+        }
+
+        self.arena.scene.enemies.append(&mut back);
         self.restore_room(area);
     }
 

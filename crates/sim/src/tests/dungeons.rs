@@ -302,28 +302,6 @@ fn a_cube_by_any_receptor_of_a_barrier_opens_it_for_the_visit() {
 }
 
 #[test]
-fn a_watcher_rests_once_its_receptor_is_powered() {
-    let things = vec![
-        (100_250, foe(Species::Watcher, STAND + vec2(80.0, 0.0))),
-        (100_223, solid("objReceptor", vec2(600.0, 600.0))),
-        (100_136, solid("objElectricCube", vec2(800.0, 600.0))),
-    ];
-    let (mut world, id) = dungeon(things.clone());
-
-    run(&mut world, 300);
-    assert!(world.player(id).unwrap().fighter.hp < 3);
-
-    let (mut world, id) = dungeon(things);
-
-    world.apply(Change::Moved(nth(2), AT + vec2(620.0, 600.0)));
-    run(&mut world, 1);
-    world.apply(Change::Moved(nth(2), AT + vec2(800.0, 600.0)));
-    run(&mut world, 300);
-    assert_eq!(world.player(id).unwrap().fighter.hp, 3);
-    assert!(world.scene().beams.is_empty());
-}
-
-#[test]
 fn a_laser_turned_by_mirrors_melts_an_ice_door() {
     let mirror = solid("objMirror", STAND + vec2(0.0, -24.0));
     let mut emitter = loose("objLaserEmitter", STAND + vec2(100.0, -24.0));

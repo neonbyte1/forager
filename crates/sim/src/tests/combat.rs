@@ -1,13 +1,14 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Area, Character, Command, Enemy, Impact, Inventory, Kind, MAP_TILES, Map, Object, PlayerId,
-    Pose, Room, ShotKind, Species, Tile, Toolbar, Upkeep, Vec2, World, vec2,
+    Area, Character, Clock, Command, Enemy, Impact, Inventory, Kind, MAP_TILES, Map, Mask, Object,
+    PlayerId, Pose, Room, ShotKind, Silhouette, Species, Tile, Toolbar, Upkeep, Vec2, World, vec2,
 };
 
 use super::gathering::{PLAYER_AT, swing, tick, tree, world};
 
 const ARROW: &str = "Forager.arrow";
+const NIGHT: u8 = 3;
 const BOMB: &str = "Forager.bomb";
 /// A dungeon's corner, clear of the overworld.
 const ROOM_AT: Vec2 = vec2(2000.0, 0.0);
@@ -18,6 +19,7 @@ const EXTENT: Area = Area {
 
 fn foe(id: u32, species: Species, position: Vec2) -> Object {
     Object {
+        silhouette: None,
         id,
         name: species.object_name().to_owned(),
         sprite: None,
@@ -26,7 +28,6 @@ fn foe(id: u32, species: Species, position: Vec2) -> Object {
         health: species.stats().health,
         kind: Kind::Other,
         extent: EXTENT,
-        silhouette: None,
         solid: false,
         job: None,
         storage: Vec::new(),
@@ -48,14 +49,22 @@ fn wall(id: u32, position: Vec2, half: Vec2) -> Object {
             min: -half,
             max: half,
         },
-        silhouette: None,
         solid: true,
         ..foe(id, Species::Spikes, position)
     }
 }
 
+/// Skeletons of the overworld go back into the ground by day.
+fn after_dark(mut world: World) -> World {
+    world.set_clock(Clock::new(NIGHT, 0).unwrap());
+
+    world
+}
+
 fn against(species: Species, away: f32) -> (World, PlayerId) {
-    world(vec![foe(0, species, PLAYER_AT + vec2(away, 0.0))])
+    let (world, id) = world(vec![foe(0, species, PLAYER_AT + vec2(away, 0.0))]);
+
+    (after_dark(world), id)
 }
 
 /// Puts a piece of gear in hand.
@@ -191,10 +200,11 @@ fn a_roll_dashes_ahead_and_wards_off_blows_for_a_moment() {
 
 #[test]
 fn a_sword_kills_what_stands_in_front_and_brings_loot_and_experience() {
-    let (mut world, id) = world(vec![
+    let (world, id) = world(vec![
         foe(0, Species::Skeleton, PLAYER_AT + vec2(24.0, 0.0)),
         foe(1, Species::Skeleton, PLAYER_AT - vec2(40.0, 0.0)),
     ]);
+    let mut world = after_dark(world);
 
     wielding(&mut world, "Forager.Sword", "Forager.demonsword");
     tick(&mut world, &swing(id, PLAYER_AT + vec2(30.0, 0.0)));
@@ -389,6 +399,10 @@ fn a_bomb_hurts_everything_around_it_once_its_fuse_is_out() {
 fn a_skeleton_walks_up_and_strikes() {
     let (mut world, id) = against(Species::Skeleton, 60.0);
 
+    // It climbs out of the ground first.
+    idle(&mut world, 56);
+    assert_eq!(only(&world).position, PLAYER_AT + vec2(60.0, 0.0));
+
     until(&mut world, 400, |world| only(world).pose == Pose::Windup);
     assert!(only(&world).position.x < PLAYER_AT.x + 30.0);
     assert_eq!(hp(&world, id), 3);
@@ -422,19 +436,27 @@ fn an_archer_shoots_from_a_distance() {
 
 #[test]
 fn a_slime_leaps_at_a_player_and_a_spirit_dashes_through() {
-    for species in [Species::Slime, Species::ThunderSpirit] {
-        let (mut world, id) = against(species, 50.0);
+    let (mut world, id) = against(Species::Slime, 50.0);
 
-        until(&mut world, 900, |world| hp(world, id) < 3);
-    }
+    until(&mut world, 900, |world| hp(world, id) < 3);
+
+    let (mut world, id) = dungeon(Species::ThunderSpirit, vec2(50.0, 0.0));
+
+    until(&mut world, 900, |world| hp(world, id) < 3);
 }
 
 #[test]
 fn a_watcher_fires_a_beam_unless_it_is_kept_from_it() {
+    // Outdoors it only sees what comes close.
     let (mut world, id) = against(Species::Watcher, 100.0);
 
-    until(&mut world, 120, |world| hp(world, id) == 2);
-    assert_eq!(only(&world).position, PLAYER_AT + vec2(100.0, 0.0));
+    idle(&mut world, 200);
+    assert_eq!(hp(&world, id), 3);
+
+    let (mut world, id) = against(Species::Watcher, 50.0);
+
+    until(&mut world, 200, |world| hp(world, id) == 2);
+    assert_eq!(only(&world).position, PLAYER_AT + vec2(50.0, 0.0));
 
     // Only a dungeon enemy has a number to be named by.
     let (mut world, id) = dungeon(Species::Watcher, vec2(100.0, 0.0));
@@ -444,7 +466,7 @@ fn a_watcher_fires_a_beam_unless_it_is_kept_from_it() {
     idle(&mut world, 300);
     assert_eq!(hp(&world, id), 3);
     world.set_stilled(900, false);
-    until(&mut world, 120, |world| hp(world, id) == 2);
+    until(&mut world, 300, |world| hp(world, id) == 2);
 }
 
 #[test]
@@ -498,7 +520,7 @@ fn dungeon(species: Species, from_player: Vec2) -> (World, PlayerId) {
     let mut enemy = foe(1_000_000, species, start + from_player);
     let mut other = foe(
         1_000_001,
-        Species::ThunderSpirit,
+        Species::ElectricSpikes,
         start + vec2(200.0, 200.0),
     );
 
@@ -528,7 +550,7 @@ fn dungeon_enemies_act_only_while_a_player_is_in_their_part() {
     assert_eq!(only(&world).position, at);
 
     world.place(id, ROOM_AT + vec2(100.0, 100.0));
-    idle(&mut world, 60);
+    idle(&mut world, 300);
     assert_ne!(only(&world).position, at);
 }
 
@@ -560,29 +582,40 @@ fn a_demon_boss_calls_skulls() {
 }
 
 #[test]
-fn enemies_turn_up_outdoors_where_they_belong() {
+fn a_lone_player_stays_down_as_long_as_the_game_over_screen_lasts() {
     let (mut world, id) = world(Vec::new());
 
-    world.set_character(Character {
-        lands: 49,
-        ..Character::default()
-    });
+    assert!(world.hurt_player(id, 5));
+    idle(&mut world, 389);
+    assert_eq!(hp(&world, id), 0, "company would have them up by now");
 
-    // Long enough for hundreds of tries.
-    for _ in 0..200_000 {
-        world.gather(&BTreeMap::new());
-    }
+    idle(&mut world, 1);
+    assert_eq!(hp(&world, id), 3);
+}
 
-    let found = world.enemies();
+#[test]
+fn a_boar_takes_the_box_and_mask_of_its_picture() {
+    let (mut world, _) = against(Species::Boar, 300.0);
+    let standing = Area {
+        min: vec2(-10.0, -6.0),
+        max: vec2(12.0, 10.0),
+    };
+    let corner = only(&world).position + standing.min + vec2(0.5, 0.5);
+    let pixels = (0..22 * 16).map(|number| number != 0).collect();
 
-    assert!(!found.is_empty());
-    assert!(found.iter().all(|enemy| matches!(
-        enemy.species,
-        Species::Slime | Species::Boar | Species::Demon | Species::Watcher | Species::Wizrob
-    )));
-    assert!(
-        found
-            .iter()
-            .all(|enemy| { enemy.position.distance(world.player(id).unwrap().position) >= 47.0 })
-    );
+    assert!(!only(&world).area().contains(corner));
+
+    world.set_enemy_silhouettes(vec![(
+        "sprBoarIdle".to_owned(),
+        Silhouette {
+            extent: standing,
+            masks: vec![Mask::new(22, 16, pixels).unwrap()],
+        },
+    )]);
+
+    let boar = only(&world);
+
+    assert_eq!(boar.area(), standing.at(boar.position));
+    assert!(boar.area().contains(corner));
+    assert!(!boar.shape().contains(corner));
 }

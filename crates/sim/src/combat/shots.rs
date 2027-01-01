@@ -8,6 +8,7 @@ use crate::{PlayerId, RAINBOW, World, gather};
 
 /// A shot that gets this near to a box hits it.
 const HIT_SLACK: f32 = 3.0;
+const SKULL_HEARTS: u8 = 1;
 /// Ticks a shot flies at most.
 const SHOT_TICKS: u16 = 180;
 const VENOM_TICKS: u16 = 40;
@@ -87,6 +88,12 @@ impl Shot {
             damage: f32::from(hearts),
             ..Self::seen(kind, position, velocity, true)
         }
+    }
+
+    pub(super) fn enemy_fire(position: Vec2, turn: f32) -> Self {
+        let velocity = Vec2::from_angle(turn) * ShotKind::FIRE_START;
+
+        Self::hostile(ShotKind::Fireball, position, velocity, SKULL_HEARTS)
     }
 
     pub(super) fn friendly(
@@ -406,7 +413,7 @@ impl World {
             (ShotKind::IceBolt, _) if freezes => enemy.frozen = ICE_FREEZE,
             (ShotKind::Venom, _) => {
                 enemy.poisoned = POISON_TICKS;
-                enemy.mind.poisoner = shot.blow.by;
+                enemy.mind.hurt_by = shot.blow.by;
             }
             (ShotKind::Arrow, Weapon::Bow(tier)) => {
                 if tier >= CRYSTAL_BOW_TIER && freezes {

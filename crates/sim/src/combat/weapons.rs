@@ -10,7 +10,7 @@ use crate::helpers::blocked;
 use crate::map::Area;
 use crate::stats::skill;
 use crate::vitals::buff;
-use crate::{Command, PlayerId, TILE, World, gather, vec2};
+use crate::{Command, PlayerId, TILE, World, gather, registry, vec2};
 
 /// How far from what is aimed at a pickaxe still hits an enemy.
 const AIM_SLACK: f32 = 16.0;
@@ -22,6 +22,8 @@ const SCEPTER: &str = "Forager.MagicScepter";
 const SWORD_DAMAGE: [f32; 9] = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0];
 const BOW_DAMAGE: [f32; 9] = [1.0, 3.0, 4.0, 5.0, 6.0, 6.0, 7.0, 8.0, 9.0];
 const ROD_DAMAGE: f32 = 1.0;
+/// Damage with nothing in hand.
+const BARE_DAMAGE: f32 = 0.1;
 const SWORD_ENERGY: f32 = 0.25;
 const BOW_ENERGY: f32 = 0.35;
 const BOMB_ENERGY: f32 = 0.35;
@@ -207,6 +209,18 @@ impl World {
         };
 
         base + self.character.wrath + strength + enraged
+    }
+
+    /// What a blow of a player does now, by what they have in hand.
+    pub(crate) fn damage_of(&self, id: PlayerId) -> f32 {
+        let held = self
+            .players
+            .get(&id)
+            .and_then(|player| self.held_item(player.position, player.selected));
+
+        self.power(held.map_or(BARE_DAMAGE, |item| {
+            registry::item_of(item).map_or(BARE_DAMAGE, |item| item.damage)
+        }))
     }
 
     fn towards(from: Vec2, aim: Vec2) -> Vec2 {

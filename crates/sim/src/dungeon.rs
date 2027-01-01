@@ -217,6 +217,15 @@ pub fn is_boss_zone(instance: u32) -> bool {
     matches!(plan(instance), Some(Plan::Zone { boss: true, .. }))
 }
 
+const TUNNEL: &str = "objTunnel";
+/// The sprite of a chest that opens without a key.
+pub(crate) const FREE_SPRITE: &str = "sprTreasureChestBLue";
+
+/// Whether shots and beams pass the object: a tunnel walls off walkers alone.
+pub(crate) fn lets_through(object: &Object) -> bool {
+    object.name == TUNNEL
+}
+
 impl World {
     /// The number `data.win` gives an object of a room.
     pub fn instance_of(&self, id: u32) -> Option<u32> {
@@ -437,12 +446,6 @@ impl World {
         }
     }
 
-    /// A boss leaves a chest where it fell.
-    pub(crate) fn boss_chest(&mut self, at: Vec2) {
-        self.spawn(crate::CHEST, at, 0);
-        self.changes.push(Change::Solved(at));
-    }
-
     /// Three small chests, placed from the room's corner.
     fn chest_row(&mut self, corner: Vec2, places: [Vec2; 3]) {
         for place in places {
@@ -480,6 +483,30 @@ impl World {
             FAIRY => self.touch_fairy(player, object),
             _ => {}
         }
+    }
+
+    /// The part of a dungeon a position is in.
+    pub(crate) fn zone_of(&self, position: Vec2) -> Option<Area> {
+        self.map
+            .rooms()
+            .iter()
+            .flat_map(|room| &room.zones)
+            .find(|zone| zone.contains(position))
+            .copied()
+    }
+
+    /// Whether a part of a dungeon is its boss's.
+    pub(crate) fn in_boss_area(&self, zone: Area) -> bool {
+        self.map.objects().iter().any(|object| {
+            object.name == ZONE
+                && zone.contains(object.position)
+                && self.instance_of(object.id).is_some_and(is_boss_zone)
+        })
+    }
+
+    pub fn in_boss_room(&self, position: Vec2) -> bool {
+        self.zone_of(position)
+            .is_some_and(|zone| self.in_boss_area(zone))
     }
 
     /// The rooms somebody is in.

@@ -24,15 +24,24 @@ const SPOTS_CHEST: Vec2 = Vec2::new(48.0, -62.0);
 
 impl World {
     /// Hands over what a chest holds and takes it off the map.
-    pub(super) fn open_chest(&mut self, chest: &Object) {
-        // A frozen one first has to thaw, and a locked one takes a key.
-        if (chest.name == FROZEN_SMALL && chest.riddle.thawed < ICE)
-            || (dungeon::takes_key(chest) && !self.unlock())
-        {
+    pub(crate) fn open_chest(&mut self, chest: &Object) {
+        let iced = chest.name == FROZEN_SMALL && chest.riddle.thawed < ICE;
+        let aflame = chest.name == CHEST_SMALL && chest.riddle.burn > 0;
+
+        // A frozen or burning one first has to be seen to, and a plain one takes a
+        // key.
+        if iced || aflame {
             return;
         }
 
-        let reward = self.reward_of(chest.id);
+        if dungeon::takes_key(chest) && !self.unlock() {
+            return;
+        }
+
+        let reward = self
+            .reward_of(chest.id)
+            .map(|(_, item)| item.to_owned())
+            .or_else(|| chest.riddle.socket.clone());
 
         if chest.name != CHEST {
             self.record_chest(chest.id);
@@ -40,6 +49,10 @@ impl World {
 
         self.map.remove(chest.id);
         self.changes.push(Change::Removed(chest.id));
+
+        if self.outdoors(chest.position) {
+            self.request_save();
+        }
 
         if chest.name != CHEST {
             let found = if chest.sprite.as_deref() == Some(SKULL_SPRITE) {
@@ -55,10 +68,8 @@ impl World {
             return;
         }
 
-        if let Some((category, item)) = reward
-            && !self.owns(category)
-        {
-            self.equip(item);
+        if let Some(item) = reward {
+            self.equip(&item);
 
             return;
         }

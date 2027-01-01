@@ -260,4 +260,20 @@ impl World {
             .get(&player)
             .map(|player| self.body.at(player.position))
     }
+
+    /// A chest that opens freely and holds a piece of gear. None comes for gear
+    /// that is already owned.
+    pub(crate) fn reward_chest(&mut self, at: Vec2, item: &str) {
+        let owned = crate::registry::item_of(item)
+            .and_then(crate::registry::category_of_item)
+            .is_some_and(|category| self.owns(category.key));
+
+        if !owned {
+            self.spawn_with(CHEST, at, 0, |chest| {
+                chest.sprite = Some(crate::dungeon::FREE_SPRITE.to_owned());
+                chest.riddle.socket = Some(item.to_owned());
+            });
+            self.changes.push(Change::Solved(at));
+        }
+    }
 }

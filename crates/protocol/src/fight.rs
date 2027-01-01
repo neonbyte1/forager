@@ -25,6 +25,10 @@ struct EnemyData {
     poisoned: bool,
     flash: bool,
     big: bool,
+    /// How high above the ground it jumps.
+    lift: f32,
+    /// A watcher's charge, from 0 to 1.
+    charge: f32,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -98,6 +102,8 @@ impl FightData {
                     poisoned: enemy.poisoned > 0,
                     flash: enemy.flash > 0,
                     big: enemy.big,
+                    lift: enemy.lift,
+                    charge: enemy.charge,
                 })
                 .collect(),
             shots: scene
@@ -190,6 +196,8 @@ impl FightData {
                 enemy.poisoned = u16::from(data.poisoned);
                 enemy.flash = u16::from(data.flash);
                 enemy.big = data.big;
+                enemy.lift = data.lift;
+                enemy.charge = data.charge;
 
                 Some(enemy)
             })

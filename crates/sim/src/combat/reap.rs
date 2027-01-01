@@ -1,19 +1,28 @@
-//! What a death brings: loot, experience and the perks of whoever did it.
+//! What a death brings: loot, experience and the perks of whoever did it. Amounts
+//! are those of Forager 4.1.9.
 
 use glam::Vec2;
 
-use super::{Blow, Enemy, Weapon, shots};
+use super::bestiary::Species;
+use super::shots;
+use super::{Blow, Enemy, Weapon};
 use crate::gather::COIN;
 use crate::stats::skill;
 use crate::vitals::buff;
-use crate::{World, loot, vec2};
+use crate::{World, loot, registry, vec2};
 
-const GOLDEN_SWORD: u8 = 2;
-const NUCLEAR_SWORD: u8 = 8;
-const VOID_PICKAXE: u8 = 6;
+const GOLDEN_SWORD: u16 = 122;
+const NUCLEAR_SWORD: u16 = 304;
+/// The pickaxe from which demons leave one more horn.
+const HORN_PICKAXE: u16 = 116;
+const SLUDGE_ITEMS: [u16; 2] = [311, 312];
+/// What the boss of the thunder spirits and of the wizrobs pick their piles from.
+const THUNDER_PICKS: [u16; 6] = [89, 28, 28, 39, 24, 28];
+const WIZROB_PICKS: [u16; 5] = [27, 34, 31, 33, 32];
+const THUNDER_PILE: u32 = 8;
+const WIZROB_PILE: u32 = 12;
 const COINS: (u32, u32) = (1, 3);
 const NUCLEAR_PERCENT: u32 = 50;
-const NUCLEAR_FINDS: [&str; 2] = ["Forager.uranium", "Forager.toxicsludge"];
 const VAMPIRE_WINGS: &str = "Forager.VampireWings";
 const VAMPIRE_PERCENT: u32 = 30;
 /// Share of all energy a kill gives back with its skill.
@@ -22,7 +31,30 @@ const OBELISK_EXPERIENCE: f32 = 1.5;
 /// How far apart the stacks of a pile fall.
 const SCATTER: u32 = 12;
 
+/// The seal the chest of a dungeon's boss holds.
+const fn seal_of(species: Species) -> Option<u16> {
+    match species {
+        Species::ThunderBoss => Some(160),
+        Species::WizrobBoss => Some(162),
+        Species::DemonBoss => Some(163),
+        _ => None,
+    }
+}
+
 impl World {
+    /// Makes an enemy one of those whose last leaves a chest.
+    pub fn set_chest_bearer(&mut self, id: u32) {
+        if let Some(enemy) = self
+            .arena
+            .scene
+            .enemies
+            .iter_mut()
+            .find(|enemy| enemy.id == id)
+        {
+            enemy.drops_chest = true;
+        }
+    }
+
     /// Settles everyone who died in this step.
     pub(super) fn reap(&mut self) {
         while let Some((id, blow)) = self.arena.fallen.pop() {
@@ -42,28 +74,13 @@ impl World {
     }
 
     fn bury(&mut self, enemy: &Enemy, blow: Blow) {
-        let at = enemy.position;
-
         self.arena.slain.extend(enemy.instance);
-
-        // What was struck by a player's own tool counts in full.
-        let by_tool = matches!(
-            blow.weapon,
-            Weapon::Pickaxe(_)
-                | Weapon::Sword(_)
-                | Weapon::Bow(_)
-                | Weapon::Rod(_)
-                | Weapon::Obliterator
-        ) && blow.by.is_some();
-
-        self.scatter_loot(enemy, blow, by_tool);
+        self.scatter_loot(enemy, blow);
         self.reward_killer(blow);
 
         let mut experience = enemy.xp as f32;
 
-        if !by_tool {
-            experience = (experience * 0.5).ceil();
-        } else if self.has_buff(buff::COMBAT) {
+        if self.has_buff(buff::COMBAT) {
             experience *= OBELISK_EXPERIENCE;
         }
 
@@ -71,15 +88,13 @@ impl World {
             self.gain_experience(experience);
         }
 
-        let explodes = (by_tool && self.has_buff(buff::ENRAGED))
-            || matches!(blow.weapon, Weapon::Pickaxe(tier) if tier >= VOID_PICKAXE);
-
-        if explodes {
-            let damage = self.power(1.0);
+        if self.has_buff(buff::ENRAGED) {
+            let holder = blow.by.or_else(|| self.players.keys().next().copied());
+            let damage = 12.0 + 2.0 * holder.map_or(0.0, |id| self.damage_of(id));
 
             // Whoever stands next to what they killed is not caught.
             self.explode(
-                at,
+                enemy.position,
                 shots::PERK_BLAST_RADIUS,
                 damage,
                 false,
@@ -90,11 +105,15 @@ impl World {
             );
         }
 
-        if enemy.species.is_boss() {
+        if enemy.species.is_boss() && enemy.instance.is_some() {
+            let middle = enemy
+                .zone
+                .map_or(enemy.position, |zone| (zone.min + zone.max) * 0.5);
+
             self.disband(enemy);
 
-            if enemy.instance.is_some() {
-                self.boss_chest(enemy.position);
+            if let Some(seal) = seal_of(enemy.species) {
+                self.reward_chest(middle, registry::key(seal));
             }
         }
     }
@@ -117,29 +136,54 @@ impl World {
         });
     }
 
-    fn scatter_loot(&mut self, enemy: &Enemy, blow: Blow, by_tool: bool) {
-        let multiplier = self.drop_multiplier(enemy.position);
-        let collect = !by_tool && self.character.has(skill::AUTOMATION);
-        let mut stacks: Vec<(&str, u32)> = enemy
-            .species
-            .loot(enemy.big, &mut self.rng)
-            .into_iter()
-            .map(|(item, count)| (item, loot::drop_count(count, multiplier)))
-            .collect();
+    /// A stack as the amulet, lighthouses and luck make it.
+    fn yields(&mut self, count: u32, at: Vec2, lit: bool) -> u32 {
+        let multiplier = if lit {
+            self.drop_multiplier(at)
+        } else {
+            self.unlit_multiplier()
+        };
 
-        let golden = matches!(blow.weapon, Weapon::Sword(tier) if tier >= GOLDEN_SWORD);
+        loot::drop_count(count, multiplier)
+    }
 
-        for earned in [golden, self.character.has(skill::HUNTING)] {
-            if earned {
-                stacks.push((COIN, self.rng.range(COINS.0, COINS.1)));
+    fn scatter_loot(&mut self, enemy: &Enemy, blow: Blow) {
+        let at = enemy.position;
+        let burning = enemy.burning > 0;
+        let mut stacks: Vec<(&str, u32)> = Vec::new();
+
+        for roll in enemy.species.loot(enemy.big, burning) {
+            let count = self.rng.range(roll.count.0, roll.count.1);
+            let count = self.yields(count, at, roll.lit);
+
+            stacks.push((roll.item, count));
+        }
+
+        self.special_loot(enemy, &mut stacks);
+
+        if enemy.species != Species::Spikes {
+            let golden = blow.by.is_some_and(|id| self.has_gear(id, GOLDEN_SWORD));
+            let hunting = self.character.has(skill::HUNTING);
+            let mut coins = 0;
+
+            for earned in [golden || hunting, golden && hunting] {
+                if earned {
+                    coins += self.rng.range(COINS.0, COINS.1);
+                }
+            }
+
+            if coins > 0 {
+                let coins = self.yields(coins, at, true);
+
+                stacks.push((COIN, coins));
             }
         }
 
-        if matches!(blow.weapon, Weapon::Sword(tier) if tier >= NUCLEAR_SWORD)
+        if blow.by.is_some_and(|id| self.has_gear(id, NUCLEAR_SWORD))
             && self.rng.percent(NUCLEAR_PERCENT)
-            && let Some(item) = self.rng.pick(&NUCLEAR_FINDS)
+            && let Some(item) = self.rng.pick(&SLUDGE_ITEMS)
         {
-            stacks.push((item, 1));
+            stacks.push((registry::key(item), 1));
         }
 
         for (number, (item, count)) in stacks.into_iter().enumerate() {
@@ -152,7 +196,65 @@ impl World {
                 ) - Vec2::splat(SCATTER as f32)
             };
 
-            self.lay(item.to_owned(), count, enemy.position + offset, collect);
+            if count > 0 {
+                self.lay(item.to_owned(), count, at + offset, false);
+            }
+        }
+    }
+
+    /// The rolls that depend on more than the kind of enemy.
+    fn special_loot(&mut self, enemy: &Enemy, stacks: &mut Vec<(&'static str, u32)>) {
+        let at = enemy.position;
+
+        match enemy.species {
+            Species::Demon => {
+                let keen = self.worn(crate::PICKAXE).is_some_and(|worn| {
+                    crate::gear::tier(worn) >= crate::gear::tier(registry::key(HORN_PICKAXE))
+                });
+
+                if keen && let Some(horns) = stacks.first_mut() {
+                    horns.1 += 1;
+                }
+            }
+            Species::Watcher => {
+                // Iron in the dungeons, steel outdoors.
+                let item = if enemy.instance.is_some() { 24 } else { 28 };
+                let count = self.rng.range(1, 3);
+                let count = self.yields(count, at, false);
+
+                stacks.push((registry::key(item), count));
+            }
+            Species::DemonBoss => {
+                let mut count = self.rng.range(5, 10);
+
+                if self.character.has(skill::BOSS_LOOT) {
+                    count = count * 3 / 2;
+                }
+
+                let count = self.yields(count, at, true);
+
+                for item in ["Forager.demonhorn", "Forager.meat", "Forager.ruby"] {
+                    stacks.push((item, count));
+                }
+            }
+            Species::ThunderBoss => self.pile(THUNDER_PILE, &THUNDER_PICKS, stacks),
+            Species::WizrobBoss => self.pile(WIZROB_PILE, &WIZROB_PICKS, stacks),
+            _ => {}
+        }
+    }
+
+    /// Items one by one, each picked from a list.
+    fn pile(&mut self, size: u32, picks: &[u16], stacks: &mut Vec<(&'static str, u32)>) {
+        let mut multiplier = self.unlit_multiplier();
+
+        if self.character.has(skill::BOSS_LOOT) {
+            multiplier *= 1.5;
+        }
+
+        for _ in 0..loot::drop_count(size, multiplier) {
+            if let Some(item) = self.rng.pick(picks) {
+                stacks.push((registry::key(item), 1));
+            }
         }
     }
 
@@ -162,7 +264,13 @@ impl World {
             let vitals = &mut self.vitals;
 
             if vitals.energy < max {
-                vitals.energy = (vitals.energy + max * KILL_ENERGY).min(max);
+                let from = if vitals.energy_gain > 0.0 {
+                    vitals.energy_gain
+                } else {
+                    vitals.energy
+                };
+
+                vitals.energy_gain = (from + max * KILL_ENERGY).min(max);
             }
         }
 

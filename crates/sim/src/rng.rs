@@ -42,6 +42,11 @@ impl Rng {
         low + (high - low) * self.range(0, STEPS) as f32 / STEPS as f32
     }
 
+    /// Back, not at all or on, each as likely.
+    pub fn step(&mut self) -> f32 {
+        self.range(0, 2) as f32 - 1.0
+    }
+
     /// One of `items`, each as likely as the others.
     pub fn pick<T: Copy>(&mut self, items: &[T]) -> Option<T> {
         let index = self.next().checked_rem(items.len() as u64)?;

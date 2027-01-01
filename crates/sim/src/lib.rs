@@ -2,6 +2,7 @@
 //! about windows, files or the network.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::helpers::{free, roll_impulse, take_from};
 use crate::rng::Rng;
@@ -24,6 +25,7 @@ pub use crate::dungeon::{
 };
 pub use crate::gather::{COIN, Change, DIG_SPOT, Drop, Inventory, REACH, damage, usable};
 pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
+pub use crate::leniency::Leniency;
 pub use crate::map::{
     Area, Biome, Dirt, Door, FLOOR_KINDS, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object,
     ROOM_OBJECTS, Riddle, Room, TILE, Tile, Upkeep, cell,
@@ -53,6 +55,7 @@ mod gather;
 mod gear;
 mod helpers;
 mod items;
+mod leniency;
 mod loot;
 mod map;
 mod mask;
@@ -110,6 +113,8 @@ pub struct Command {
 }
 
 pub struct World {
+    /// Whether a lone player has a menu open, which keeps boars from charging.
+    menu_open: bool,
     map: Map,
     /// The space a player takes up, relative to their position.
     body: Area,
@@ -146,6 +151,9 @@ pub struct World {
     assigned: u16,
     /// An example of each kind of object that can be spawned.
     prototypes: BTreeMap<String, Object>,
+    /// The shapes of the pictures enemies are shown with, by sprite.
+    silhouettes: BTreeMap<String, Arc<Silhouette>>,
+    leniency: Leniency,
     /// The id the next spawned object gets; ids are never reused.
     next_object: u32,
     arena: combat::Arena,
@@ -153,6 +161,11 @@ pub struct World {
 }
 
 impl World {
+    /// `IsMenuOpen`, for a player who is alone.
+    pub fn set_menu_open(&mut self, open: bool) {
+        self.menu_open = open;
+    }
+
     pub fn new(map: Map) -> Self {
         let next_object = map
             .objects()
@@ -163,6 +176,9 @@ impl World {
             .map_or(0, |last| last + 1);
 
         let mut world = Self {
+            menu_open: false,
+            leniency: Leniency::default(),
+            silhouettes: BTreeMap::new(),
             arena: combat::Arena::default(),
             save_wanted: false,
             next_object,
@@ -265,6 +281,22 @@ impl World {
         self.body = body;
     }
 
+    /// The shapes of [`ENEMY_SPRITES`].
+    pub fn set_enemy_silhouettes(&mut self, silhouettes: Vec<(String, Silhouette)>) {
+        self.silhouettes = silhouettes
+            .into_iter()
+            .map(|(sprite, silhouette)| (sprite, Arc::new(silhouette)))
+            .collect();
+
+        let mut enemies = std::mem::take(&mut self.arena.scene.enemies);
+
+        for enemy in &mut enemies {
+            self.reshape(enemy);
+        }
+
+        self.arena.scene.enemies = enemies;
+    }
+
     /// Where the middle of a player's sprite is, relative to their position.
     pub const fn set_middle(&mut self, middle: Vec2) {
         self.middle = middle;
@@ -359,6 +391,7 @@ impl World {
             return false;
         };
         let from = player.position;
+
         let Some(found) = self.map.objects().iter().find(|found| {
             found.id == object
                 && if found.structure.is_some() {
