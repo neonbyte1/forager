@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Area, Change, IVec2, Inventory, Kind, Layouts, MAP_TILES, Map, Object, PlayerId, Progress,
-    SKILL_HIDDEN, SKILL_LEARNED, SKILL_OPEN, Tile, Upkeep, Vec2, Vitals, World, vec2,
+    RAILROAD, SKILL_HIDDEN, SKILL_LEARNED, SKILL_OPEN, Tile, Upkeep, Vec2, Vitals, World, vec2,
 };
 
 use super::gathering::{BODY, swing, tick};
@@ -350,6 +350,31 @@ fn a_torch_put_down_comes_back_when_broken() {
     world.harm_structure(torch, f32::INFINITY);
 
     assert!(world.drops().iter().any(|drop| drop.item == TORCH_ITEM));
+}
+
+#[test]
+fn a_floor_is_laid_on_bare_ground_only_and_a_pickaxe_takes_it_up() {
+    let (mut world, id) = island();
+    let mut inventory = Inventory::empty(SLOTS);
+    let aim = PLAYER_AT + vec2(20.0, 0.0);
+
+    assert!(inventory.add("Forager.railroad", 2));
+    world.set_inventory(inventory);
+    world.place_held(id, PLAYER_AT, aim, "Forager.railroad");
+    world.place_held(id, PLAYER_AT, aim, "Forager.railroad");
+
+    assert_eq!(world.map().floor_at(crate::cell(aim)), Some(RAILROAD));
+    assert_eq!(world.stock("Forager.railroad"), 1);
+
+    tick(&mut world, &swing(id, aim));
+
+    assert_eq!(world.map().floor_at(crate::cell(aim)), None);
+    assert!(
+        world
+            .drops()
+            .iter()
+            .any(|drop| drop.item == "Forager.railroad")
+    );
 }
 
 #[test]

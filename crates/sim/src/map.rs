@@ -450,6 +450,12 @@ impl Map {
         self.floors.get(&at.into()).copied()
     }
 
+    /// Whether the floor at a position speeds walking up: all but rails do.
+    pub fn paved(&self, position: Vec2) -> bool {
+        self.floor_at(cell(position))
+            .is_some_and(|kind| kind != crate::build::RAILROAD)
+    }
+
     /// The tile of a cell; water outside the map.
     pub(crate) fn tile_at(&self, at: IVec2) -> Tile {
         usize::try_from(at.x)

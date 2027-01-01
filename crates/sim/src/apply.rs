@@ -493,10 +493,11 @@ impl World {
             || object.name == "objFishTrap" && object.upkeep.catch.is_some()
             || object.name == DUMMY
             || object.name == crate::fences::GATE
+            || object.name == crate::locomotive::LOCOMOTIVE
     }
 
     /// What E does with such a thing.
-    pub(crate) fn operate(&mut self, target: u32) -> bool {
+    pub(crate) fn operate(&mut self, player: PlayerId, target: u32) -> bool {
         let Some(name) = self
             .map
             .objects()
@@ -510,6 +511,7 @@ impl World {
         match name.as_str() {
             DUMMY => self.take_dummy(target),
             crate::fences::GATE => self.toggle_gate(target),
+            crate::locomotive::LOCOMOTIVE => self.board(player, target),
             _ => self.collect_from(target),
         }
     }

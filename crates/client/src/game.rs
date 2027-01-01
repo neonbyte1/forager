@@ -21,7 +21,7 @@ use crate::hotbar::{self, BarMenu};
 use crate::hud::{Hud, draw_hearts};
 use crate::icons::Icons;
 use crate::input::{self, action};
-use crate::interact::VAULT;
+use crate::interact::{VAULT, driving};
 use crate::living;
 use crate::machines::Machines;
 use crate::marks::{Looks, Marks};
@@ -389,6 +389,8 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                 Standing::Enemy(enemy) => {
                     combat.draw_enemy(enemy, view, scale, scenery.rainbows_forever)
                 }
+                // Whoever drives a train is inside it.
+                Standing::Player(player) if driving(map, player) => {}
                 Standing::Player(player) => {
                     Combat::draw_over_player(
                         player.position,

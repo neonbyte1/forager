@@ -22,6 +22,7 @@ mod wear;
 const SPIKES: &str = "objSpikes";
 const QUARRY: &str = "objQuarry";
 const DUMMY: &str = "objDummy";
+const LOCOMOTIVE: &str = "objLocomotive";
 const SPRINKLER: &str = "objSprinkler";
 const MUSHROOM: &str = "objMushroom";
 /// Structures by number.
@@ -61,6 +62,7 @@ const REPAIR_RADIUS: f32 = 128.0;
 const REPAIR_KIT: &str = "Forager.repairkit";
 /// Floors by the number of their list in a save; rails do not speed walking up.
 pub const FLOOR_KINDS: u8 = 13;
+pub const RAILROAD: u8 = 1;
 
 /// What is kept about a structure for its record.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -243,7 +245,7 @@ impl World {
                     .values()
                     .any(|player| self.body.at(player.position).overlaps(area));
 
-        let on_rail = number != LOCOMOTIVE_NUMBER;
+        let on_rail = number != LOCOMOTIVE_NUMBER || self.map.floor_at(corner) == Some(RAILROAD);
 
         ground && !blocked && on_rail
     }
@@ -582,7 +584,10 @@ impl World {
         let size = i32::from(structure.size);
         let at = corner.as_vec2() * TILE + Vec2::splat(f32::from(structure.size) * TILE * 0.5);
 
-        if self.bare_water(cell(at)) || self.map.bridged(cell(at)) || !self.unoccupied(corner, size)
+        if self.bare_water(cell(at))
+            || self.map.bridged(cell(at))
+            || !self.unoccupied(corner, size)
+            || number == LOCOMOTIVE_NUMBER && self.map.floor_at(corner) != Some(RAILROAD)
         {
             return false;
         }

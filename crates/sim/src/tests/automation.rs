@@ -363,6 +363,34 @@ fn a_gate_opens_and_shuts_and_fences_join_it() {
 }
 
 #[test]
+fn a_locomotive_follows_the_rails_to_their_end() {
+    let start = vec2(104.0, 120.0);
+    let (mut world, id) = world(vec![building(0, "objLocomotive", 41, start)]);
+
+    for column in 0..6 {
+        world.apply(Change::Floor(
+            cell(start) + glam::IVec2::new(column, 0),
+            Some(crate::RAILROAD),
+        ));
+    }
+
+    assert!(world.use_object(id, 0));
+
+    let east = crate::Command {
+        direction: vec2(1.0, 0.0),
+        ..crate::Command::default()
+    };
+
+    tick(&mut world, &BTreeMap::from([(id, east)]));
+    idle(&mut world, SECOND);
+    assert_eq!(first(&world).position, start + vec2(80.0, 0.0));
+    assert_eq!(world.player(id).unwrap().position, first(&world).position);
+
+    assert!(world.use_object(id, 0), "gets off");
+    assert!(!world.is_driving(id));
+}
+
+#[test]
 fn a_deer_leaves_single_finds_and_teaches() {
     let mut deer = thing(0, "objMagicDeer", BESIDE);
 

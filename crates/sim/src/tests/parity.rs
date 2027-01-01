@@ -490,3 +490,34 @@ fn a_roll_bursts_ahead_and_slows_to_walking() {
 
     assert_eq!(world.player(id).unwrap().velocity.x, 1.005);
 }
+
+#[test]
+fn a_paved_floor_speeds_walking_and_rails_do_not() {
+    let top_speed = |paved: bool| {
+        let (mut world, id) = world(Vec::new());
+        let right = BTreeMap::from([(
+            id,
+            Command {
+                direction: Vec2::X,
+                ..Command::default()
+            },
+        )]);
+
+        for column in 0..20 {
+            let at = cell(PLAYER_AT) + glam::ivec2(column, 0);
+
+            let kind = if paved { 0 } else { crate::RAILROAD };
+
+            world.map_mut().set_floor(at, Some(kind));
+        }
+
+        for _ in 0..12 {
+            world.step(&right);
+        }
+
+        world.player(id).unwrap().velocity.x
+    };
+
+    assert_eq!(top_speed(false), 1.005);
+    assert_eq!(top_speed(true), 1.005 * 1.15);
+}

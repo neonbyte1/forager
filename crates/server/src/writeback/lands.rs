@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use forager_save::{Field, SaveFile, Value};
-use forager_sim::{TILE, Tile, World, cell, vec2};
+use forager_sim::{RAILROAD, TILE, Tile, World, cell, vec2};
 
 use super::{place, replace, zone};
 use crate::slot::{
@@ -79,11 +79,35 @@ pub(super) fn bridges(
     replace(original, out, ZONE_DATA, BRIDGES, Value::Records(after))
 }
 
-fn floor_shape(cells: &BTreeSet<(i32, i32)>, (column, row): (i32, i32)) -> u8 {
+/// The shape of a rail by the rails beside it.
+fn rail_shape(north: bool, east: bool, south: bool, west: bool) -> u8 {
+    let (upright, level) = (north || south, east || west);
+
+    match (north, east, south, west) {
+        (true, true, false, false) => 3,
+        (true, false, false, true) => 4,
+        (false, false, true, true) => 6,
+        (false, true, true, false) => 5,
+        _ if upright && !level => 2,
+        _ if level && !upright => 1,
+        // Crossings go by the last of the corners that fits.
+        _ if north && east => 3,
+        _ if north && west => 4,
+        _ if south && east => 5,
+        _ if south && west => 6,
+        _ => 1,
+    }
+}
+
+fn floor_shape(cells: &BTreeSet<(i32, i32)>, (column, row): (i32, i32), kind: u8) -> u8 {
     let has = |across: i32, down: i32| cells.contains(&(column + across, row + down));
     let (north, east, south, west) = (has(0, -1), has(1, 0), has(0, 1), has(-1, 0));
 
-    1 + u8::from(west) + 2 * u8::from(east) + 4 * u8::from(north) + 8 * u8::from(south)
+    if kind == RAILROAD {
+        rail_shape(north, east, south, west)
+    } else {
+        1 + u8::from(west) + 2 * u8::from(east) + 4 * u8::from(north) + 8 * u8::from(south)
+    }
 }
 
 /// A floor's cell in the save: row, column and shape, a byte each.
@@ -127,7 +151,7 @@ pub(super) fn floors(
                 .any(|at| saved.contains(&at) != now.contains(&at))
         };
         let packed = |(column, row): (i32, i32)| {
-            let shape = floor_shape(&now, (column, row));
+            let shape = floor_shape(&now, (column, row), kind);
             let byte = |value: i32| u8::try_from(value).unwrap_or_default();
 
             Value::U32(u32::from_le_bytes([byte(row), byte(column), shape, 0]))

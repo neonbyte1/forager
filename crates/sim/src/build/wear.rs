@@ -12,7 +12,7 @@ impl World {
             .objects()
             .iter()
             .find(|object| {
-                (object.structure.is_some() || [SPIKES].contains(&&*object.name))
+                (object.structure.is_some() || [LOCOMOTIVE, SPIKES].contains(&&*object.name))
                     && pointed(object.area(), centre, aim)
             })
             .map(|object| object.id)
@@ -121,6 +121,11 @@ impl World {
         }
 
         let object = object.clone();
+
+        // The train comes apart like a rock.
+        if object.name == LOCOMOTIVE {
+            self.sound(Sfx::RockShatter);
+        }
 
         self.remove_object(id);
         self.salvage(&object);

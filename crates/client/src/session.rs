@@ -72,6 +72,8 @@ pub struct Shown {
     pub dead: u16,
     /// Ticks the bow has been drawn.
     pub draw: u16,
+    /// Sits in a minecart or a locomotive.
+    pub riding: bool,
 }
 
 /// The only player of a game has fallen.
@@ -717,6 +719,7 @@ impl Session {
                         hp: player.fighter.hp,
                         dead: player.fighter.dead,
                         draw: player.fighter.draw,
+                        riding: player.fighter.riding,
                     })
                 })
                 .collect(),
@@ -740,6 +743,7 @@ impl Session {
                         hp: player.fighter.hp,
                         dead: player.fighter.dead,
                         draw: player.fighter.draw,
+                        riding: player.fighter.riding,
                     })
                 });
 
@@ -755,6 +759,7 @@ impl Session {
                         hp: remote.state.hp,
                         dead: remote.state.dead,
                         draw: remote.state.draw,
+                        riding: remote.state.riding,
                     })
                     .chain(mine.flatten())
                     .collect()

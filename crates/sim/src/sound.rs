@@ -1,10 +1,12 @@
 //! What can be heard of the world. The rules only name what happened; which recording
 //! plays, how loud and at what pitch is the listener's business.
 
+use std::collections::BTreeMap;
+
 use glam::Vec2;
 
 use crate::gear::Tool;
-use crate::{Object, World, registry};
+use crate::{Command, Object, PlayerId, World, registry};
 
 /// Ticks between two steps heard of somebody walking.
 const STEP_TICKS: u8 = 15;
@@ -429,20 +431,37 @@ impl World {
     }
 
     /// Steps of those who walk, and the horn of those who drive.
-    pub(crate) fn sound_movement(&mut self) {
+    pub(crate) fn sound_movement(&mut self, commands: &BTreeMap<PlayerId, Command>) {
+        let driving: Vec<PlayerId> = self.drives.keys().copied().collect();
         let mut steps = 0;
+        let mut horns = 0;
 
-        for player in self.players.values_mut() {
+        for (id, player) in &mut self.players {
             player.step_rest = player.step_rest.saturating_sub(1);
 
             if player.velocity != Vec2::ZERO && !player.fighter.riding && player.step_rest == 0 {
                 player.step_rest = STEP_TICKS;
                 steps += 1;
             }
+
+            let pressed = driving.contains(id)
+                && commands
+                    .get(id)
+                    .is_some_and(|command| command.swing.is_some());
+
+            if pressed && !player.honking {
+                horns += 1;
+            }
+
+            player.honking = pressed;
         }
 
         for _ in 0..steps {
             self.sound(Sfx::Step);
+        }
+
+        for _ in 0..horns {
+            self.sound(Sfx::Horn);
         }
     }
 

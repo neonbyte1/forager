@@ -4,7 +4,7 @@
 
 use anyhow::Result;
 use forager_assets::Assets;
-use forager_sim::{Biome, FLOOR_KINDS, IVec2, LAND_TILES, MAP_TILES, Map, TILE};
+use forager_sim::{Biome, FLOOR_KINDS, IVec2, LAND_TILES, MAP_TILES, Map, RAILROAD, TILE};
 use macroquad::prelude::*;
 
 use crate::sprite::{Animation, texture};
@@ -279,6 +279,14 @@ fn biome_of(column: i32, row: i32) -> Option<Biome> {
 fn floor_tile(map: &Map, cell: IVec2, kind: u8) -> usize {
     let joins = |x: i32, y: i32| map.floor_at(cell + IVec2::new(x, y)) == Some(kind);
     let (left, right, up, down) = (joins(-1, 0), joins(1, 0), joins(0, -1), joins(0, 1));
+
+    if kind != RAILROAD {
+        return usize::from(left)
+            + usize::from(right) * 2
+            + usize::from(up) * 4
+            + usize::from(down) * 8
+            + 1;
+    }
 
     // `AutotileRailroad`: straights across and up, then the four bends; at
     // junctions the later rule wins.

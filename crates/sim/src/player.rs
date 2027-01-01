@@ -23,6 +23,8 @@ pub struct Swing {
 pub struct Player {
     /// Ticks until a walking player's next step is heard.
     pub(crate) step_rest: u8,
+    /// Whether a driver's horn button was down.
+    pub(crate) honking: bool,
     /// Position of the sprite origin, in world pixels.
     pub position: Vec2,
     /// Pixels per tick on each axis.
@@ -41,6 +43,7 @@ impl Player {
     pub fn new(position: Vec2) -> Self {
         Self {
             step_rest: 0,
+            honking: false,
             position,
             velocity: Vec2::ZERO,
             facing_left: false,

@@ -12,7 +12,7 @@ pub use glam::{IVec2, Vec2, vec2};
 pub use crate::altar::{ALTAR, BOONS as ALTAR_BOONS};
 pub use crate::apply::Orb;
 pub use crate::boon::SHRINE;
-pub use crate::build::{BUILD_MENU, BuildOffer, Building, FLOOR_KINDS};
+pub use crate::build::{BUILD_MENU, BuildOffer, Building, FLOOR_KINDS, RAILROAD};
 pub use crate::clock::Clock;
 pub use crate::combat::{
     Beam, BeamKind, Blast, Blow, Bomb, Enemy, Fighter, FighterState, GAME_OVER_LEAD,
@@ -33,6 +33,7 @@ pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
 pub use crate::husbandry::PET;
 pub use crate::land::{LandOffer, Layouts};
 pub use crate::leniency::Leniency;
+pub use crate::locomotive::{Heading, LOCOMOTIVE};
 pub use crate::machines::{BALLISTA, DRILL, MINING_ROD, POWER_PLANT, QUARRY, QUARRY_START};
 pub use crate::map::{
     Area, Biome, Dirt, Door, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object, ROOM_OBJECTS,
@@ -74,6 +75,7 @@ mod husbandry;
 mod items;
 mod land;
 mod leniency;
+mod locomotive;
 mod loot;
 mod machines;
 mod map;
@@ -114,6 +116,8 @@ const DEXTEROUS_SWING: f32 = 1.8;
 /// How near a structure's side a player has to stand to use it, besides half of
 /// it.
 const STRUCTURE_REACH: f32 = 8.0;
+/// How much faster walking is on a paved floor.
+const PAVED_SPEED: f32 = 1.15;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PlayerId(u32);
@@ -215,6 +219,7 @@ pub struct World {
     sprinklers: BTreeMap<u32, u16>,
     /// What each rod and drill is about.
     works: BTreeMap<u32, machines::Work>,
+    drives: BTreeMap<PlayerId, locomotive::Drive>,
     /// Which animal the pet is; zero for none.
     pet_type: u8,
 
@@ -257,6 +262,7 @@ impl World {
             dirt_timers: BTreeMap::new(),
             sprinklers: BTreeMap::new(),
             works: BTreeMap::new(),
+            drives: BTreeMap::new(),
             pet_type: 0,
             charged: BTreeMap::new(),
             next_object,
@@ -330,6 +336,7 @@ impl World {
     }
 
     pub fn leave(&mut self, id: PlayerId) {
+        self.step_off(id);
         self.forget_games();
         self.players.remove(&id);
         self.outside.remove(&id);
@@ -453,13 +460,17 @@ impl World {
     }
 
     /// How somebody standing at `position` walks.
-    fn walking_pace(&self) -> player::Pace {
+    fn walking_pace(&self, position: Vec2) -> player::Pace {
         let buffed = if self.has_buff(buff::DEXTEROUS) {
             DEXTEROUS_SPEED
         } else {
             1.0
         };
-        let paved = { 1.0 };
+        let paved = if self.outdoors(position) && self.map.paved(position) {
+            PAVED_SPEED
+        } else {
+            1.0
+        };
 
         player::Pace {
             max_speed: self.character.max_speed * buffed * paved,
@@ -477,6 +488,10 @@ impl World {
 
         if self.is_asleep(id) {
             return false;
+        }
+
+        if self.is_driving(id) {
+            return self.step_off(id);
         }
 
         let Some(found) = self.map.objects().iter().find(|found| {
@@ -498,7 +513,7 @@ impl World {
         if World::handles(found) {
             let target = found.id;
 
-            return self.operate(target);
+            return self.operate(id, target);
         }
 
         if found.name == sleep::BED {
@@ -625,11 +640,21 @@ impl World {
         let steps: Vec<(PlayerId, player::Pace, bool)> = self
             .players
             .iter()
-            .map(|(&id, player)| (id, self.walking_pace(), !self.outdoors(player.position)))
+            .map(|(&id, player)| {
+                (
+                    id,
+                    self.walking_pace(player.position),
+                    !self.outdoors(player.position),
+                )
+            })
             .collect();
         let size = self.map.size();
 
         for (id, pace, indoors) in steps {
+            if let Some(command) = commands.get(&id) {
+                self.steer_train(id, command.direction);
+            }
+
             let Some(player) = self.players.get_mut(&id) else {
                 continue;
             };
@@ -769,7 +794,7 @@ impl World {
             }
         }
 
-        self.sound_movement();
+        self.sound_movement(commands);
         self.ticks = self.ticks.wrapping_add(1);
 
         if self.ticks.is_multiple_of(craft::WORK_PERIOD) {
@@ -799,6 +824,7 @@ impl World {
         self.tend_fields();
         self.run_machines();
         self.run_atomic();
+        self.run_trains();
     }
 }
 
