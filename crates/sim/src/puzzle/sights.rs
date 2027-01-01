@@ -41,7 +41,7 @@ impl World {
     pub(super) fn react(&mut self) {
         for index in 0..self.impacts().len() {
             match self.impacts()[index] {
-                Impact::Sword { area, from } => self.cut(area, from),
+                Impact::Sword { area, from, .. } => self.cut(area, from),
                 Impact::Pickaxe { at, from } => self.chop(at, from),
                 Impact::Arrow { at, direction } => {
                     self.strike_eye(at, direction);

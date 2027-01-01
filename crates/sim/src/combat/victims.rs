@@ -3,7 +3,7 @@
 
 use glam::Vec2;
 
-use crate::gather::Change;
+use crate::gather::{Change, pointed};
 use crate::registry::{self, id};
 use crate::{Object, World, loot};
 
@@ -65,6 +65,23 @@ impl World {
         self.remove_object(id);
         self.animal_drops(&name, at, burning);
         self.gain_experience(experience as f32);
+    }
+
+    /// A pickaxe blow at the animal pointed at. Says whether there was one.
+    pub(crate) fn strike_animal(&mut self, centre: Vec2, aim: Vec2, force: f32) -> bool {
+        let Some(id) = self
+            .map
+            .objects()
+            .iter()
+            .find(|object| is_animal(object) && pointed(object.area(), centre, aim))
+            .map(|object| object.id)
+        else {
+            return false;
+        };
+
+        self.hurt_animal(id, force);
+
+        true
     }
 
     /// Meat and hide, or a deer's riches; cooked if it burned.

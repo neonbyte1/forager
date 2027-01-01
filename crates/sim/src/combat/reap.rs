@@ -4,8 +4,8 @@
 use glam::Vec2;
 
 use super::bestiary::Species;
-use super::shots;
-use super::{Blow, Enemy, Weapon};
+use super::shots::{self, Owner};
+use super::{Blow, Enemy};
 use crate::gather::COIN;
 use crate::stats::skill;
 use crate::vitals::buff;
@@ -91,17 +91,15 @@ impl World {
         if self.has_buff(buff::ENRAGED) {
             let holder = blow.by.or_else(|| self.players.keys().next().copied());
             let damage = 12.0 + 2.0 * holder.map_or(0.0, |id| self.damage_of(id));
-
             // Whoever stands next to what they killed is not caught.
+            let owner = holder.map_or(Owner::Nobody, Owner::Player);
+
             self.explode(
                 enemy.position,
-                shots::PERK_BLAST_RADIUS,
+                shots::PERK_RADIUS,
                 damage,
-                false,
-                Blow {
-                    weapon: Weapon::Other,
-                    by: blow.by,
-                },
+                owner,
+                Blow::NOBODY,
             );
         }
 

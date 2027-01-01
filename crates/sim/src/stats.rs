@@ -39,6 +39,8 @@ pub(crate) mod skill {
     pub const HUNTING: u16 = 36;
     /// Bosses leave half as much again.
     pub const BOSS_LOOT: u16 = 44;
+    /// Blows take a quarter more from bosses.
+    pub const BOSS_SLAYER: u16 = 60;
     /// Arrows fly in threes.
     pub const ARCHERY: u16 = 40;
     /// A kill gives back energy.
@@ -74,7 +76,7 @@ pub struct Character {
     pub attack_ticks: f32,
     /// World pixels walked per tick.
     pub max_speed: f32,
-    /// Kept for the save; walking starts and stops at once.
+    /// How fast walking speeds up and slows down, per tick.
     pub acceleration: f32,
     pub friction: f32,
     /// Items, by their number in the game's list, that cannot be crafted yet.

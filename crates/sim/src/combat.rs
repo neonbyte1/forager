@@ -1,10 +1,8 @@
 //! Fighting: who is in it, what flies between them and what a blow does. The rules are
-//! those of Forager 4.1.9; what the game's code does not tell is marked as guessed
-//! where it is set.
-
-use std::collections::{BTreeMap, BTreeSet};
+//! those of Forager 4.1.9.
 
 use crate::mask::{Outline, Shape};
+use std::collections::{BTreeMap, BTreeSet};
 
 use glam::Vec2;
 
@@ -13,17 +11,21 @@ pub use self::bestiary::Species;
 pub use self::life::{FighterState, GAME_OVER_LEAD, GAME_OVER_TICKS};
 pub(crate) use self::life::{ROLL_SPEED, ROLL_TILT};
 pub use self::shots::{Beam, BeamKind, Blast, Bomb, Shot, ShotKind};
-pub(crate) use self::weapons::BOMB;
-pub use self::weapons::{Ally, Fighter, RodKind};
+pub(crate) use self::weapons::{BOMB, EMP};
+pub use self::weapons::{Fighter, RodKind};
 
 use crate::map::Area;
-use crate::{Command, PlayerId, World, vec2};
+use crate::stats::skill;
+use crate::vitals::buff;
+use crate::{Command, PlayerId, World, gather, vec2};
 
 mod ai;
 mod bestiary;
+
 mod casters;
+mod elements;
 mod life;
-mod path;
+pub(crate) mod path;
 mod reap;
 mod shots;
 mod victims;
@@ -32,7 +34,14 @@ mod weapons;
 
 /// How long what was struck shows it.
 const FLASH_TICKS: u16 = 8;
+/// The sword's and the pickaxe's greedy coin, in percent of blows.
+const GREEDY_PERCENT: u32 = 75;
 const HARD_HEALTH: f32 = 1.25;
+/// The share of a blow that bosses take on top, with their skill and with a skull
+/// weapon.
+const BOSS_SKILL_BONUS: f32 = 0.25;
+const SKULL_WEAPON_BONUS: f32 = 0.125;
+const SKULL_WEAPONS: [u16; 3] = [117, 123, 128];
 
 /// What an enemy is doing, for the eyes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -155,14 +164,24 @@ impl Enemy {
 /// What dealt a blow, which decides what it brings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weapon {
-    Pickaxe(u8),
-    Sword(u8),
-    Bow(u8),
+    Pickaxe,
+    Sword,
+    Bow,
     Rod(RodKind),
     Obliterator,
     Bomb,
-    /// Lightning, venom, droids, allies and the like.
+    /// Lightning, venom, droids, turrets and the like.
     Other,
+}
+
+impl Weapon {
+    /// Whether a player strikes with it themselves.
+    const fn is_own(self) -> bool {
+        matches!(
+            self,
+            Self::Pickaxe | Self::Sword | Self::Bow | Self::Rod(_) | Self::Obliterator
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,15 +196,25 @@ impl Blow {
         weapon: Weapon::Other,
         by: None,
     };
+
+    /// Of something a player set off.
+    pub(crate) const fn of(by: PlayerId) -> Self {
+        Self {
+            weapon: Weapon::Other,
+            by: Some(by),
+        }
+    }
 }
 
 /// Something that hit the world in the last step, which doors, switches and walls
 /// react to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Impact {
+    /// `cuts` says whether it takes down what grows, as the best swords do.
     Sword {
         area: Area,
         from: Vec2,
+        cuts: bool,
     },
     Pickaxe {
         at: Vec2,
@@ -221,7 +250,10 @@ pub struct Scene {
     pub beams: Vec<Beam>,
     pub blasts: Vec<Blast>,
     pub bombs: Vec<Bomb>,
-    pub allies: Vec<Ally>,
+    /// An atomic bomb on its way down, and for how many ticks it has been.
+    pub atomic: Option<(Vec2, u16)>,
+    /// The objects and animals the venom is eating.
+    pub envenomed: Vec<u32>,
 }
 
 #[derive(Default)]
@@ -238,11 +270,17 @@ pub(crate) struct Arena {
     pub(crate) stilled: BTreeSet<u32>,
     /// Ticks each burning object still burns.
     burning: BTreeMap<u32, u16>,
+    /// Ticks the venom aura still works on each object it reached.
+    envenomed: BTreeMap<u32, u16>,
+    /// Lightning on its way to something.
+    zaps: Vec<elements::Zap>,
+    /// Objects under ice.
+    chilled: BTreeSet<u32>,
     /// Where the first player of the world appeared.
     pub(crate) home: Option<Vec2>,
     /// Who spent energy last, and so pays when there is none.
     pub(crate) tired: Option<PlayerId>,
-    deaths: u32,
+    pub(crate) deaths: u32,
 }
 
 impl World {
@@ -452,16 +490,55 @@ impl World {
         }
     }
 
+    /// A blow a player struck themselves: bosses take more from some, and the
+    /// greedy shake coins loose. Natural spikes cannot be harmed.
+    pub(crate) fn strike_foe(&mut self, index: usize, amount: f32, blow: Blow) {
+        let enemy = &self.arena.scene.enemies[index];
+
+        if enemy.species.unbreakable() || !enemy.alive() {
+            return;
+        }
+
+        let (species, at) = (enemy.species, enemy.position);
+        let mut amount = amount;
+
+        if species.is_boss()
+            && blow.weapon.is_own()
+            && let Some(id) = blow.by
+        {
+            let mut share = 1.0;
+
+            if self.character.has(skill::BOSS_SLAYER) {
+                share += BOSS_SKILL_BONUS;
+            }
+
+            if SKULL_WEAPONS.iter().any(|&item| self.has_gear(id, item)) {
+                share += SKULL_WEAPON_BONUS;
+            }
+
+            amount *= share;
+        }
+
+        self.provoke(index);
+        self.damage_enemy(index, amount, blow);
+
+        if self.has_buff(buff::GREEDY) && self.rng.percent(GREEDY_PERCENT) {
+            self.drop_item(gather::COIN.to_owned(), 1, at);
+        }
+    }
+
     /// One step of everything that fights, in the world that owns the game.
     pub(crate) fn fight(&mut self, commands: &BTreeMap<PlayerId, Command>) {
         self.tend_players();
         self.wield(commands);
-        self.run_allies();
         self.run_bombs();
         self.run_shots();
+        self.run_zaps();
+        self.thaw_objects();
         self.think();
         self.spring_traps();
         self.burn_objects();
+        self.spread_venom();
         self.reap();
     }
 

@@ -3,7 +3,7 @@
 
 use glam::IVec2;
 
-use crate::combat::{Blow, Species, Weapon};
+use crate::combat::Species;
 use crate::consume::{Scroll, around};
 use crate::creation::{CRITTERS, PEOPLE};
 use crate::gather::{Change, DIG_SPOT};
@@ -312,17 +312,10 @@ impl World {
     }
 
     fn ring_of_fire(&mut self, position: Vec2) {
-        let damage = self.power(1.0);
-
         for number in 0..RING {
             let turn = std::f32::consts::TAU * f32::from(number) / f32::from(RING);
 
-            let blow = Blow {
-                weapon: Weapon::Other,
-                by: None,
-            };
-
-            self.fireball(position, Vec2::from_angle(turn), damage, blow);
+            self.hurl_fire(position, Vec2::from_angle(turn));
         }
     }
 

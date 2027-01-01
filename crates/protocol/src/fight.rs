@@ -2,7 +2,7 @@
 //! it is sent with every state, so that a lost one is made up for by the next.
 
 use forager_sim::{
-    Ally, Beam, BeamKind, Blast, Bomb, Enemy, Pose, Scene, Shot, ShotKind, Species, Vec2, vec2,
+    Beam, BeamKind, Blast, Bomb, Enemy, Pose, Scene, Shot, ShotKind, Species, Vec2, vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -49,15 +49,6 @@ struct BeamData {
     ticks: u16,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
-struct AllyData {
-    x: f32,
-    y: f32,
-    facing_left: bool,
-    big: bool,
-    ticks: u16,
-}
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct FightData {
     enemies: Vec<EnemyData>,
@@ -65,9 +56,10 @@ pub struct FightData {
     beams: Vec<BeamData>,
     /// Place, radius and ticks left.
     blasts: Vec<(f32, f32, f32, u16)>,
-    /// Place and fuse.
-    bombs: Vec<(f32, f32, u16)>,
-    allies: Vec<AllyData>,
+    /// Place, fuse, and whether it is a grenade.
+    bombs: Vec<(f32, f32, u16, bool)>,
+    atomic: Option<(f32, f32, u16)>,
+    envenomed: Vec<u32>,
 }
 
 /// The place of a value in a list of all of its kind.
@@ -143,19 +135,10 @@ impl FightData {
             bombs: scene
                 .bombs
                 .iter()
-                .map(|bomb| (bomb.position.x, bomb.position.y, bomb.fuse))
+                .map(|bomb| (bomb.position.x, bomb.position.y, bomb.fuse, bomb.emp))
                 .collect(),
-            allies: scene
-                .allies
-                .iter()
-                .map(|ally| AllyData {
-                    x: ally.position.x,
-                    y: ally.position.y,
-                    facing_left: ally.facing_left,
-                    big: ally.big,
-                    ticks: ally.ticks,
-                })
-                .collect(),
+            atomic: scene.atomic.map(|(at, age)| (at.x, at.y, age)),
+            envenomed: scene.envenomed.clone(),
         }
     }
 
@@ -167,7 +150,7 @@ impl FightData {
             self.beams.len(),
             self.blasts.len(),
             self.bombs.len(),
-            self.allies.len(),
+            self.envenomed.len(),
         ];
 
         if lengths.iter().any(|&length| length > MAX_THINGS) {
@@ -240,17 +223,18 @@ impl FightData {
         let bombs = self
             .bombs
             .into_iter()
-            .map(|(x, y, fuse)| Some(Bomb::seen(finite(x, y)?, fuse)))
-            .collect::<Option<_>>()?;
-        let allies = self
-            .allies
-            .into_iter()
-            .map(|data| {
-                let position = finite(data.x, data.y)?;
+            .map(|(x, y, fuse, emp)| {
+                let mut bomb = Bomb::new(finite(x, y)?, emp);
 
-                Some(Ally::seen(position, data.facing_left, data.big, data.ticks))
+                bomb.fuse = fuse;
+
+                Some(bomb)
             })
             .collect::<Option<_>>()?;
+        let atomic = match self.atomic {
+            Some((x, y, age)) => Some((finite(x, y)?, age)),
+            None => None,
+        };
 
         Some(Scene {
             enemies,
@@ -258,7 +242,8 @@ impl FightData {
             beams,
             blasts,
             bombs,
-            allies,
+            atomic,
+            envenomed: self.envenomed,
         })
     }
 }

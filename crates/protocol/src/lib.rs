@@ -51,6 +51,8 @@ pub enum ClientMessage {
     Roll {
         toward: Option<(f32, f32)>,
     },
+    /// Let go of a drawn bow without shooting.
+    Slacken,
     /// Take what is at this place of the hotbar in hand.
     Select {
         slot: u8,

@@ -305,13 +305,13 @@ fn the_archery_skill_looses_three_arrows_and_no_arrows_none() {
 }
 
 #[test]
-fn an_ice_rod_starts_resting_then_freezes_what_it_hits() {
+fn a_new_ice_rod_casts_at_once_and_freezes_what_it_hits() {
     let (mut world, id) = against(Species::Demon, 90.0);
     let aim = only(&world).position - vec2(0.0, 3.0);
 
     wielding(&mut world, "Forager.IceRod", "Forager.icerod");
-    hold(&mut world, id, aim, 100);
-    assert!(world.scene().shots.is_empty());
+    tick(&mut world, &swing(id, aim));
+    assert_eq!(world.scene().shots.len(), 1);
 
     for _ in 0..200 {
         tick(&mut world, &swing(id, aim));
@@ -328,6 +328,52 @@ fn an_ice_rod_starts_resting_then_freezes_what_it_hits() {
 
     idle(&mut world, 30);
     assert_eq!(only(&world).position, at);
+}
+
+#[test]
+fn an_ice_bolt_passes_what_grows_and_what_ice_breaks_and_meets_animals_first() {
+    let thing = |id, name: &str, away: f32, kind: Kind| Object {
+        name: name.to_owned(),
+        kind,
+        extent: EXTENT,
+        ..foe(id, Species::Spikes, PLAYER_AT + vec2(away, 0.0))
+    };
+    let (mut world, id) = world(vec![
+        thing(0, "objCotton", 40.0, Kind::Plant),
+        Object {
+            solid: true,
+            ..thing(1, crate::dungeon::WALL, 60.0, Kind::Other)
+        },
+        // The tree comes first in the list and still gives way.
+        thing(2, "objTree", 90.0, Kind::Resource),
+        thing(3, "objCow", 90.0, Kind::Other),
+    ]);
+    let aim = PLAYER_AT + vec2(90.0, -3.0);
+
+    wielding(&mut world, "Forager.IceRod", "Forager.icerod");
+
+    for _ in 0..200 {
+        tick(&mut world, &swing(id, aim));
+
+        if world
+            .map()
+            .objects()
+            .iter()
+            .any(|object| object.riddle.frozen > 0)
+        {
+            break;
+        }
+    }
+
+    let frozen: Vec<u32> = world
+        .map()
+        .objects()
+        .iter()
+        .filter(|object| object.riddle.frozen > 0)
+        .map(|object| object.id)
+        .collect();
+
+    assert_eq!(frozen, [3]);
 }
 
 #[test]
@@ -351,16 +397,15 @@ fn thunder_burns_along_its_beam_until_something_solid() {
     let aim = PLAYER_AT + vec2(100.0, 0.0);
 
     wielding(&mut world, "Forager.ThunderRod", "Forager.thunderrod");
-    idle(&mut world, 180);
 
     let (near, far) = (world.enemies()[0].health, world.enemies()[1].health);
 
     hold(&mut world, id, aim - vec2(0.0, 3.0), 20);
 
-    assert!((near - world.enemies()[0].health - 20.0 * 0.15).abs() < 0.01);
+    assert!((near - world.enemies()[0].health - 20.0 * 0.3).abs() < 0.01);
     assert_eq!(world.enemies()[1].health, far);
 
-    // A full charge lasts three seconds.
+    // The charge of a new rod lasts three seconds, and an emptied one locks.
     hold(&mut world, id, aim - vec2(0.0, 3.0), 170);
     assert!(world.scene().beams.is_empty());
 }
@@ -384,13 +429,15 @@ fn a_bomb_hurts_everything_around_it_once_its_fuse_is_out() {
     assert_eq!(world.scene().bombs.len(), 1);
     assert_eq!(world.stock(BOMB), 1);
 
-    idle(&mut world, 89);
+    // The fuse burns 151 ticks, 60 of which have passed.
+    idle(&mut world, 90);
     assert_eq!(hp(&world, id), 3);
+    assert_eq!(world.scene().bombs.len(), 1);
     idle(&mut world, 1);
 
     assert!(world.scene().bombs.is_empty());
     assert_eq!(hp(&world, id), 2);
-    assert_eq!(only(&world).health, 13.0);
+    assert_eq!(only(&world).health, 1.0);
     idle(&mut world, 120);
     assert!(world.map().objects().is_empty(), "burnt down");
 }

@@ -129,7 +129,8 @@ fn a_fight_arrives_as_it_was_sent_and_nonsense_is_refused() {
             vec2(4.0, 0.0),
             true,
         )],
-        bombs: vec![Bomb::seen(vec2(3.0, 3.0), 90)],
+        bombs: vec![Bomb::new(vec2(3.0, 3.0), true)],
+        envenomed: vec![5],
         ..Scene::default()
     };
     let bytes = encode(&FightData::of(&scene)).unwrap();
@@ -151,7 +152,7 @@ fn what_puzzles_keep_arrives_and_nonsense_is_refused() {
         socket: Some("Forager.ruby".to_owned()),
         thawed: 12.0,
         burn: 30,
-        frozen: 0,
+        frozen: 100,
     };
 
     map.objects_mut()[0].riddle = riddle.clone();

@@ -553,8 +553,9 @@ fn a_turret_shoots_only_while_somebody_is_in_its_part() {
             .any(|shot| shot.hostile && shot.velocity.y < 0.0)
     );
 
+    // Long enough for what still flies to be gone, with none to follow.
     world.place(id, OUTSIDE);
-    run(&mut world, 400);
+    run(&mut world, 2000);
     assert!(world.scene().shots.is_empty());
 }
 

@@ -55,6 +55,7 @@ const ENERGY_PER_TICK: f32 = 0.25;
 /// Every land owned makes each action this much more tiring.
 const COST_PER_LAND: f32 = 0.02;
 const DEXTEROUS_COST: f32 = 0.5;
+const BOSS_ROOM_COST: f32 = 0.5;
 const EXPERIENCE_SKILL_FACTOR: f32 = 1.2;
 const GLASSES_FACTOR: f32 = 1.2;
 const WISE_FACTOR: f32 = 1.8;
@@ -207,28 +208,36 @@ impl World {
             .or_else(|| self.players.keys().next().copied())
     }
 
-    /// As [`World::tire`], remembering who it was.
+    /// The energy an action of `cost` takes of a player. It costs half in the room
+    /// of a dungeon's boss, and half while dexterous.
     pub(crate) fn tire_of(&mut self, id: PlayerId, cost: f32) {
         self.arena.tired = Some(id);
-        self.tire(cost);
-    }
 
-    /// The energy an action of `cost` takes.
-    pub(crate) fn tire(&mut self, cost: f32) {
-        self.spend(cost + COST_PER_LAND * self.character.lands as f32);
-    }
+        let mut cost = cost + COST_PER_LAND * self.character.lands as f32;
+        let before_boss = self
+            .players
+            .get(&id)
+            .is_some_and(|player| self.in_boss_room(player.position));
 
-    /// Takes energy for what lasts, which owning land does not make dearer.
-    pub(crate) fn drain(&mut self, id: PlayerId, amount: f32) {
-        self.arena.tired = Some(id);
-        self.spend(amount);
-    }
+        if before_boss {
+            cost *= BOSS_ROOM_COST;
+        }
 
-    fn spend(&mut self, mut cost: f32) {
         if self.has_buff(buff::DEXTEROUS) {
             cost *= DEXTEROUS_COST;
         }
 
+        self.spend(cost);
+    }
+
+    /// Takes energy for what lasts: straight from what there is, whatever it costs
+    /// otherwise.
+    pub(crate) fn drain(&mut self, id: PlayerId, amount: f32) {
+        self.arena.tired = Some(id);
+        self.vitals.energy = (self.vitals.energy - amount).max(0.0);
+    }
+
+    fn spend(&mut self, cost: f32) {
         let vitals = &mut self.vitals;
         // What is still coming is spent first.
         let pool = if vitals.energy_gain > 0.0 {

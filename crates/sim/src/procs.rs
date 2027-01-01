@@ -4,73 +4,86 @@
 use crate::gather::COIN;
 use crate::stats::skill;
 use crate::vitals::buff;
-use crate::{Vec2, World};
+use crate::{PlayerId, Vec2, World, registry};
 
-const GEMS: [&str; 4] = [
-    "Forager.ruby",
-    "Forager.emerald",
-    "Forager.topaz",
-    "Forager.amethyst",
-];
-/// Chances out of a thousand.
-const JELLY: u32 = 250;
-const COINS: u32 = 500;
-const GEM: u32 = 10;
-const GEM_PROSPECTING: u32 = 50;
-const GEM_LUCKY: u32 = 100;
-const STAR: u32 = 20;
-const SLUDGE: u32 = 35;
-const LUCKY_RARE: u32 = 60;
+/// The pickaxes from which a perk is had; better ones keep it.
+const SLIME_PICKAXE: u16 = 115;
+const GOLDEN_PICKAXE: u16 = 116;
+const CRYSTAL_PICKAXE: u16 = 118;
+const VOID_PICKAXE: u16 = 281;
+const COSMIC_PICKAXE: u16 = 282;
+const NUCLEAR_PICKAXE: u16 = 303;
+const GEMS: [u16; 4] = [31, 32, 33, 34];
+const STAR_FRAGMENT: u16 = 211;
+const TOXIC_SLUDGE: u16 = 312;
+/// Percent chances out of a hundred.
+const JELLY: f32 = 25.0;
+const COINS: f32 = 50.0;
+const GEM: f32 = 1.0;
+const GEM_LUCKY: f32 = 10.0;
+const GEM_PROSPECTING: f32 = 5.0;
+const STAR: f32 = 2.0;
+const SLUDGE: f32 = 3.5;
+const HERB_SLUDGE: f32 = 25.0;
+const LUCKY_RARE: f32 = 6.0;
 /// One, two or three coins, the fewer the likelier.
 const COIN_STACKS: [u32; 7] = [1, 1, 1, 1, 2, 2, 3];
 /// Percent of hits that shake a coin loose while greedy.
 const GREEDY_PERCENT: u32 = 75;
 
 impl World {
-    /// Called when a player's swing breaks something.
-    pub(crate) fn proc_pickaxe(&mut self, position: Vec2) {
+    /// Called when a player's swing breaks something; `herb` for what is walked
+    /// through.
+    pub(crate) fn proc_pickaxe(&mut self, id: PlayerId, position: Vec2, herb: bool) {
         let lucky = self.has_buff(buff::LUCKY);
-        let rare = |base| base + if lucky { LUCKY_RARE } else { 0 };
-        let found = match self.tool() {
-            "Forager.slimepickaxe" => self.rng.per_mille(JELLY).then_some(("Forager.jelly", 1)),
-            "Forager.goldenpickaxe" => {
-                if self.rng.per_mille(COINS) {
-                    self.rng.pick(&COIN_STACKS).map(|count| (COIN, count))
-                } else {
-                    None
-                }
-            }
-            "Forager.crystalpickaxe" => {
-                let mut chance = GEM;
+        let luck = |bonus: f32| if lucky { bonus } else { 0.0 };
 
-                if self.character.has(skill::PROSPECTING) {
-                    chance += GEM_PROSPECTING;
-                }
+        if self.has_buff(buff::ENRAGED) || self.has_gear(id, VOID_PICKAXE) {
+            self.perk_blast(id, position);
+        }
 
-                if lucky {
-                    chance += GEM_LUCKY;
-                }
+        if self.has_gear(id, SLIME_PICKAXE) && self.rolls(JELLY) {
+            self.drop_item("Forager.jelly".to_owned(), 1, position);
+        }
 
-                if self.rng.per_mille(chance) {
-                    self.rng.pick(&GEMS).map(|gem| (gem, 1))
-                } else {
-                    None
-                }
-            }
-            "Forager.cosmicpickaxe" => self
-                .rng
-                .per_mille(rare(STAR))
-                .then_some(("Forager.starfragment", 1)),
-            "Forager.nuclearpickaxe" => self
-                .rng
-                .per_mille(rare(SLUDGE))
-                .then_some(("Forager.toxicsludge", 1)),
-            _ => None,
+        if self.has_gear(id, GOLDEN_PICKAXE)
+            && self.rolls(COINS)
+            && let Some(count) = self.rng.pick(&COIN_STACKS)
+        {
+            self.drop_item(COIN.to_owned(), count, position);
+        }
+
+        let mut gem = GEM + luck(GEM_LUCKY);
+
+        if self.character.has(skill::PROSPECTING) {
+            gem += GEM_PROSPECTING;
+        }
+
+        if self.has_gear(id, CRYSTAL_PICKAXE)
+            && self.rolls(gem)
+            && let Some(found) = self.rng.pick(&GEMS)
+        {
+            self.drop_item(registry::key(found).to_owned(), 1, position);
+        }
+
+        if self.has_gear(id, COSMIC_PICKAXE) && self.rolls(STAR + luck(LUCKY_RARE)) {
+            self.drop_item(registry::key(STAR_FRAGMENT).to_owned(), 1, position);
+        }
+
+        let sludge = if herb {
+            HERB_SLUDGE
+        } else {
+            SLUDGE + luck(LUCKY_RARE)
         };
 
-        if let Some((item, count)) = found {
-            self.drop_item(item.to_owned(), count, position);
+        if self.has_gear(id, NUCLEAR_PICKAXE) && self.rolls(sludge) {
+            self.drop_item(registry::key(TOXIC_SLUDGE).to_owned(), 1, position);
         }
+    }
+
+    /// `random(0, 100) <= percent`.
+    fn rolls(&mut self, percent: f32) -> bool {
+        self.rng.between(0.0, 100.0) <= percent
     }
 
     /// Called for every swing of a player that hits something.

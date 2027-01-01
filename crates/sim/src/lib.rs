@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::helpers::{free, roll_impulse, take_from};
+use crate::helpers::{blocked, free, roll_impulse, take_from};
 use crate::rng::Rng;
 
 pub use glam::{IVec2, Vec2, vec2};
@@ -12,7 +12,7 @@ pub use glam::{IVec2, Vec2, vec2};
 pub use crate::boon::SHRINE;
 pub use crate::clock::Clock;
 pub use crate::combat::{
-    Ally, Beam, BeamKind, Blast, Blow, Bomb, Enemy, Fighter, FighterState, GAME_OVER_LEAD,
+    Beam, BeamKind, Blast, Blow, Bomb, Enemy, Fighter, FighterState, GAME_OVER_LEAD,
     GAME_OVER_TICKS, Impact, Pose, RodKind, Scene, Shot, ShotKind, Species, Weapon,
 };
 pub use crate::craft::{Job, NOTHING, Offer, Station, Storage};
@@ -68,6 +68,7 @@ mod rng;
 mod saving;
 mod spawn;
 mod stats;
+mod strike;
 mod vitals;
 
 /// Seconds simulated by one [`World::step`].
@@ -75,14 +76,17 @@ pub const TICK: f32 = 1.0 / TICKS_PER_SECOND;
 const TICKS_PER_SECOND: f32 = 60.0;
 /// Energy a swing at something takes.
 const SWING_ENERGY: f32 = 0.35;
+/// Seconds between two things put down from the hand.
+const PLACE_SECONDS: f32 = 15.0 / TICKS_PER_SECOND;
+/// An ice rod is swung half as often as anything else.
+const ICE_SWING: f32 = 2.0;
 /// How far the upward part of a roll's speed strays from what its way gives.
 const ROLL_JITTER: (f32, f32) = (0.85, 1.15);
+/// A thunder rod at work halves the speed of a player.
+const SHINING_PACE: f32 = 0.5;
 /// What the dexterous boon multiplies walking speed and divides swing times by.
 const DEXTEROUS_SPEED: f32 = 1.9;
 const DEXTEROUS_SWING: f32 = 1.8;
-/// Experience of a plant's level obelisk and of the mining and lumberjacking ones.
-const OBELISK_EXPERIENCE: f32 = 1.5;
-const PLANT_SKILL_EXPERIENCE: f32 = 1.25;
 /// How near a structure's side a player has to stand to use it, besides half of
 /// it.
 const STRUCTURE_REACH: f32 = 8.0;
@@ -130,10 +134,10 @@ pub struct World {
     gear: Vec<(String, String)>,
     character: Character,
     toolbar: Toolbar,
-    /// Ticks left before each new drop has landed.
-    settling: BTreeMap<u32, u16>,
     /// What a locked hotbar holds.
     locked_bar: Option<Vec<String>>,
+    /// Ticks left before each new drop has landed.
+    settling: BTreeMap<u32, u16>,
     /// Ticks the owner has run, which paces the stations.
     ticks: u32,
     rng: Rng,
@@ -153,11 +157,16 @@ pub struct World {
     prototypes: BTreeMap<String, Object>,
     /// The shapes of the pictures enemies are shown with, by sprite.
     silhouettes: BTreeMap<String, Arc<Silhouette>>,
-    leniency: Leniency,
     /// The id the next spawned object gets; ids are never reused.
     next_object: u32,
     arena: combat::Arena,
+    leniency: Leniency,
     save_wanted: bool,
+    /// Ticks until each struck giant beet starts growing back.
+    wounded_beets: BTreeMap<u32, u16>,
+
+    /// Ticks each structure a thunder rod shone on still works the harder.
+    charged: BTreeMap<u32, u8>,
 }
 
 impl World {
@@ -177,15 +186,17 @@ impl World {
 
         let mut world = Self {
             menu_open: false,
-            leniency: Leniency::default(),
-            silhouettes: BTreeMap::new(),
             arena: combat::Arena::default(),
+            leniency: Leniency::default(),
             save_wanted: false,
+            wounded_beets: BTreeMap::new(),
+            charged: BTreeMap::new(),
             next_object,
             vitals: Vitals::default(),
             droids: Vec::new(),
             assigned: 0,
             prototypes: BTreeMap::new(),
+            silhouettes: BTreeMap::new(),
             map,
             body: Area {
                 min: Vec2::ZERO,
@@ -210,8 +221,8 @@ impl World {
                 .collect(),
             character: Character::default(),
             toolbar: Toolbar::default(),
-            settling: BTreeMap::new(),
             locked_bar: None,
+            settling: BTreeMap::new(),
             ticks: 0,
             rng: Rng::new(0),
             riddles: puzzle::Riddles::default(),
@@ -249,6 +260,7 @@ impl World {
     }
 
     pub fn leave(&mut self, id: PlayerId) {
+        self.forget_games();
         self.players.remove(&id);
         self.outside.remove(&id);
     }
@@ -377,9 +389,10 @@ impl World {
         } else {
             1.0
         };
+        let paved = { 1.0 };
 
         player::Pace {
-            max_speed: self.character.max_speed * buffed,
+            max_speed: self.character.max_speed * buffed * paved,
             acceleration: self.character.acceleration * buffed,
             friction: self.character.friction * buffed,
         }
@@ -502,7 +515,6 @@ impl World {
     /// Players without an entry in `commands` stand still.
     pub fn step(&mut self, commands: &BTreeMap<PlayerId, Command>) {
         let seconds = self.swing_seconds();
-        let pace = self.walking_pace();
         // Items are used once per press, and only when that does something.
         let usable: Vec<PlayerId> = self
             .players
@@ -510,7 +522,7 @@ impl World {
             .filter(|(id, player)| {
                 !player.pressing
                     && match self.tool_for(player.position, player.selected) {
-                        Tool::Bomb => true,
+                        Tool::Bomb | Tool::Apply => true,
                         Tool::Use => self
                             .held_item(player.position, player.selected)
                             .is_some_and(|item| self.can_consume(**id, item)),
@@ -519,20 +531,20 @@ impl World {
             })
             .map(|(&id, _)| id)
             .collect();
-
-        let indoors: Vec<PlayerId> = self
+        let steps: Vec<(PlayerId, player::Pace, bool)> = self
             .players
             .iter()
-            .filter(|(_, player)| !self.outdoors(player.position))
-            .map(|(&id, _)| id)
+            .map(|(&id, player)| (id, self.walking_pace(), !self.outdoors(player.position)))
             .collect();
-
         let size = self.map.size();
 
-        for (id, player) in &mut self.players {
+        for (id, pace, indoors) in steps {
+            let Some(player) = self.players.get_mut(&id) else {
+                continue;
+            };
             let held =
                 player.fighter.frozen > 0 || player.fighter.dead > 0 || player.fighter.riding;
-            let command = commands.get(id).filter(|_| !held);
+            let command = commands.get(&id).filter(|_| !held);
             let direction = command.map_or(Vec2::ZERO, |command| command.direction);
 
             player.fighter.roll_rest = player.fighter.roll_rest.saturating_sub(1);
@@ -558,6 +570,10 @@ impl World {
                     player.velocity /= f32::from(player.fighter.draw) * 0.5;
                 }
 
+                if player.fighter.shining {
+                    player.velocity *= SHINING_PACE;
+                }
+
                 let (map, body) = (&self.map, self.body);
 
                 player.travel(|from, to| free(map, body, from, to));
@@ -568,22 +584,27 @@ impl World {
 
             player.pressing = aim.is_some();
 
-            let aim = aim.filter(|_| {
-                match gear::tool_in_hand(
-                    (&self.toolbar, &self.gear, &self.inventory),
-                    gear::Surroundings {
-                        indoors: indoors.contains(id),
-                        locked: self.locked_bar.as_deref(),
-                    },
-                    player.selected,
-                    &self.character,
-                ) {
-                    Tool::Use | Tool::Bomb => usable.contains(id),
-                    // Bows and rods follow the button itself.
-                    Tool::Other | Tool::Bow(_) | Tool::Rod(..) => false,
-                    Tool::Pickaxe | Tool::Shovel(_) | Tool::Sword(_) | Tool::Obliterator => true,
-                }
+            let tool = gear::tool_in_hand(
+                (&self.toolbar, &self.gear, &self.inventory),
+                gear::Surroundings {
+                    indoors,
+                    locked: self.locked_bar.as_deref(),
+                },
+                player.selected,
+                &self.character,
+            );
+            let aim = aim.filter(|_| match tool {
+                Tool::Use | Tool::Bomb | Tool::Apply => usable.contains(&id),
+                // Bows and the thunder rod follow the button itself.
+                Tool::Other | Tool::Bow(_) => false,
+                Tool::Rod(kind, _) => kind.swings() && player.fighter.charged(kind),
+                Tool::Pickaxe | Tool::Shovel(_) | Tool::Sword(_) | Tool::Obliterator => true,
             });
+            let seconds = match tool {
+                Tool::Apply => PLACE_SECONDS,
+                Tool::Rod(RodKind::Ice, _) => seconds * ICE_SWING,
+                _ => seconds,
+            };
 
             player.swing_towards(aim, seconds, TICK);
         }
@@ -620,12 +641,14 @@ impl World {
                 }
                 tool @ (Tool::Sword(_) | Tool::Obliterator) => self.slash(id, from, aim, tool),
                 Tool::Bomb => self.drop_bomb(id),
+                Tool::Apply => {}
                 Tool::Use => {
                     if let Some(item) = self.held_item(from, selected).map(str::to_owned) {
                         self.consume(id, &item);
                     }
                 }
-                Tool::Bow(_) | Tool::Rod(..) | Tool::Other => {}
+                Tool::Rod(kind, upgraded) => self.cast(id, from, aim, kind, upgraded),
+                Tool::Bow(_) | Tool::Other => {}
             }
         }
 
@@ -639,110 +662,24 @@ impl World {
         self.pick_up(commands);
         self.work_droids();
         self.fight(commands);
+
+        // The riddles and dungeons of the overworld are left behind with it.
         self.run_puzzles();
         self.run_dungeons();
+
         self.live();
+        self.charged.retain(|_, left| {
+            *left = left.saturating_sub(1);
+
+            *left > 0
+        });
+        self.regrow_beets();
     }
+}
 
-    fn strike(&mut self, id: PlayerId, from: Vec2, aim: Vec2) {
-        let force = self.power(damage(self.tool(), &Character::default()));
-        let tier = gear::tier(self.tool());
-
-        if self.strike_enemy_with_pickaxe(id, from, aim, tier, force) {
-            self.tire_of(id, SWING_ENERGY);
-
-            return;
-        }
-
-        let Some(index) = gather::target(self.map.objects(), from + self.middle, aim)
-            .filter(|&index| gather::breakable(&self.map.objects()[index]))
-        else {
-            if self.puzzle_target(from, aim).is_some() {
-                self.tire_of(id, SWING_ENERGY);
-                self.report_pickaxe(from, aim);
-            }
-
-            return;
-        };
-
-        self.tire_of(id, SWING_ENERGY);
-
-        let position = self.map.objects()[index].position;
-
-        self.spit_venom(id, from, (aim - from).normalize_or_zero());
-        self.toss_greedy_coin(position);
-
-        if self.damage_object(index, force, true) {
-            self.proc_pickaxe(position);
-        }
-    }
-
-    /// Takes health from an object, breaking it once none is left. `by_player` says
-    /// whether a player's tool did it. Says whether it broke.
-    fn damage_object(&mut self, index: usize, force: f32, by_player: bool) -> bool {
-        let object = self.map.object_mut(index);
-
-        // Plants come up with one swing.
-        object.health -= if object.kind == Kind::Plant {
-            object.health
-        } else {
-            force
-        };
-
-        if object.health > 0.0 {
-            self.changes.push(Change::Struck(object.id));
-
-            return false;
-        }
-
-        let multiplier = self.drop_multiplier(self.map.objects()[index].position);
-        let lucky = self.has_buff(buff::LUCKY);
-        let object = &self.map.objects()[index];
-        let (id, position) = (object.id, object.position);
-        let experience = self.experience_of(object, by_player);
-        let loot = loot::resource(
-            &object.name,
-            object.frame,
-            &self.character,
-            loot::Luck { multiplier, lucky },
-            &mut self.rng,
-        );
-        // What nobody's tool broke comes by itself only with automation.
-        let collect = !by_player && self.character.has(stats::skill::AUTOMATION);
-
-        for (item, count) in loot {
-            self.scatter(item, count, position, None, collect);
-        }
-
-        self.remove_object(id);
-
-        if experience > 0.0 {
-            self.gain_experience(experience);
-        }
-
-        true
-    }
-
-    /// What breaking an object teaches, before what raises all experience.
-    fn experience_of(&self, object: &Object, by_player: bool) -> f32 {
-        let mut experience = object.xp as f32;
-
-        if object.kind == Kind::Plant && self.character.has(stats::skill::HARVEST) {
-            experience = (experience * PLANT_SKILL_EXPERIENCE).ceil();
-        }
-
-        if !by_player {
-            return (experience * 0.5).ceil();
-        }
-
-        let obelisk = loot::obelisk_of(&object.name);
-
-        if obelisk.is_some_and(|id| self.has_buff(id)) {
-            experience *= OBELISK_EXPERIENCE;
-        }
-
-        experience
-    }
+impl World {
+    /// Ends what a player who leaves had going.
+    fn forget_games(&mut self) {}
 }
 
 #[cfg(test)]

@@ -1,6 +1,5 @@
 //! Hearts of each player: being hurt, rolling out of the way, dying and coming back.
 
-use crate::vitals::buff;
 use crate::{PlayerId, Vec2, World};
 
 const SAFE_TICKS: u16 = 120;
@@ -197,19 +196,12 @@ impl World {
     /// Timers of the players run down.
     pub(super) fn tend_players(&mut self) {
         let mut back = Vec::new();
-        let quick = self.has_buff(buff::DEXTEROUS);
 
         for (&id, player) in &mut self.players {
             let fighter = &mut player.fighter;
 
             fighter.safe = fighter.safe.saturating_sub(1);
             fighter.frozen = fighter.frozen.saturating_sub(1);
-
-            for rest in &mut fighter.rest {
-                *rest = rest.saturating_sub(1 + u16::from(quick));
-            }
-
-            fighter.bow_rest = fighter.bow_rest.saturating_sub(1);
 
             if fighter.dead > 0 {
                 fighter.dead -= 1;

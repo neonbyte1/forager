@@ -22,6 +22,9 @@ const SKILL_SPEED: f32 = 0.25;
 /// What a boosted station adds to its work per tick, and a droid.
 const BOOSTED_WORK: f32 = 8.0;
 const DROID_WORK: f32 = 1.0;
+const CHARGED_WORK: f32 = 4.0;
+/// Ticks a structure stays charged after the beam leaves it.
+const CHARGE_TICKS: u8 = 5;
 /// Ticks one fuel cell runs a machine.
 const CELL_TICKS: i32 = 3 * 60 * TICKS_PER_SECOND as i32;
 const OUT_OF_FUEL: i32 = -1;
@@ -542,11 +545,24 @@ impl World {
             speed += BOOSTED_WORK;
         }
 
+        if self.is_charged(object.id) {
+            speed += CHARGED_WORK;
+        }
+
         if object.upkeep.droid.is_some() {
             speed += DROID_WORK;
         }
 
         speed
+    }
+
+    /// Notes a thunder rod shining on a structure.
+    pub(crate) fn electrify(&mut self, id: u32) {
+        self.charged.insert(id, CHARGE_TICKS);
+    }
+
+    pub(crate) fn is_charged(&self, id: u32) -> bool {
+        self.charged.contains_key(&id)
     }
 
     /// Ends the craft under way and starts the next, if one is due.

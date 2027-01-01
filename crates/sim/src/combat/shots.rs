@@ -1,35 +1,70 @@
-//! What flies, explodes, burns and shines.
+//! What flies, explodes, burns, freezes and zaps. Speeds and amounts are those of
+//! Forager 4.1.9.
 
+use crate::map::Kind;
+use crate::mask::Shape;
 use glam::Vec2;
 
-use super::{Blow, Impact, Species, Weapon};
-use crate::map::Area;
-use crate::{PlayerId, RAINBOW, World, gather};
+use super::{Blow, Impact, Species, Weapon, victims};
+use crate::vitals::buff;
+use crate::{Object, PlayerId, RAINBOW, World, gather};
 
 /// A shot that gets this near to a box hits it.
 const HIT_SLACK: f32 = 3.0;
-const SKULL_HEARTS: u8 = 1;
-/// Ticks a shot flies at most.
-const SHOT_TICKS: u16 = 180;
-const VENOM_TICKS: u16 = 40;
-const FIRE_ACCELERATION: f32 = 0.02;
+/// A shot that has flown this long is gone, should nothing else end it.
+const MOST_TICKS: u32 = 1800;
+const VENOM_SPEED: (f32, f32) = (0.5, 2.0);
+const VENOM_ACCELERATION: f32 = 0.1;
+const VENOM_TICKS: u32 = 150;
+const VENOM_POISON: u16 = 120;
+const FIRE_ACCELERATION: f32 = 0.1;
 const FIRE_TOP_SPEED: f32 = 1.3;
-const FIRE_BLAST_RADIUS: f32 = 32.0;
-/// What an explosion of a perk reaches.
-pub(super) const PERK_BLAST_RADIUS: f32 = 32.0;
+/// Degrees a rod's fireball turns its sway by each tick, and how far it sways.
+const SWAY_DEGREES: f32 = 12.0;
+const SWAY: f32 = 8.0;
+const FIRE_RADIUS: f32 = 32.0;
+const ROD_FIRE_RADIUS: f32 = 16.0;
+const FIRE_BONUS: f32 = 4.0;
+/// What an explosion of a perk, and of a cosmic arrow, reaches.
+pub(super) const PERK_RADIUS: f32 = 32.0;
+const ARROW_BLAST_BONUS: f32 = 4.0;
+/// An explosion reaches this much less far than its radius.
+const BLAST_SLACK: f32 = 10.0;
 const BOMB_RADIUS: f32 = 64.0;
-const BOMB_FUSE: u16 = 150;
+const BOMB_FUSE: u16 = 151;
+const BOMB_CHAIN: f32 = 54.0;
+const BOMB_CHAINED: u16 = 10;
+/// Where the three blasts of an electromagnetic grenade go off.
+const EMP_BLASTS: [Vec2; 3] = [
+    Vec2::new(32.0, 32.0),
+    Vec2::new(-32.0, 32.0),
+    Vec2::new(32.0, -32.0),
+];
+const EMP_ZAPS: u8 = 20;
+const EMP_REACH: f32 = 300.0;
 const BLAST_SHOWN: u16 = 30;
 /// Hearts any explosion takes from a player.
 const BLAST_HEARTS: u8 = 1;
-const OBJECT_BURN_TICKS: u16 = 240;
-const OBJECT_BURN_DAMAGE: f32 = 0.02;
+const BURN_TICKS: u16 = 240;
 const ICE_FREEZE: u16 = 240;
-const BOLT_CHILL: u16 = 120;
-const POISON_TICKS: u16 = 100;
-const DEMON_BOW_BURN: u16 = 300;
-const CRYSTAL_BOW_TIER: u8 = 4;
-const DEMON_BOW_TIER: u8 = 5;
+const CHILL_TICKS: u16 = 120;
+const ARROW_BURN: u16 = 300;
+/// The bows from which an arrow does more.
+const GOLDEN_BOW: u16 = 127;
+const CRYSTAL_BOW: u16 = 129;
+const DEMON_BOW: u16 = 285;
+const COSMIC_BOW: u16 = 286;
+const PIERCING_BOW: u16 = 287;
+const NUCLEAR_BOW: u16 = 305;
+/// Coins a golden arrow leaves, the fewer the likelier.
+const ARROW_COINS: [u32; 7] = [1, 1, 1, 1, 2, 2, 3];
+/// Per thousand hits of a nuclear arrow that leave sludge, and what luck adds.
+const SLUDGE: u32 = 35;
+const LUCKY_SLUDGE: u32 = 60;
+const TOXIC_SLUDGE: &str = "Forager.toxicsludge";
+const SKULL_HEARTS: u8 = 1;
+const CHAIN_LINKS: u8 = 7;
+const CRITTERS: [&str; 4] = ["objButterfly", "objBeetle", "objDeathMoth", "objTorchBug"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShotKind {
@@ -39,31 +74,46 @@ pub enum ShotKind {
     IceBolt,
     Fireball,
     Venom,
+    /// A ballista's, which only enemies stop, and the nuclear one's.
+    Siege,
+    NuclearSiege,
 }
 
 impl ShotKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Arrow,
         Self::BoneArrow,
         Self::IceBolt,
         Self::Fireball,
         Self::Venom,
+        Self::Siege,
+        Self::NuclearSiege,
     ];
     /// A fireball starts slowly and gathers speed.
     pub(crate) const FIRE_START: f32 = 0.25;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Shot {
     pub kind: ShotKind,
     pub position: Vec2,
     pub velocity: Vec2,
     /// Whether it is meant for the players.
     pub hostile: bool,
-    /// Health for an enemy, hearts for a player.
-    damage: f32,
-    ticks: u16,
+    /// Hearts it takes from a player.
+    hearts: u8,
+    age: u32,
     blow: Blow,
+    /// The speed a fireball stops gathering at.
+    top_speed: f32,
+    /// Where a rod's fireball would be without swaying.
+    straight: Option<Vec2>,
+    /// The bow's tier, for arrows.
+    tier: u8,
+    /// Who threw the bone.
+    thrower: u32,
+    /// What it has gone through already.
+    struck: Vec<u32>,
 }
 
 impl Shot {
@@ -74,19 +124,49 @@ impl Shot {
             position,
             velocity,
             hostile,
-            damage: 0.0,
-            ticks: SHOT_TICKS,
-            blow: Blow {
-                weapon: Weapon::Other,
-                by: None,
-            },
+            hearts: 0,
+            age: 0,
+            blow: Blow::NOBODY,
+            top_speed: FIRE_TOP_SPEED,
+            straight: None,
+            tier: 0,
+            thrower: 0,
+            struck: Vec::new(),
         }
     }
 
     pub(super) fn hostile(kind: ShotKind, position: Vec2, velocity: Vec2, hearts: u8) -> Self {
         Self {
-            damage: f32::from(hearts),
+            hearts,
             ..Self::seen(kind, position, velocity, true)
+        }
+    }
+
+    pub(super) fn friendly(kind: ShotKind, position: Vec2, velocity: Vec2, blow: Blow) -> Self {
+        Self {
+            blow,
+            ..Self::seen(kind, position, velocity, false)
+        }
+    }
+
+    pub(super) fn arrow(position: Vec2, velocity: Vec2, tier: u8, blow: Blow) -> Self {
+        Self {
+            tier,
+            ..Self::friendly(ShotKind::Arrow, position, velocity, blow)
+        }
+    }
+
+    /// A fire rod's, which sways and speeds up far more.
+    pub(super) fn rod_fire(position: Vec2, way: Vec2, top_speed: f32, blow: Blow) -> Self {
+        Self {
+            top_speed,
+            straight: Some(position),
+            ..Self::friendly(
+                ShotKind::Fireball,
+                position,
+                way * ShotKind::FIRE_START,
+                blow,
+            )
         }
     }
 
@@ -94,25 +174,6 @@ impl Shot {
         let velocity = Vec2::from_angle(turn) * ShotKind::FIRE_START;
 
         Self::hostile(ShotKind::Fireball, position, velocity, SKULL_HEARTS)
-    }
-
-    pub(super) fn friendly(
-        kind: ShotKind,
-        position: Vec2,
-        velocity: Vec2,
-        damage: f32,
-        blow: Blow,
-    ) -> Self {
-        Self {
-            damage,
-            ticks: if kind == ShotKind::Venom {
-                VENOM_TICKS
-            } else {
-                SHOT_TICKS
-            },
-            blow,
-            ..Self::seen(kind, position, velocity, false)
-        }
     }
 }
 
@@ -153,25 +214,26 @@ pub struct Blast {
 pub struct Bomb {
     pub position: Vec2,
     pub fuse: u16,
-    damage: f32,
-    by: Option<PlayerId>,
+    /// An electromagnetic grenade, which spares players.
+    pub emp: bool,
 }
 
 impl Bomb {
-    /// A bomb as a mirror sees it.
-    pub const fn seen(position: Vec2, fuse: u16) -> Self {
+    pub const fn new(position: Vec2, emp: bool) -> Self {
         Self {
             position,
-            fuse,
-            damage: 0.0,
-            by: None,
+            fuse: BOMB_FUSE,
+            emp,
         }
     }
 }
 
-/// How far `point` is from the nearest point of the box.
-fn near(area: Area, point: Vec2) -> f32 {
-    area.distance(point)
+/// Whose explosion it is, which decides whom it spares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Owner {
+    Player(PlayerId),
+    Enemy,
+    Nobody,
 }
 
 impl World {
@@ -185,7 +247,7 @@ impl World {
         for step in 1..=steps {
             end = from + way * (step as f32 * STEP);
 
-            if self.solid_at(end).is_some() {
+            if self.stopping(end).is_some() {
                 break;
             }
         }
@@ -193,20 +255,34 @@ impl World {
         end
     }
 
-    /// The solid object covering a point.
-    fn solid_at(&self, point: Vec2) -> Option<usize> {
-        self.map.objects().iter().position(|object| {
-            object.solid && object.name != RAINBOW && object.area().contains(point)
+    /// The object that stops what flies or shines at a point: anything solid, and
+    /// outdoors what grows.
+    pub(super) fn stopping(&self, point: Vec2) -> Option<&Object> {
+        let outdoors = self.outdoors(point);
+
+        self.map.objects().iter().find(|object| {
+            object.name != RAINBOW
+                && !crate::dungeon::lets_through(object)
+                && (object.solid || outdoors && gather::breakable(object))
+                && object.shape().contains(point)
         })
     }
 
-    pub(super) fn place_bomb(&mut self, position: Vec2, damage: f32, by: PlayerId) {
-        self.arena.scene.bombs.push(Bomb {
-            position,
-            fuse: BOMB_FUSE,
-            damage,
-            by: Some(by),
-        });
+    pub(crate) fn place_bomb(&mut self, position: Vec2, emp: bool) {
+        self.arena.scene.bombs.push(Bomb::new(position, emp));
+    }
+
+    /// Where the bombs lie, for the save.
+    pub fn bombs(&self) -> impl Iterator<Item = Vec2> {
+        self.arena.scene.bombs.iter().map(|bomb| bomb.position)
+    }
+
+    /// Puts down the bombs a save holds, with fresh fuses.
+    pub fn set_bombs(&mut self, places: impl IntoIterator<Item = Vec2>) {
+        self.arena
+            .scene
+            .bombs
+            .extend(places.into_iter().map(|at| Bomb::new(at, false)));
     }
 
     pub(super) fn run_bombs(&mut self) {
@@ -223,29 +299,72 @@ impl World {
         });
 
         for bomb in burst {
+            let damage = self.blast_damage();
             let blow = Blow {
                 weapon: Weapon::Bomb,
-                by: bomb.by,
+                by: None,
             };
 
-            self.explode(bomb.position, BOMB_RADIUS, bomb.damage, true, blow);
+            for other in &mut self.arena.scene.bombs {
+                if other.position.distance(bomb.position) <= BOMB_CHAIN {
+                    other.fuse = other.fuse.min(BOMB_CHAINED);
+                }
+            }
+
+            if !bomb.emp {
+                self.explode(bomb.position, BOMB_RADIUS, damage, Owner::Nobody, blow);
+
+                continue;
+            }
+
+            for offset in EMP_BLASTS {
+                self.explode_sparing(bomb.position + offset, BOMB_RADIUS, damage, blow);
+            }
+
+            for _ in 0..EMP_ZAPS {
+                self.zap_near(bomb.position, EMP_REACH, None, CHAIN_LINKS);
+            }
         }
     }
 
-    /// Hurts enemies around a point, sets what grows there on fire and, unless a perk
-    /// made it, hurts players.
-    pub(super) fn explode(&mut self, at: Vec2, radius: f32, damage: f32, hurts: bool, blow: Blow) {
-        for index in 0..self.arena.scene.enemies.len() {
-            if near(self.arena.scene.enemies[index].area(), at) <= radius {
-                self.damage_enemy(index, damage, blow);
+    /// What an explosion nobody aimed takes.
+    pub(super) fn blast_damage(&self) -> f32 {
+        let holder = self.players.keys().next().copied();
+
+        12.0 + 2.0 * holder.map_or(0.0, |id| self.damage_of(id))
+    }
+
+    /// An explosion that leaves players alone.
+    fn explode_sparing(&mut self, at: Vec2, radius: f32, damage: f32, blow: Blow) {
+        self.burst(at, radius, damage, Owner::Nobody, false, blow);
+    }
+
+    /// Hurts what is around a point and sets it on fire.
+    pub(super) fn explode(&mut self, at: Vec2, radius: f32, damage: f32, owner: Owner, blow: Blow) {
+        self.burst(at, radius, damage, owner, true, blow);
+    }
+
+    fn burst(&mut self, at: Vec2, radius: f32, damage: f32, owner: Owner, hurts: bool, blow: Blow) {
+        let reach = radius - BLAST_SLACK;
+        let near = |shape: Shape<'_>| shape.within(at, reach);
+
+        if owner != Owner::Enemy {
+            for index in 0..self.arena.scene.enemies.len() {
+                let enemy = &mut self.arena.scene.enemies[index];
+
+                if near(enemy.shape()) && !enemy.species.unbreakable() {
+                    enemy.burning = BURN_TICKS;
+                    enemy.mind.hurt_by = blow.by;
+                    self.damage_enemy(index, damage, blow);
+                }
             }
         }
 
-        if hurts {
+        if hurts && !matches!(owner, Owner::Player(_)) {
             let caught: Vec<PlayerId> = self
                 .players
                 .iter()
-                .filter(|(_, player)| near(self.body.at(player.position), at) <= radius)
+                .filter(|(_, player)| near(Shape::solid(self.body.at(player.position))))
                 .map(|(&id, _)| id)
                 .collect();
 
@@ -254,9 +373,31 @@ impl World {
             }
         }
 
-        for object in self.map.objects() {
-            if gather::breakable(object) && near(object.area(), at) <= radius {
-                self.arena.burning.insert(object.id, OBJECT_BURN_TICKS);
+        let caught: Vec<(u32, bool, bool)> = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| near(object.shape()))
+            .filter_map(|object| {
+                let animal = victims::is_animal(object);
+                let critter = CRITTERS.contains(&object.name.as_str());
+
+                (animal || critter || object.structure.is_none() && gather::breakable(object))
+                    .then_some((object.id, animal, critter))
+            })
+            .collect();
+
+        for (id, animal, critter) in caught {
+            if critter {
+                self.remove_object(id);
+            } else {
+                self.arena.burning.insert(id, BURN_TICKS);
+
+                if animal {
+                    self.hurt_animal(id, damage);
+                } else {
+                    self.wear_down(id, damage);
+                }
             }
         }
 
@@ -266,40 +407,6 @@ impl World {
             ticks: BLAST_SHOWN,
         });
         self.arena.impacts.push(Impact::Explosion { at, radius });
-    }
-
-    /// Takes health from something that grows or can be mined, breaking it once
-    /// none is left. Quiet until then, as it happens every tick.
-    pub(super) fn wear_down(&mut self, id: u32, amount: f32) {
-        let Some(index) = self
-            .map
-            .objects()
-            .iter()
-            .position(|object| object.id == id && gather::breakable(object))
-        else {
-            return;
-        };
-        let object = self.map.object_mut(index);
-
-        object.health -= amount;
-
-        if object.health <= 0.0 {
-            self.damage_object(index, 0.0, false);
-        }
-    }
-
-    pub(super) fn burn_objects(&mut self) {
-        let burning: Vec<u32> = self.arena.burning.keys().copied().collect();
-
-        self.arena.burning.retain(|_, ticks| {
-            *ticks = ticks.saturating_sub(1);
-
-            *ticks > 0
-        });
-
-        for id in burning {
-            self.wear_down(id, OBJECT_BURN_DAMAGE);
-        }
     }
 
     pub(super) fn run_shots(&mut self) {
@@ -327,14 +434,38 @@ impl World {
 
     /// Moves a shot on by a tick. Says whether it is still flying.
     fn fly(&mut self, shot: &mut Shot) -> bool {
-        if shot.kind == ShotKind::Fireball {
-            let speed = (shot.velocity.length() + FIRE_ACCELERATION).min(FIRE_TOP_SPEED);
+        shot.age += 1;
 
-            shot.velocity = shot.velocity.normalize_or_zero() * speed;
+        match shot.kind {
+            ShotKind::Venom => {
+                let speed = (shot.velocity.length() + VENOM_ACCELERATION).min(VENOM_SPEED.1);
+
+                shot.velocity = shot.velocity.normalize_or_zero() * speed.max(VENOM_SPEED.0);
+                shot.position += shot.velocity;
+            }
+            ShotKind::Fireball => {
+                let speed = shot.velocity.length();
+                let speed = if speed < shot.top_speed {
+                    speed + FIRE_ACCELERATION
+                } else {
+                    speed
+                };
+
+                shot.velocity = shot.velocity.normalize_or_zero() * speed;
+
+                if let Some(straight) = &mut shot.straight {
+                    *straight += shot.velocity;
+
+                    let phase = (SWAY_DEGREES * shot.age as f32).to_radians();
+                    let aside = shot.velocity.normalize_or_zero().perp() * phase.sin() * SWAY;
+
+                    shot.position = *straight + aside;
+                } else {
+                    shot.position += shot.velocity;
+                }
+            }
+            _ => shot.position += shot.velocity,
         }
-
-        shot.position += shot.velocity;
-        shot.ticks = shot.ticks.saturating_sub(1);
 
         let at = shot.position;
 
@@ -343,94 +474,342 @@ impl World {
                 at,
                 direction: shot.velocity.normalize_or_zero(),
             }),
-            // A wizrob's bolt does nothing to walls and statues.
-            ShotKind::IceBolt if !shot.hostile => self.arena.impacts.push(Impact::Ice {
+            ShotKind::IceBolt => self.arena.impacts.push(Impact::Ice {
                 at,
                 direction: shot.velocity.normalize_or_zero(),
             }),
             ShotKind::Fireball => self.arena.impacts.push(Impact::Fire { at }),
-            ShotKind::IceBolt | ShotKind::BoneArrow | ShotKind::Venom => {}
+            _ => {}
         }
 
-        let struck = if shot.hostile {
-            self.strike_player(shot)
-        } else {
-            self.strike_enemy(shot)
-        };
         let outside = at.cmplt(Vec2::ZERO).any() || at.cmpgt(self.map.size()).any();
-        let spent = struck || outside || shot.ticks == 0 || self.solid_at(at).is_some();
+        let gone = outside
+            || shot.age >= MOST_TICKS
+            || shot.kind == ShotKind::Venom && shot.age >= VENOM_TICKS;
+        let spent = match shot.kind {
+            ShotKind::Arrow => self.arrow_hits(shot),
+            ShotKind::BoneArrow => self.bone_arrow_hits(shot),
+            ShotKind::IceBolt => self.bolt_hits(shot),
+            ShotKind::Fireball => self.fire_hits(shot),
+            ShotKind::Venom => {
+                self.venom_hits(shot);
 
-        if spent && shot.kind == ShotKind::Fireball && !outside {
-            let damage = shot.damage * 2.0;
+                false
+            }
+            ShotKind::Siege | ShotKind::NuclearSiege => self.siege_hits(shot),
+        };
+        let spent = spent || gone;
 
-            self.explode(at, FIRE_BLAST_RADIUS, damage, true, shot.blow);
+        if spent && shot.kind == ShotKind::Arrow {
+            self.arrow_spent(shot);
         }
 
         !spent
     }
 
-    fn strike_player(&mut self, shot: &Shot) -> bool {
-        let Some(id) = self
-            .players
-            .iter()
-            .filter(|(_, player)| player.fighter.dead == 0)
-            .find(|(_, player)| near(self.body.at(player.position), shot.position) <= HIT_SLACK)
-            .map(|(&id, _)| id)
-        else {
+    /// A ballista's arrow deals what its owner would.
+    fn siege_hits(&mut self, shot: &mut Shot) -> bool {
+        let Some((index, by)) = self.enemy_near(shot).zip(shot.blow.by) else {
             return false;
         };
+        let damage = self.damage_of(by);
 
-        // A fireball does its harm by exploding.
-        if shot.kind != ShotKind::Fireball
-            && self.hurt_player(id, shot.damage as u8)
-            && shot.kind == ShotKind::IceBolt
-        {
-            self.chill_player(id, BOLT_CHILL);
+        self.damage_enemy(index, damage, Blow::NOBODY);
+
+        true
+    }
+
+    fn player_near(&self, at: Vec2) -> Option<PlayerId> {
+        self.players
+            .iter()
+            .filter(|(_, player)| player.fighter.dead == 0)
+            .find(|(_, player)| self.body.at(player.position).distance(at) <= HIT_SLACK)
+            .map(|(&id, _)| id)
+    }
+
+    /// The first enemy a shot of a player touches and has not gone through.
+    fn enemy_near(&self, shot: &Shot) -> Option<usize> {
+        self.arena.scene.enemies.iter().position(|enemy| {
+            enemy.alive()
+                && !enemy.species.unbreakable()
+                && !shot.struck.contains(&enemy.id)
+                && enemy.shape().within(shot.position, HIT_SLACK)
+        })
+    }
+
+    /// The first thing a shot can hurt or freeze where it is. The original meets
+    /// animals before what stands in the world and that before walls, and passes
+    /// through what grows.
+    fn object_near(&self, shot: &Shot) -> Option<usize> {
+        self.map
+            .objects()
+            .iter()
+            .enumerate()
+            .filter(|(_, object)| {
+                !shot.struck.contains(&object.id)
+                    && object.name != RAINBOW
+                    && object.kind != Kind::Plant
+                    // Ice breaks such a wall before the bolt could stop at it.
+                    && !(shot.kind == ShotKind::IceBolt && object.name == crate::dungeon::WALL)
+                    && (object.solid || gather::breakable(object) || victims::is_animal(object))
+                    && object.shape().contains(shot.position)
+            })
+            .min_by_key(|(_, object)| {
+                if victims::is_animal(object) {
+                    0
+                } else if gather::breakable(object) || object.structure.is_some() {
+                    1
+                } else {
+                    2
+                }
+            })
+            .map(|(index, _)| index)
+    }
+
+    /// Hurts what an object is when a shot strikes it. Says whether the object
+    /// stops shots.
+    fn strike_object(&mut self, index: usize, force: f32) -> bool {
+        let object = &self.map.objects()[index];
+        let id = object.id;
+
+        if victims::is_animal(object) {
+            self.hurt_animal(id, force);
+        } else if object.structure.is_none() && gather::breakable(object) {
+            let force = self.blow_force(index, force);
+
+            self.damage_object(index, force, true);
         }
 
         true
     }
 
-    fn strike_enemy(&mut self, shot: &Shot) -> bool {
-        let Some(index) = self
-            .arena
-            .scene
-            .enemies
+    fn arrow_hits(&mut self, shot: &mut Shot) -> bool {
+        let Some(by) = shot.blow.by else {
+            return false;
+        };
+        let damage = self.damage_of(by);
+        let pierces = shot.tier >= tier_of(PIERCING_BOW);
+        let mut hit = None;
+
+        if let Some(index) = self.enemy_near(shot) {
+            let enemy = &mut self.arena.scene.enemies[index];
+
+            if shot.tier >= tier_of(CRYSTAL_BOW) {
+                enemy.frozen = ICE_FREEZE;
+            }
+
+            if shot.tier >= tier_of(DEMON_BOW) {
+                enemy.burning = ARROW_BURN;
+                enemy.mind.hurt_by = Some(by);
+            }
+
+            hit = Some(enemy.id);
+            self.strike_foe(index, damage, shot.blow);
+        } else if let Some(index) = self.object_near(shot) {
+            let id = self.map.objects()[index].id;
+            let target = &self.map.objects()[index];
+
+            if victims::is_animal(target) || gather::breakable(target) {
+                if shot.tier >= tier_of(DEMON_BOW) {
+                    self.ignite_object(id, ARROW_BURN);
+                }
+
+                hit = Some(id);
+                self.strike_object(index, damage);
+            } else {
+                return true;
+            }
+        }
+
+        let Some(hit) = hit else {
+            return false;
+        };
+
+        shot.struck.push(hit);
+
+        if shot.tier >= tier_of(NUCLEAR_BOW) {
+            let chance = SLUDGE
+                + if self.has_buff(buff::LUCKY) {
+                    LUCKY_SLUDGE
+                } else {
+                    0
+                };
+
+            if self.rng.per_mille(chance) {
+                self.drop_item(TOXIC_SLUDGE.to_owned(), 1, shot.position);
+            }
+        }
+
+        if shot.tier >= tier_of(COSMIC_BOW) {
+            let blast = ARROW_BLAST_BONUS + 2.0 * damage;
+
+            self.explode(
+                shot.position,
+                PERK_RADIUS,
+                blast,
+                Owner::Player(by),
+                Blow::of(by),
+            );
+        }
+
+        !pierces
+    }
+
+    /// A golden arrow leaves coins wherever it ends.
+    fn arrow_spent(&mut self, shot: &Shot) {
+        if shot.tier >= tier_of(GOLDEN_BOW)
+            && let Some(coins) = self.rng.pick(&ARROW_COINS)
+        {
+            let at = shot.position.clamp(Vec2::ZERO, self.map.size());
+
+            self.drop_item(gather::COIN.to_owned(), coins, at);
+        }
+    }
+
+    /// A skeleton's arrow goes through walls, and through a player who cannot be
+    /// hurt.
+    fn bone_arrow_hits(&mut self, shot: &Shot) -> bool {
+        if let Some(id) = self.player_near(shot.position) {
+            return self.hurt_player(id, shot.hearts);
+        }
+
+        let Some((id, built)) = self
+            .map
+            .objects()
             .iter()
-            .position(|enemy| enemy.alive() && near(enemy.area(), shot.position) <= HIT_SLACK)
+            .find(|object| {
+                (victims::is_animal(object) || victims::is_demolishable(object))
+                    && object.shape().contains(shot.position)
+            })
+            .map(|object| (object.id, victims::is_demolishable(object)))
         else {
             return false;
         };
 
-        if shot.kind == ShotKind::Fireball {
+        if built {
+            self.hurt_structure(id);
+        } else {
+            self.hurt_animal(id, f32::from(shot.hearts));
+        }
+
+        true
+    }
+
+    /// Ice holds what it hits, of friend or foe.
+    fn bolt_hits(&mut self, shot: &Shot) -> bool {
+        if shot.hostile {
+            if let Some(id) = self.player_near(shot.position) {
+                if self.hurt_player(id, shot.hearts) {
+                    self.chill_player(id, CHILL_TICKS);
+                }
+
+                return true;
+            }
+        } else if let Some(index) = self.enemy_near(shot) {
+            let enemy = &mut self.arena.scene.enemies[index];
+
+            enemy.frozen = ICE_FREEZE;
+
+            if let Some(by) = shot.blow.by {
+                let damage = self.damage_of(by);
+
+                self.strike_foe(index, damage, shot.blow);
+            }
+
             return true;
         }
 
-        let enemy = &mut self.arena.scene.enemies[index];
-        let freezes = enemy.species != Species::Spikes;
+        let Some(index) = self.object_near(shot) else {
+            return false;
+        };
+        let object = &self.map.objects()[index];
+        let id = object.id;
 
-        match (shot.kind, shot.blow.weapon) {
-            (ShotKind::IceBolt, _) if freezes => enemy.frozen = ICE_FREEZE,
-            (ShotKind::Venom, _) => {
-                enemy.poisoned = POISON_TICKS;
-                enemy.mind.hurt_by = shot.blow.by;
-            }
-            (ShotKind::Arrow, Weapon::Bow(tier)) => {
-                if tier >= CRYSTAL_BOW_TIER && freezes {
-                    enemy.frozen = ICE_FREEZE;
-                }
+        if object.structure.is_none() {
+            let holder = shot.blow.by.or_else(|| self.players.keys().next().copied());
+            let force = holder.map_or(0.0, |id| self.damage_of(id));
 
-                if tier >= DEMON_BOW_TIER {
-                    enemy.burning = DEMON_BOW_BURN;
-                }
-            }
-            _ => {}
-        }
-
-        if shot.kind != ShotKind::Venom {
-            self.damage_enemy(index, shot.damage, shot.blow);
+            self.freeze_object(id, ICE_FREEZE);
+            self.strike_object(index, force);
         }
 
         true
     }
+
+    fn fire_hits(&mut self, shot: &Shot) -> bool {
+        let at = shot.position;
+        let struck = if shot.hostile {
+            self.player_near(at).is_some()
+        } else {
+            self.enemy_near(shot).is_some()
+        };
+
+        if !struck && self.object_near(shot).is_none() {
+            return false;
+        }
+
+        self.burst_fireball(shot);
+
+        true
+    }
+
+    fn burst_fireball(&mut self, shot: &Shot) {
+        let radius = if shot.straight.is_some() {
+            ROD_FIRE_RADIUS
+        } else {
+            FIRE_RADIUS
+        };
+        let (owner, damage) = match shot.blow.by {
+            Some(by) => {
+                let bonus = if shot.straight.is_some() {
+                    0.0
+                } else {
+                    FIRE_BONUS
+                };
+
+                (Owner::Player(by), bonus + self.damage_of(by))
+            }
+            None if shot.thrower == 0 && shot.hearts == SKULL_HEARTS => {
+                (Owner::Enemy, self.blast_damage())
+            }
+            None => (Owner::Nobody, self.blast_damage()),
+        };
+
+        self.explode(shot.position, radius, damage, owner, shot.blow);
+    }
+
+    /// A venomous bolt goes through everything, poisoning what it passes that
+    /// is not poisoned yet.
+    fn venom_hits(&mut self, shot: &Shot) {
+        let by = shot.blow.by;
+
+        for enemy in &mut self.arena.scene.enemies {
+            if enemy.poisoned == 0
+                && enemy.alive()
+                && !enemy.species.unbreakable()
+                && enemy.species != Species::Spikes
+                && enemy.shape().within(shot.position, HIT_SLACK)
+            {
+                enemy.poisoned = VENOM_POISON;
+                enemy.mind.hurt_by = by;
+            }
+        }
+
+        let met: Vec<u32> = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| Self::venom_takes(object) && object.shape().contains(shot.position))
+            .map(|object| object.id)
+            .collect();
+
+        for id in met {
+            self.envenom(id);
+        }
+    }
+}
+
+/// The tier of a bow, as the bows are counted.
+fn tier_of(item: u16) -> u8 {
+    crate::registry::item_number(item).map_or(u8::MAX, |item| crate::gear::tier(item.key))
 }

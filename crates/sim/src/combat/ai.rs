@@ -5,9 +5,8 @@ use crate::mask::Shape;
 use glam::Vec2;
 
 use super::{Blow, Enemy, Pose, Species};
-use crate::helpers::blocked;
 use crate::map::Area;
-use crate::{PlayerId, World, vec2};
+use crate::{PlayerId, World, blocked, vec2};
 
 /// Blocks skeletons and nothing else, until a player comes near.
 pub(super) const SKELETON_WALL: &str = "objSkellieCollision";
@@ -24,6 +23,8 @@ const BOSS_THAW: u16 = 10;
 /// Ticks a skeleton takes to climb out of the ground: its picture's fourteen frames.
 const SKELETON_RISING: u32 = 56;
 const HARD_COOLDOWN: f32 = 0.75;
+/// Percent of blows that make the demon boss and the skeleton king answer at once.
+const PROVOKED_PERCENT: u32 = 20;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Stage {
@@ -324,6 +325,16 @@ impl World {
 
                 self.arena.fallen.push((enemy.id, blow));
             }
+        }
+    }
+
+    /// What a blow makes of an enemy besides hurting it.
+    pub(super) fn provoke(&mut self, index: usize) {
+        let enemy = &mut self.arena.scene.enemies[index];
+        let answers = enemy.species == Species::DemonBoss;
+
+        if answers && self.rng.percent(PROVOKED_PERCENT) {
+            enemy.mind.rest = 1;
         }
     }
 

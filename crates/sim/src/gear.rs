@@ -1,7 +1,7 @@
 //! Gear: what follows what, what wearing it changes, and the hotbar it is held from.
 //! Effects are those of Forager 4.1.9.
 
-use crate::combat::{BOMB, RodKind};
+use crate::combat::{BOMB, EMP, RodKind};
 use crate::consume::is_consumable;
 use crate::craft::NOTHING;
 use crate::gather::{Change, Inventory};
@@ -134,6 +134,8 @@ pub enum Tool {
     Obliterator,
     /// Put down when pressed.
     Bomb,
+    /// Used on what is pointed at when pressed.
+    Apply,
     /// Nothing yet.
     Other,
 }
@@ -222,7 +224,8 @@ pub(crate) fn tool_in_hand(
         Some(item) if Some(item) == worn(gear, SWORD) => Tool::Sword(tier(item)),
         Some(item) if Some(item) == worn(gear, BOW) => Tool::Bow(tier(item)),
         Some(item) if Some(item) == worn(gear, OBLITERATOR) => Tool::Obliterator,
-        Some(BOMB) => Tool::Bomb,
+        Some(BOMB | EMP) => Tool::Bomb,
+        Some(item) if item == registry::key(id::ATOMIC_BOMB) => Tool::Bomb,
         Some(item) if is_consumable(item, character) => Tool::Use,
         Some(item) => RodKind::ALL
             .into_iter()
@@ -422,6 +425,10 @@ impl World {
 
     /// Whether the gear `number` or a better one of its category is worn by a
     /// player who has that category's tool in hand. Perks build up upwards.
+    pub(crate) fn owns_obliterator(&self) -> bool {
+        self.worn(OBLITERATOR).is_some()
+    }
+
     pub(crate) fn has_gear(&self, id: PlayerId, number: u16) -> bool {
         let Some(wanted) = registry::item_number(number) else {
             return false;

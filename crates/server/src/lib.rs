@@ -127,6 +127,11 @@ impl Server {
         self.world.roll(id, toward);
     }
 
+    /// Lets go of a drawn bow; see [`World::slacken`].
+    pub fn slacken(&mut self, id: PlayerId) {
+        self.world.slacken(id);
+    }
+
     /// Takes something from the hotbar in hand; see [`World::select`].
     pub fn select(&mut self, id: PlayerId, slot: u8) {
         self.world.select(id, slot);

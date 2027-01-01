@@ -94,11 +94,14 @@ fn walk(x: f32, y: f32) -> Command {
     }
 }
 
+mod automation;
 mod combat;
 mod dungeons;
-mod gathering;
+pub(crate) mod gathering;
 mod gear;
 mod living;
 mod modes;
 mod parity;
 mod puzzles;
+mod rest;
+mod rules;

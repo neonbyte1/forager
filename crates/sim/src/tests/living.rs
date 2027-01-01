@@ -301,11 +301,11 @@ fn furnace() -> Object {
         name: "objFurnace".to_owned(),
         kind: Kind::Other,
         job: Some(Job {
-            infinite: false,
             item: "Forager.brick".to_owned(),
             last: NOTHING.to_owned(),
             remaining: 1,
             progress: 0.0,
+            infinite: false,
         }),
         ..tree(0, TREE_AT)
     }

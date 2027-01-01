@@ -1,93 +1,90 @@
-//! What players hurt with: sword, bow, rods, bombs and what buffs add.
+//! What players hurt with: sword, pickaxe, bow, rods, bombs and what buffs add.
+//! Reaches, costs and timings are those of Forager 4.1.9.
 
+use crate::mask::Shape;
 use std::collections::BTreeMap;
 
 use glam::Vec2;
 
-use super::{Beam, BeamKind, Blow, Impact, Shot, ShotKind, Species, Weapon, ai};
+use super::shots::{self, Owner};
+use super::{Beam, BeamKind, Blow, Impact, Shot, ShotKind, Species, Weapon};
 use crate::gear::Tool;
-use crate::helpers::blocked;
-use crate::map::Area;
+use crate::map::{Area, cell};
 use crate::stats::skill;
 use crate::vitals::buff;
 use crate::{Command, PlayerId, TILE, World, gather, registry, vec2};
 
-/// How far from what is aimed at a pickaxe still hits an enemy.
-const AIM_SLACK: f32 = 16.0;
 const ARROW: &str = "Forager.arrow";
 pub(crate) const BOMB: &str = "Forager.bomb";
+pub(crate) const EMP: &str = "Forager.empgrenade";
 const QUIVER: &str = "Forager.Quiver";
 const SCEPTER: &str = "Forager.MagicScepter";
-/// Damage by tier, starting with none crafted.
-const SWORD_DAMAGE: [f32; 9] = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0];
-const BOW_DAMAGE: [f32; 9] = [1.0, 3.0, 4.0, 5.0, 6.0, 6.0, 7.0, 8.0, 9.0];
-const ROD_DAMAGE: f32 = 1.0;
 /// Damage with nothing in hand.
 const BARE_DAMAGE: f32 = 0.1;
 const SWORD_ENERGY: f32 = 0.25;
-const BOW_ENERGY: f32 = 0.35;
-const BOMB_ENERGY: f32 = 0.35;
-/// How far towards the aim the sword's box sits, and half its size.
+/// How far towards the aim the sword's picture sits, and half its size, which turns
+/// with the aim.
 const SWORD_REACH: f32 = 16.0;
 const SWORD_HALF: Vec2 = vec2(24.0, 16.0);
-const CRYSTAL_SWORD: u8 = 4;
-const VOID_SWORD: u8 = 6;
-const DEMON_PICKAXE: u8 = 5;
+/// The swords with a freeze, a fireball and that cut what grows.
+const CRYSTAL_SWORD: u16 = 124;
+const VOID_SWORD: u16 = 283;
+const COSMIC_SWORD: u16 = 284;
+const DEMON_PICKAXE: u16 = 119;
 const PERK_PERCENT: u32 = 30;
 const FREEZE_TICKS: u16 = 240;
-const BURN_TICKS: u16 = 300;
-/// Ticks of drawing before an arrow flies, and of rest after.
+const PICKAXE_BURN: u16 = 300;
+/// Ticks of drawing before an arrow flies, and the most a draw counts.
 const DRAW_TICKS: u16 = 30;
-const BOW_REST: u16 = 60;
+const MOST_DRAW: u16 = 90;
 const ARROW_SPEED: f32 = 6.0;
 /// Degrees off the aim of the extra arrows of the archery skill.
 const ARROW_SPREAD: f32 = 15.0;
-/// Ticks every rod rests after a use, and starts with.
-pub(crate) const ROD_REST: u16 = 180;
-const SCEPTER_ICE: u16 = 90;
+/// What a rod holds when new, and at most, in ticks of filling.
+pub(crate) const ROD_START: i32 = 180;
+const ROD_FULL: i32 = 360;
+const ICE_COST: i32 = 90;
+const FIRE_COST: i32 = 180;
+/// Ticks an emptied thunder rod does nothing.
+const THUNDER_LOCKOUT: u16 = 240;
 const ICE_ENERGY: f32 = 0.35;
 const FIRE_ENERGY: f32 = 0.35;
 const NECRO_ENERGY: f32 = 0.75;
 const ICE_SPEED: f32 = 5.0;
-const BLIZZARD_BOLTS: u8 = 7;
-const BLIZZARD_SPREAD: u32 = 60;
-/// Speed of a blizzard's bolts in tenths of a pixel per tick.
-const BLIZZARD_SPEED: (u32, u32) = (50, 70);
-const METEOR_SPREAD: f32 = 15.0;
-/// Ticks of thunder a full rod holds.
-pub(crate) const CHARGE: u16 = 180;
+const BLIZZARD_ANGLES: [f32; 6] = [-30.0, -20.0, -15.0, 15.0, 20.0, 30.0];
+const BLIZZARD_SPEED: (f32, f32) = (5.0, 7.0);
+const FIRE_MUZZLE: f32 = 15.0;
+const ROD_FIRE_SPEED: (f32, f32) = (3.5, 6.5);
+const METEOR_ANGLES: [f32; 3] = [0.0, 20.0, -20.0];
+/// How far from the player a skeleton rises, and the others of the death rod.
+const NECRO_REACH: f32 = 72.0;
+const NECRO_BESIDE: [Vec2; 4] = [
+    vec2(20.0, 0.0),
+    vec2(-20.0, 0.0),
+    vec2(0.0, 20.0),
+    vec2(0.0, -20.0),
+];
+const NECRO_BIG_PERCENT: u32 = 15;
 /// The beam takes this share of all energy every tick.
 const THUNDER_ENERGY_SHARE: f32 = 1.0 / 5000.0;
-/// How far the beam reaches. Guessed.
-const THUNDER_REACH: f32 = 160.0;
-const THUNDER_DAMAGE: f32 = 0.15;
-const THUNDER_BOSS_DAMAGE: f32 = 0.3;
-const THUNDER_TOMB_BOSS_DAMAGE: f32 = 0.2;
+const THUNDER_REACH: f32 = 192.0;
+const STORM_ANGLES: [f32; 3] = [-15.0, 0.0, 15.0];
+const THUNDER_DAMAGE: f32 = 0.3;
+const THUNDER_BOSS_DAMAGE: f32 = 0.15;
+/// What the ancient tomb adds to the beam against all but its boss.
+const THUNDER_TOMB_DAMAGE: f32 = 0.2;
 const THUNDER_OBJECT_DAMAGE: f32 = 0.1;
 const BEAM_TICKS: u16 = 2;
-/// Percent chance per tick that a dragonheart spits a fireball.
+/// Percent chance per tick that a dragonheart spits a fireball, and that the
+/// thunderbound zap something within reach.
 const DRAGON_PERCENT: u32 = 1;
-/// Ticks between two arcs of the thunderbound, and how far they reach. Guessed.
-const LIGHTNING_TICKS: u16 = 60;
-const LIGHTNING_REACH: f32 = 80.0;
-const LIGHTNING_SHOWN: u16 = 10;
-const VENOM_SPEED: f32 = 4.0;
+const SPARK_PERCENT: u32 = 8;
+const SPARK_REACH: f32 = 96.0;
+const SPARK_LINKS: u8 = 7;
+const VENOM_SPEED: f32 = 0.5;
 const VENOM_ANGLES: [f32; 4] = [-30.0, -15.0, 0.0, 15.0];
-const VENOM_DAMAGE: f32 = 0.0;
-/// Ticks a summoned skeleton stays, how far it looks, walks and reaches. Guessed.
-const ALLY_TICKS: u16 = 1200;
-const ALLY_SIGHT: f32 = 160.0;
-const ALLY_SPEED: f32 = 0.8;
-const ALLY_REACH: f32 = 16.0;
-const ALLY_REST: u16 = 60;
-const ALLY_BIG_PERCENT: u32 = 15;
-const DEATH_ROD_ALLIES: u8 = 3;
-const ALLY_EXTENT: Area = Area {
-    min: vec2(-4.0, -6.0),
-    max: vec2(4.0, 2.0),
-};
 
-/// The four rods; the number is also where a fighter keeps the rod's rest.
+/// The four rods; the number is also where a fighter keeps the rod's charge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RodKind {
     Thunder,
@@ -117,6 +114,11 @@ impl RodKind {
             Self::Necro => "Forager.deathrod",
         }
     }
+
+    /// Whether it is swung, not held.
+    pub(crate) const fn swings(self) -> bool {
+        !matches!(self, Self::Thunder)
+    }
 }
 
 /// What of a player fights.
@@ -136,13 +138,14 @@ pub struct Fighter {
     pub draw: u16,
     /// Sits in a minecart, which does the moving.
     pub riding: bool,
-    /// Ticks of thunder left in the rod.
-    pub charge: u16,
+    /// What each rod holds.
+    pub charge: [i32; 4],
+    /// Ticks an emptied thunder rod does nothing.
+    pub(crate) lockout: u16,
+    /// Whether the thunder rod shines, which slows.
+    pub(crate) shining: bool,
     pub(crate) roll_rest: u16,
     aim: Vec2,
-    pub(crate) rest: [u16; 4],
-    pub(crate) bow_rest: u16,
-    arc_wait: u16,
 }
 
 impl Default for Fighter {
@@ -156,41 +159,69 @@ impl Default for Fighter {
             dead: 0,
             draw: 0,
             riding: false,
-            charge: CHARGE,
+            charge: [ROD_START; 4],
+            lockout: 0,
+            shining: false,
             roll_rest: 0,
             aim: Vec2::ZERO,
-            rest: [ROD_REST; 4],
-            bow_rest: 0,
-            arc_wait: 0,
         }
     }
 }
 
-/// A skeleton raised by a necro rod.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Ally {
-    pub position: Vec2,
-    pub facing_left: bool,
-    pub big: bool,
-    /// Ticks until it crumbles.
-    pub ticks: u16,
-    owner: Option<PlayerId>,
-    damage: f32,
-    rest: u16,
+impl Fighter {
+    /// Whether a rod holds enough to be swung.
+    pub(crate) fn charged(&self, kind: RodKind) -> bool {
+        match kind {
+            RodKind::Necro => self.charge[kind as usize] >= ROD_FULL,
+            _ => self.charge[kind as usize] > 0,
+        }
+    }
 }
 
-impl Ally {
-    /// An ally as a mirror sees it.
-    pub const fn seen(position: Vec2, facing_left: bool, big: bool, ticks: u16) -> Self {
-        Self {
-            position,
-            facing_left,
-            big,
-            ticks,
-            owner: None,
-            damage: 0.0,
-            rest: 0,
+/// The box around a turned rectangle, and whether it overlaps an area.
+struct Blade {
+    middle: Vec2,
+    way: Vec2,
+}
+
+impl Blade {
+    fn bounds(&self) -> Area {
+        let across = self.way.perp();
+        let half = Vec2::new(
+            (self.way.x * SWORD_HALF.x).abs() + (across.x * SWORD_HALF.y).abs(),
+            (self.way.y * SWORD_HALF.x).abs() + (across.y * SWORD_HALF.y).abs(),
+        );
+
+        Area {
+            min: self.middle - half,
+            max: self.middle + half,
         }
+    }
+
+    fn cuts(&self, shape: Shape<'_>) -> bool {
+        let across = self.way.perp();
+
+        self.covers(shape.area)
+            && shape.any(self.bounds(), |point| {
+                let away = point - self.middle;
+
+                away.dot(self.way).abs() < SWORD_HALF.x && away.dot(across).abs() < SWORD_HALF.y
+            })
+    }
+
+    /// Whether it overlaps a box with nothing cut out.
+    fn covers(&self, area: Area) -> bool {
+        if !self.bounds().overlaps(area) {
+            return false;
+        }
+
+        let half = (area.max - area.min) * 0.5;
+        let away = (area.min + area.max) * 0.5 - self.middle;
+        let across = self.way.perp();
+
+        [(self.way, SWORD_HALF.x), (across, SWORD_HALF.y)]
+            .into_iter()
+            .all(|(axis, length)| away.dot(axis).abs() < length + half.dot(axis.abs()))
     }
 }
 
@@ -231,69 +262,83 @@ impl World {
 
     /// One swing of a sword or of the obliterator: everything in front is hit once.
     pub(crate) fn slash(&mut self, id: PlayerId, from: Vec2, aim: Vec2, tool: Tool) {
-        let (weapon, tier) = match tool {
-            Tool::Sword(tier) => (Weapon::Sword(tier), tier),
-            Tool::Obliterator => (Weapon::Obliterator, 0),
+        let weapon = match tool {
+            Tool::Sword(_) => Weapon::Sword,
+            Tool::Obliterator => Weapon::Obliterator,
             _ => return,
         };
         let way = Self::towards(from, aim);
-        let middle = from + way * SWORD_REACH;
-        let area = Area {
-            min: middle - SWORD_HALF,
-            max: middle + SWORD_HALF,
+        let blade = Blade {
+            middle: from + way * SWORD_REACH,
+            way,
         };
-        let damage = self.power(SWORD_DAMAGE[usize::from(tier).min(SWORD_DAMAGE.len() - 1)]);
+        let damage = self.damage_of(id);
         let blow = Blow {
             weapon,
             by: Some(id),
         };
+        let cuts_growth = weapon == Weapon::Obliterator || self.has_gear(id, COSMIC_SWORD);
+        let freezes = self.has_gear(id, CRYSTAL_SWORD);
+        let spits = self.has_gear(id, VOID_SWORD);
 
         self.tire_of(id, SWORD_ENERGY);
-        self.arena.impacts.push(Impact::Sword { area, from });
+        self.arena.impacts.push(Impact::Sword {
+            area: blade.bounds(),
+            from,
+            cuts: cuts_growth,
+        });
 
         for index in 0..self.arena.scene.enemies.len() {
             let enemy = &self.arena.scene.enemies[index];
 
-            if !enemy.area().overlaps(area) {
+            if !blade.cuts(enemy.shape()) {
                 continue;
             }
 
-            if tier >= CRYSTAL_SWORD
-                && enemy.species != Species::Spikes
-                && self.rng.percent(PERK_PERCENT)
-            {
+            if freezes && enemy.species != Species::Spikes && self.rng.percent(PERK_PERCENT) {
                 self.arena.scene.enemies[index].frozen = FREEZE_TICKS;
             }
 
-            self.damage_enemy(index, damage, blow);
+            self.strike_foe(index, damage, blow);
         }
 
         let struck: Vec<u32> = self
             .map
             .objects()
             .iter()
-            .filter(|object| gather::breakable(object) && object.area().overlaps(area))
+            .filter(|object| {
+                blade.cuts(object.shape())
+                    && (super::victims::is_animal(object)
+                        || cuts_growth && object.structure.is_none() && gather::breakable(object))
+            })
             .map(|object| object.id)
             .collect();
+        let force = if weapon == Weapon::Obliterator {
+            f32::MAX
+        } else {
+            damage
+        };
 
         for object in struck {
-            if let Some(index) = self.map.objects().iter().position(|o| o.id == object) {
-                let force = if weapon == Weapon::Obliterator {
-                    f32::MAX
-                } else {
-                    damage
-                };
+            let Some(index) = self.map.objects().iter().position(|o| o.id == object) else {
+                continue;
+            };
+
+            if super::victims::is_animal(&self.map.objects()[index]) {
+                self.hurt_animal(object, force);
+            } else {
+                let force = self.blow_force(index, force);
 
                 self.damage_object(index, force, true);
             }
         }
 
         if weapon == Weapon::Obliterator {
-            self.obliterate_puzzles(area);
+            self.obliterate_puzzles(blade.bounds());
         }
 
-        if tier >= VOID_SWORD && self.rng.percent(PERK_PERCENT) {
-            self.fireball(from, way, damage, blow);
+        if spits && self.rng.percent(PERK_PERCENT) {
+            self.fireball(from, way, blow);
         }
 
         self.spit_venom(id, from, way);
@@ -305,8 +350,6 @@ impl World {
         id: PlayerId,
         from: Vec2,
         aim: Vec2,
-        tier: u8,
-        damage: f32,
     ) -> bool {
         let Some(index) = self
             .arena
@@ -314,33 +357,32 @@ impl World {
             .enemies
             .iter()
             .enumerate()
-            .filter(|(_, enemy)| enemy.area().distance(from) <= crate::REACH)
+            .filter(|(_, enemy)| crate::gather::pointed(enemy.area(), from, aim))
             .map(|(index, enemy)| (index, enemy.area().distance(aim)))
-            .filter(|&(_, distance)| distance <= AIM_SLACK)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(index, _)| index)
         else {
             return false;
         };
-
-        let enemy = &mut self.arena.scene.enemies[index];
-
-        if tier >= DEMON_PICKAXE {
-            enemy.burning = BURN_TICKS;
-        }
-
+        let damage = self.damage_of(id);
         let blow = Blow {
-            weapon: Weapon::Pickaxe(tier),
+            weapon: Weapon::Pickaxe,
             by: Some(id),
         };
 
-        self.damage_enemy(index, damage, blow);
-        self.spit_venom(id, from, Self::towards(from, aim));
+        self.strike_foe(index, damage, blow);
 
         true
     }
 
-    /// The venomous throw bolts with every swing that lands.
+    /// The demon pickaxe sets what it strikes on fire.
+    pub(crate) fn scorch(&mut self, id: PlayerId, object: u32) {
+        if self.has_gear(id, DEMON_PICKAXE) {
+            self.ignite_object(object, PICKAXE_BURN);
+        }
+    }
+
+    /// The venomous throw bolts with every swing.
     pub(crate) fn spit_venom(&mut self, id: PlayerId, from: Vec2, way: Vec2) {
         if !self.has_buff(buff::VENOMOUS) {
             return;
@@ -353,46 +395,46 @@ impl World {
                 ShotKind::Venom,
                 from,
                 turned * VENOM_SPEED,
-                VENOM_DAMAGE,
-                Blow {
-                    weapon: Weapon::Other,
-                    by: Some(id),
-                },
+                Blow::of(id),
             ));
         }
     }
 
-    pub(crate) fn fireball(&mut self, from: Vec2, way: Vec2, damage: f32, blow: Blow) {
-        // Out from under the thrower, whom its blast would catch.
-        let start = from + way * TILE;
-
+    /// A fireball of no rod.
+    pub(crate) fn fireball(&mut self, from: Vec2, way: Vec2, blow: Blow) {
         self.arena.scene.shots.push(Shot::friendly(
             ShotKind::Fireball,
-            start,
+            // Out from under the thrower.
+            from + way * TILE,
             way * ShotKind::FIRE_START,
-            damage,
             blow,
         ));
     }
 
-    /// Puts a bomb down where the player stands.
+    /// Puts a bomb down on the tile under the player.
     pub(crate) fn drop_bomb(&mut self, id: PlayerId) {
-        let Some(position) = self.players.get(&id).map(|player| player.position) else {
+        let Some((position, selected)) = self
+            .players
+            .get(&id)
+            .map(|player| (player.position, player.selected))
+        else {
             return;
         };
+        let emp = self.held_item(position, selected) == Some(EMP);
+        let item = if emp { EMP } else { BOMB };
 
-        if !self.use_up(BOMB) {
+        if !self.use_up(item) {
             return;
         }
 
-        let damage = self.power(1.0) * 2.0;
+        let tile = (position / TILE).floor() * TILE + Vec2::splat(TILE * 0.5);
 
-        self.tire_of(id, BOMB_ENERGY);
-        self.place_bomb(position, damage, id);
+        self.place_bomb(tile, emp);
+
         self.report_inventory();
     }
 
-    /// Bows, rods and buffs, which follow the button and not the swing.
+    /// Bows, the thunder rod and buffs, which follow the button and not the swing.
     pub(super) fn wield(&mut self, commands: &BTreeMap<PlayerId, Command>) {
         let holding: Vec<(PlayerId, Vec2, Tool, Option<Vec2>)> = self
             .players
@@ -414,8 +456,6 @@ impl World {
             .collect();
 
         for (id, from, tool, aim) in holding {
-            let mut thundering = false;
-
             if let Some(aim) = aim
                 && let Some(player) = self.players.get_mut(&id)
                 && matches!(tool, Tool::Bow(_) | Tool::Rod(..))
@@ -424,31 +464,48 @@ impl World {
                 player.facing_left = aim.x < from.x;
             }
 
+            let mut shining = false;
+
             match tool {
                 Tool::Bow(tier) => self.draw_bow(id, tier, aim.is_some()),
-                Tool::Rod(kind, upgraded) => {
+                Tool::Rod(RodKind::Thunder, upgraded) => {
                     if let Some(aim) = aim {
-                        thundering = kind == RodKind::Thunder && self.thunder(id, from, aim);
-
-                        if kind != RodKind::Thunder {
-                            self.cast(id, from, aim, kind, upgraded);
-                        }
+                        shining = self.thunder(id, from, aim, upgraded);
                     }
                 }
                 _ => {}
             }
 
             if let Some(player) = self.players.get_mut(&id) {
+                let fighter = &mut player.fighter;
+
                 if !matches!(tool, Tool::Bow(_)) {
-                    player.fighter.draw = 0;
+                    fighter.draw = 0;
                 }
 
-                if !thundering {
-                    player.fighter.charge = (player.fighter.charge + 1).min(CHARGE);
+                fighter.shining = shining;
+
+                if !shining {
+                    fighter.lockout = fighter.lockout.saturating_sub(1);
+                }
+
+                for kind in RodKind::ALL {
+                    if !(shining && kind == RodKind::Thunder) {
+                        let charge = &mut fighter.charge[kind as usize];
+
+                        *charge = (*charge + 1).min(ROD_FULL);
+                    }
                 }
             }
 
             self.simmer(id, from);
+        }
+    }
+
+    /// Lets go of a drawn bow without shooting.
+    pub fn slacken(&mut self, id: PlayerId) {
+        if let Some(player) = self.players.get_mut(&id) {
+            player.fighter.draw = 0;
         }
     }
 
@@ -462,8 +519,8 @@ impl World {
         let fighter = &mut player.fighter;
 
         if held {
-            if fighter.bow_rest == 0 && stocked {
-                fighter.draw = fighter.draw.saturating_add(1);
+            if stocked && fighter.draw < MOST_DRAW {
+                fighter.draw += 1;
             }
 
             return;
@@ -475,8 +532,6 @@ impl World {
             return;
         }
 
-        fighter.bow_rest = BOW_REST;
-
         let (from, aim) = (player.position, fighter.aim);
 
         if !quiver {
@@ -484,85 +539,107 @@ impl World {
             self.report_inventory();
         }
 
-        self.tire_of(id, BOW_ENERGY);
         self.loose(id, tier, from, Self::towards(from, aim));
     }
 
     fn loose(&mut self, id: PlayerId, tier: u8, from: Vec2, way: Vec2) {
-        let damage = self.power(BOW_DAMAGE[usize::from(tier).min(BOW_DAMAGE.len() - 1)]);
         let spread: &[f32] = if self.character.has(skill::ARCHERY) {
             &[0.0, ARROW_SPREAD, -ARROW_SPREAD]
         } else {
             &[0.0]
         };
         let blow = Blow {
-            weapon: Weapon::Bow(tier),
+            weapon: Weapon::Bow,
             by: Some(id),
         };
 
         for &degrees in spread {
             let turned = Vec2::from_angle(degrees.to_radians()).rotate(way);
 
-            self.arena.scene.shots.push(Shot::friendly(
-                ShotKind::Arrow,
-                from,
-                turned * ARROW_SPEED,
-                damage,
-                blow,
-            ));
+            self.arena
+                .scene
+                .shots
+                .push(Shot::arrow(from, turned * ARROW_SPEED, tier, blow));
         }
     }
 
-    /// The thunder rod's beam. Says whether it shone.
-    fn thunder(&mut self, id: PlayerId, from: Vec2, aim: Vec2) -> bool {
+    /// The thunder rod's beams. Says whether they shone.
+    fn thunder(&mut self, id: PlayerId, from: Vec2, aim: Vec2, storm: bool) -> bool {
+        let scepter = self.worn(SCEPTER).is_some();
         let Some(player) = self.players.get_mut(&id) else {
             return false;
         };
+        let fighter = &mut player.fighter;
+        let charge = &mut fighter.charge[RodKind::Thunder as usize];
 
-        if player.fighter.charge == 0 || player.fighter.rest[RodKind::Thunder as usize] > 0 {
-            // An empty rod has to fill up again before it shines.
-            if player.fighter.charge == 0 {
-                player.fighter.rest[RodKind::Thunder as usize] = ROD_REST;
-            }
-
+        if *charge <= 0 || fighter.lockout > 0 {
             return false;
         }
 
-        player.fighter.charge -= 1;
+        if !scepter {
+            *charge -= 1;
+
+            if *charge <= 0 {
+                fighter.lockout = THUNDER_LOCKOUT;
+            }
+        }
 
         let way = Self::towards(from, aim);
-        let to = self.beam_end(from, way, THUNDER_REACH);
+        let angles: &[f32] = if storm { &STORM_ANGLES } else { &[0.0] };
+
+        self.drain(id, self.vitals.max_energy * THUNDER_ENERGY_SHARE);
+
+        for &degrees in angles {
+            self.bolt(id, from, Vec2::from_angle(degrees.to_radians()).rotate(way));
+        }
+
+        true
+    }
+
+    /// One beam, which hurts the first thing in its way.
+    fn bolt(&mut self, id: PlayerId, from: Vec2, way: Vec2) {
+        let mut to = self.beam_end(from, way, THUNDER_REACH);
+        let enemy = self
+            .arena
+            .scene
+            .enemies
+            .iter()
+            .enumerate()
+            .filter(|(_, enemy)| enemy.alive() && enemy.shape().crosses(from, to))
+            .min_by(|a, b| {
+                a.1.area()
+                    .distance(from)
+                    .total_cmp(&b.1.area().distance(from))
+            })
+            .map(|(index, enemy)| (index, enemy.species, enemy.centre()));
         let blow = Blow {
             weapon: Weapon::Rod(RodKind::Thunder),
             by: Some(id),
         };
 
-        self.drain(id, self.vitals.max_energy * THUNDER_ENERGY_SHARE);
+        if let Some((index, species, centre)) = enemy {
+            let mut harm = if species.is_boss() {
+                THUNDER_BOSS_DAMAGE
+            } else {
+                THUNDER_DAMAGE
+            };
 
-        for index in 0..self.arena.scene.enemies.len() {
-            let enemy = &self.arena.scene.enemies[index];
-
-            if ai::crosses(enemy.area(), from, to) {
-                let damage = match enemy.species {
-                    Species::ThunderBoss => THUNDER_TOMB_BOSS_DAMAGE,
-                    species if species.is_boss() => THUNDER_BOSS_DAMAGE,
-                    _ => THUNDER_DAMAGE,
-                };
-
-                self.damage_enemy(index, damage, blow);
+            if species != Species::ThunderBoss && self.in_tomb(from) {
+                harm += THUNDER_TOMB_DAMAGE;
             }
-        }
 
-        let struck: Vec<u32> = self
-            .map
-            .objects()
-            .iter()
-            .filter(|object| gather::breakable(object) && ai::crosses(object.area(), from, to))
-            .map(|object| object.id)
-            .collect();
-
-        for object in struck {
-            self.wear_down(object, THUNDER_OBJECT_DAMAGE);
+            to = from + way * from.distance(centre);
+            self.damage_enemy(index, harm, blow);
+        } else if let Some((struck, built)) = self
+            .stopping(to)
+            .map(|object| (object.id, object.structure.is_some()))
+        {
+            // A structure is not hurt but works harder.
+            if built {
+                self.electrify(struck);
+            } else {
+                self.wear_down(struck, THUNDER_OBJECT_DAMAGE);
+            }
         }
 
         self.arena.scene.beams.push(Beam {
@@ -572,32 +649,42 @@ impl World {
             ticks: BEAM_TICKS,
         });
         self.arena.impacts.push(Impact::Beam { from, to });
-
-        true
     }
 
-    /// An ice, fire or necro rod, once it has rested.
-    fn cast(&mut self, id: PlayerId, from: Vec2, aim: Vec2, kind: RodKind, upgraded: bool) {
-        let scepter = self.worn(SCEPTER).is_some();
-        let swing = self.character.attack_ticks as u16;
-        let Some(player) = self.players.get_mut(&id) else {
-            return;
-        };
-        let rest = &mut player.fighter.rest[kind as usize];
+    /// An ice, fire or necro rod as it is swung.
+    pub(crate) fn cast(
+        &mut self,
+        id: PlayerId,
+        from: Vec2,
+        aim: Vec2,
+        kind: RodKind,
+        upgraded: bool,
+    ) {
+        let way = Self::towards(from, aim);
 
-        if *rest > 0 {
+        if kind == RodKind::Necro && !self.open_ground(from + way * NECRO_REACH) {
             return;
         }
 
-        *rest = match (kind, scepter) {
-            (RodKind::Ice, true) => ROD_REST - SCEPTER_ICE,
-            // The scepter takes a fire rod's whole rest, leaving the swing.
-            (RodKind::Fire, true) => swing,
-            _ => ROD_REST,
+        let scepter = self.worn(SCEPTER).is_some();
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
         };
 
-        let way = Self::towards(from, aim);
-        let damage = self.power(ROD_DAMAGE);
+        if !player.fighter.charged(kind) {
+            return;
+        }
+
+        if !scepter {
+            let charge = &mut player.fighter.charge[kind as usize];
+
+            *charge = match kind {
+                RodKind::Ice => *charge - ICE_COST,
+                RodKind::Fire => *charge - FIRE_COST,
+                _ => 0,
+            };
+        }
+
         let blow = Blow {
             weapon: Weapon::Rod(kind),
             by: Some(id),
@@ -606,25 +693,24 @@ impl World {
         match kind {
             RodKind::Ice => {
                 self.tire_of(id, ICE_ENERGY);
-                self.arena.scene.shots.push(Shot::friendly(
-                    ShotKind::IceBolt,
-                    from,
-                    way * ICE_SPEED,
-                    damage,
-                    blow,
-                ));
 
-                for _ in 0..if upgraded { BLIZZARD_BOLTS } else { 0 } {
-                    let turn =
-                        self.rng.range(0, BLIZZARD_SPREAD) as f32 - BLIZZARD_SPREAD as f32 * 0.5;
-                    let speed = self.rng.range(BLIZZARD_SPEED.0, BLIZZARD_SPEED.1) as f32 / 10.0;
-                    let turned = Vec2::from_angle(turn.to_radians()).rotate(way);
+                if upgraded {
+                    for degrees in [0.0].into_iter().chain(BLIZZARD_ANGLES) {
+                        let speed = self.rng.between(BLIZZARD_SPEED.0, BLIZZARD_SPEED.1);
+                        let turned = Vec2::from_angle(degrees.to_radians()).rotate(way);
 
+                        self.arena.scene.shots.push(Shot::friendly(
+                            ShotKind::IceBolt,
+                            from,
+                            turned * speed,
+                            blow,
+                        ));
+                    }
+                } else {
                     self.arena.scene.shots.push(Shot::friendly(
                         ShotKind::IceBolt,
                         from,
-                        turned * speed,
-                        damage,
+                        way * ICE_SPEED,
                         blow,
                     ));
                 }
@@ -632,154 +718,98 @@ impl World {
             RodKind::Fire => {
                 self.tire_of(id, FIRE_ENERGY);
 
-                let spread: &[f32] = if upgraded {
-                    &[0.0, METEOR_SPREAD, -METEOR_SPREAD]
-                } else {
-                    &[0.0]
-                };
+                let angles: &[f32] = if upgraded { &METEOR_ANGLES } else { &[0.0] };
 
-                for &degrees in spread {
+                for &degrees in angles {
                     let turned = Vec2::from_angle(degrees.to_radians()).rotate(way);
+                    let top = self.rng.between(ROD_FIRE_SPEED.0, ROD_FIRE_SPEED.1);
 
-                    self.fireball(from, turned, damage, blow);
+                    self.arena.scene.shots.push(Shot::rod_fire(
+                        from + turned * FIRE_MUZZLE,
+                        turned,
+                        top,
+                        blow,
+                    ));
                 }
             }
             RodKind::Necro => {
                 self.tire_of(id, NECRO_ENERGY);
 
-                for _ in 0..if upgraded { DEATH_ROD_ALLIES } else { 1 } {
-                    let offset = vec2(
-                        self.rng.range(0, 2 * TILE as u32) as f32,
-                        self.rng.range(0, 2 * TILE as u32) as f32,
-                    ) - Vec2::splat(TILE);
-                    let at = blocked(&self.map, ALLY_EXTENT, from, from + offset);
-                    let big = self.rng.percent(ALLY_BIG_PERCENT);
+                let centre = from + way * NECRO_REACH;
 
-                    self.arena.scene.allies.push(Ally {
-                        big,
-                        owner: Some(id),
-                        damage: if big { damage * 2.0 } else { damage },
-                        ..Ally::seen(at, false, big, ALLY_TICKS)
-                    });
+                self.raise_for_rod(centre);
+
+                if upgraded {
+                    for aside in NECRO_BESIDE {
+                        if self.open_ground(centre + aside) {
+                            self.raise_for_rod(centre + aside);
+                        }
+                    }
                 }
             }
             RodKind::Thunder => {}
         }
     }
 
+    /// A skeleton as hostile as any, which stays for good.
+    fn raise_for_rod(&mut self, at: Vec2) {
+        let big = self.rng.percent(NECRO_BIG_PERCENT);
+
+        self.raise(Species::Skeleton, at, big);
+    }
+
     /// What buffs do around a player all the time.
     fn simmer(&mut self, id: PlayerId, from: Vec2) {
         if self.has_buff(buff::DRAGONHEART) && self.rng.percent(DRAGON_PERCENT) {
-            let turn = (self.rng.range(0, 359) as f32).to_radians();
-            let damage = self.power(ROD_DAMAGE);
-            let blow = Blow {
-                weapon: Weapon::Other,
-                by: Some(id),
-            };
+            let turn = self.rng.between(0.0, std::f32::consts::TAU);
 
-            self.fireball(from, Vec2::from_angle(turn), damage, blow);
+            self.fireball(from, Vec2::from_angle(turn), Blow::of(id));
         }
 
-        if !self.has_buff(buff::THUNDERBOUND) {
-            return;
+        if self.has_buff(buff::THUNDERBOUND) && self.rng.percent(SPARK_PERCENT) {
+            self.zap_near(from, SPARK_REACH, Some(id), SPARK_LINKS);
         }
-
-        let Some(player) = self.players.get_mut(&id) else {
-            return;
-        };
-
-        player.fighter.arc_wait = player.fighter.arc_wait.saturating_sub(1);
-
-        if player.fighter.arc_wait > 0 {
-            return;
-        }
-
-        let Some((index, to)) = self
-            .arena
-            .scene
-            .enemies
-            .iter()
-            .enumerate()
-            .filter(|(_, enemy)| enemy.alive())
-            .map(|(index, enemy)| (index, enemy.centre()))
-            .filter(|(_, centre)| centre.distance(from) <= LIGHTNING_REACH)
-            .min_by(|a, b| a.1.distance(from).total_cmp(&b.1.distance(from)))
-        else {
-            return;
-        };
-
-        player.fighter.arc_wait = LIGHTNING_TICKS;
-
-        let damage = self.power(ROD_DAMAGE);
-        let blow = Blow {
-            weapon: Weapon::Other,
-            by: Some(id),
-        };
-
-        self.damage_enemy(index, damage, blow);
-        self.arena.scene.beams.push(Beam {
-            kind: BeamKind::Lightning,
-            from,
-            to,
-            ticks: LIGHTNING_SHOWN,
-        });
     }
 
-    /// Summoned skeletons go for the nearest enemy, else stay by their owner.
-    pub(super) fn run_allies(&mut self) {
-        let mut allies = std::mem::take(&mut self.arena.scene.allies);
+    /// What the scroll of demons lets loose, which is nobody's.
+    pub(crate) fn hurl_fire(&mut self, from: Vec2, way: Vec2) {
+        let holder = self.players.keys().next().copied();
+        let blow = Blow {
+            weapon: Weapon::Other,
+            by: holder,
+        };
 
-        allies.retain_mut(|ally| {
-            ally.ticks = ally.ticks.saturating_sub(1);
-            ally.rest = ally.rest.saturating_sub(1);
+        self.fireball(from, way, blow);
+    }
 
-            let foe = self
-                .arena
-                .scene
-                .enemies
-                .iter()
-                .enumerate()
-                .filter(|(_, enemy)| enemy.alive() && enemy.species != Species::Spikes)
-                .map(|(index, enemy)| (index, enemy.position))
-                .filter(|(_, at)| at.distance(ally.position) <= ALLY_SIGHT)
-                .min_by(|a, b| {
-                    a.1.distance(ally.position)
-                        .total_cmp(&b.1.distance(ally.position))
-                });
-            let goal = foe.map(|(_, at)| at).or_else(|| {
-                let owner = self.players.get(&ally.owner?)?;
+    /// What an explosion of a perk takes.
+    pub(crate) fn perk_blast(&mut self, id: PlayerId, at: Vec2) {
+        let damage = 12.0 + 2.0 * self.damage_of(id);
 
-                Some(owner.position).filter(|at| at.distance(ally.position) > TILE * 1.5)
-            });
+        self.explode(
+            at,
+            shots::PERK_RADIUS,
+            damage,
+            Owner::Player(id),
+            Blow::of(id),
+        );
+    }
 
-            if let Some(goal) = goal {
-                let away = goal - ally.position;
+    /// Whether something could be set down at a place outdoors.
+    fn open_ground(&self, at: Vec2) -> bool {
+        self.map.walkable(at)
+            && !self.map.objects().iter().any(|object| {
+                (object.solid || object.structure.is_some() || gather::breakable(object))
+                    && (object.shape().contains(at) || cell(object.position) == cell(at))
+            })
+    }
 
-                if away.length() > ALLY_REACH {
-                    let from = ally.position;
-                    let to = from + away.normalize() * ALLY_SPEED;
+    /// An enemy that climbs out of the ground and stays when day comes.
+    fn raise(&mut self, species: Species, at: Vec2, big: bool) {
+        let mut enemy = self.enemy_at(species, at);
 
-                    ally.position = blocked(&self.map, ALLY_EXTENT, from, to);
-                    ally.facing_left = away.x < 0.0;
-                }
-            }
-
-            if let Some((index, at)) = foe
-                && ally.rest == 0
-                && at.distance(ally.position) <= ALLY_REACH + TILE * 0.5
-            {
-                ally.rest = ALLY_REST;
-
-                let blow = Blow {
-                    weapon: Weapon::Other,
-                    by: ally.owner,
-                };
-
-                self.damage_enemy(index, ally.damage, blow);
-            }
-
-            ally.ticks > 0
-        });
-        self.arena.scene.allies = allies;
+        enemy.big = big;
+        self.spawned_anew(&mut enemy);
+        self.arena.scene.enemies.push(enemy);
     }
 }

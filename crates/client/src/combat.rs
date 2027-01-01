@@ -17,7 +17,6 @@ const ICE_SPRITE: &str = "sprIceBolt";
 const FIRE_SPRITE: &str = "sprFireball";
 const BOMB_SPRITE: &str = "sprBomb";
 const BLAST_SPRITE: &str = "sprExplosion";
-const ALLY_SPRITE: &str = "sprSkeletonWalk";
 /// Ticks an explosion is seen, over which its frames run.
 const BLAST_TICKS: f32 = 30.0;
 const VENOM_SIZE: f32 = 2.0;
@@ -26,7 +25,6 @@ const HIT_TINT: Color = Color::new(1.0, 0.25, 0.25, 1.0);
 const FROZEN_TINT: Color = Color::new(0.5, 0.75, 1.0, 1.0);
 const BURNING_TINT: Color = Color::new(1.0, 0.65, 0.3, 1.0);
 const POISONED_TINT: Color = Color::new(0.55, 1.0, 0.45, 1.0);
-const ALLY_TINT: Color = Color::new(0.65, 0.8, 1.0, 0.9);
 const VENOM_COLOR: Color = Color::new(0.5, 0.9, 0.3, 1.0);
 const HEALTH_BACK: Color = Color::new(0.0, 0.0, 0.0, 0.7);
 const HEALTH_FILL: Color = Color::new(0.9, 0.2, 0.2, 1.0);
@@ -54,7 +52,6 @@ pub struct Combat {
     fire: Animation,
     bomb: Animation,
     blast: Animation,
-    ally: Animation,
     /// Where each enemy was last seen, to show where one died.
     seen: BTreeMap<u32, Vec2>,
 }
@@ -130,7 +127,6 @@ impl Combat {
             fire: load(assets, FIRE_SPRITE)?,
             bomb: load(assets, BOMB_SPRITE)?,
             blast: load(assets, BLAST_SPRITE)?,
-            ally: load(assets, ALLY_SPRITE)?,
             seen: BTreeMap::new(),
         })
     }
@@ -193,8 +189,6 @@ impl Combat {
 
     /// Bombs and allies, which stand on the ground, then what flies and shines.
     pub fn draw_scene(&self, scene: &Scene, view: Rect, scale: f32) {
-        let frame = (get_time() * FRAMES_PER_SECOND) as usize;
-
         for bomb in &scene.bombs {
             // Blinks faster towards the end.
             let lit = (bomb.fuse / 10) % 2 == 0;
@@ -208,21 +202,14 @@ impl Combat {
             );
         }
 
-        for ally in &scene.allies {
-            self.ally.draw(
-                frame,
-                ally.position - view.point(),
-                scale,
-                ally.facing_left,
-                ALLY_TINT,
-            );
-        }
-
         for shot in &scene.shots {
             let at = shot.position - view.point();
             let angle = shot.velocity.y.atan2(shot.velocity.x);
             let sprite = match shot.kind {
-                ShotKind::Arrow | ShotKind::BoneArrow => &self.arrow,
+                ShotKind::Arrow
+                | ShotKind::BoneArrow
+                | ShotKind::Siege
+                | ShotKind::NuclearSiege => &self.arrow,
                 ShotKind::IceBolt => &self.ice,
                 ShotKind::Fireball => &self.fire,
                 ShotKind::Venom => {

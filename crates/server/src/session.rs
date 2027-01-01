@@ -207,7 +207,7 @@ impl Hosting {
         });
     }
 
-    /// Tells every guest where everybody is.
+    /// Tells every guest where everybody is, and what fights around them.
     pub fn send_state(&self, server: &Server) {
         if self.guests.is_empty() {
             return;

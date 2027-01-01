@@ -509,6 +509,22 @@ impl World {
             .is_some_and(|zone| self.in_boss_area(zone))
     }
 
+    /// Whether a position is in the ancient tomb, whose instances `data.win`
+    /// numbers first.
+    pub(crate) fn in_tomb(&self, position: Vec2) -> bool {
+        const TOMB_INSTANCES: std::ops::Range<u32> = 100_000..100_400;
+
+        self.map
+            .rooms()
+            .iter()
+            .find(|room| room.area.contains(position))
+            .is_some_and(|room| {
+                room.instances
+                    .values()
+                    .any(|instance| TOMB_INSTANCES.contains(instance))
+            })
+    }
+
     /// The rooms somebody is in.
     fn occupied(&self) -> Vec<Area> {
         self.map
