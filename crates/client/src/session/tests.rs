@@ -15,6 +15,8 @@ fn state(number: u32, x: f32) -> PlayerState {
         y: 0.0,
         facing_left: false,
         walking: false,
+        swing_left: 0.0,
+        swing_angle: 0.0,
     }
 }
 

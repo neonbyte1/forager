@@ -1,51 +1,49 @@
-//! Breaking resources, what falls out of them and where it goes.
-//!
-//! **The numbers here are guesses.** The game keeps damage, speed, reach and yields in
-//! its code; they are to be replaced by what is observed in the original.
+//! Reach, damage, and where what is picked up goes.
 
 use glam::Vec2;
 
+use crate::craft::{Job, Storage};
 use crate::map::{Kind, Object};
+use crate::stats::{Character, skill};
 
-/// Health a swing takes. Trees and rocks in real saves have 8 to 10.
-pub const DAMAGE: f32 = 3.0;
-/// Seconds between swings while the button is held.
-pub const SWING_SECONDS: f32 = 0.35;
-/// How far from a player something can be hit.
-pub const REACH: f32 = 24.0;
+/// What the better pickaxes do per swing; any other does one damage.
+const PICKAXES: [(&str, f32); 8] = [
+    ("Forager.slimepickaxe", 1.5),
+    ("Forager.goldenpickaxe", 2.0),
+    ("Forager.skullpickaxe", 2.5),
+    ("Forager.crystalpickaxe", 3.0),
+    ("Forager.demonpickaxe", 3.5),
+    ("Forager.voidpickaxe", 4.0),
+    ("Forager.cosmicpickaxe", 4.5),
+    ("Forager.nuclearpickaxe", 5.0),
+];
+/// The secret in the ground.
+pub const DIG_SPOT: &str = "objDigSpot";
+
+/// Health one swing takes with `tool` as pickaxe.
+pub fn damage(tool: &str, character: &Character) -> f32 {
+    let pickaxe = PICKAXES
+        .iter()
+        .find(|(name, _)| *name == tool)
+        .map_or(1.0, |&(_, damage)| damage);
+    let strength = if character.has(skill::STRENGTH) {
+        1.0
+    } else {
+        0.0
+    };
+
+    pickaxe + character.wrath + strength
+}
+
+/// How far from a player something can be hit or used.
+pub const REACH: f32 = 28.0;
 /// How far from what is aimed at a swing still counts.
 pub const AIM_SLACK: f32 = 16.0;
-/// Items this close to a player are picked up.
-pub const PICKUP_RADIUS: f32 = 20.0;
+/// Items this close to a player are picked up: where the original starts to pull
+/// them in.
+pub const PICKUP_RADIUS: f32 = 35.0;
 /// The item that is money and takes no slot.
 pub const COIN: &str = "Forager.coin";
-
-/// What a resource leaves behind, by object name. Objects not listed cannot be broken.
-const YIELDS: [(&str, &str, u32); 16] = [
-    ("objTree", "Forager.wood", 3),
-    ("objRock", "Forager.stone", 3),
-    ("objDesertRock", "Forager.sand", 3),
-    ("objVolcanoRock", "Forager.coal", 3),
-    ("objCrystal", "Forager.crystal", 2),
-    ("objGrave", "Forager.bone", 2),
-    ("objCactus", "Forager.cactusfruit", 1),
-    ("objFlower", "Forager.flower", 1),
-    ("objCotton", "Forager.fiber", 1),
-    ("objBush", "Forager.berry", 1),
-    ("objHotPepper", "Forager.hotpepper", 1),
-    ("objPumpkin", "Forager.pumpkin", 1),
-    ("objWheat", "Forager.wheat", 1),
-    ("objBeet", "Forager.beet", 1),
-    ("objNightshade", "Forager.nightshade", 1),
-    ("objLavender", "Forager.lavender", 1),
-];
-
-pub fn yield_of(object: &str) -> Option<(&'static str, u32)> {
-    YIELDS
-        .iter()
-        .find(|(name, ..)| *name == object)
-        .map(|&(_, item, count)| (item, count))
-}
 
 /// Something lying on the ground.
 #[derive(Clone, Debug, PartialEq)]
@@ -105,23 +103,38 @@ impl Inventory {
 /// What gathering changed, for those who only see the world.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
+    /// A switch shows another frame.
+    Switched(u32, u8),
     /// An object was struck and still stands.
     Struck(u32),
     Removed(u32),
     Dropped(Drop),
     Taken(u32),
     Inventory(Inventory),
+    /// A station's job was ordered or moved on.
+    Station(u32, Job),
+    /// A vault's content changed.
+    Storage(u32, Storage),
 }
 
-/// The object a swing from `player` towards `aim` strikes.
+/// Whether [`World::use_object`](crate::World::use_object) does something with it.
+pub fn usable(object: &Object) -> bool {
+    object.door.is_some() || object.name == DIG_SPOT || crate::puzzle::is_switch(&object.name)
+}
+
+/// The object a player at `player` means by `aim`: something to break or to use.
 pub(crate) fn target(objects: &[Object], player: Vec2, aim: Vec2) -> Option<usize> {
     objects
         .iter()
         .enumerate()
-        .filter(|(_, object)| object.kind != Kind::Other && yield_of(&object.name).is_some())
+        .filter(|(_, object)| breakable(object) || object.job.is_some() || usable(object))
         .filter(|(_, object)| object.area().distance(player) <= REACH)
         .map(|(index, object)| (index, object.area().distance(aim)))
         .filter(|&(_, distance)| distance <= AIM_SLACK)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(index, _)| index)
+}
+
+pub(crate) fn breakable(object: &Object) -> bool {
+    object.kind != Kind::Other && crate::loot::breaks(&object.name)
 }

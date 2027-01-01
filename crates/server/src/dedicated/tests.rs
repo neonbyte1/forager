@@ -21,14 +21,15 @@ fn what_a_guest_picks_up_is_saved_when_they_leave_and_at_the_stop() {
     let (source, destination) = (folder.join("source"), folder.join("served"));
     let mut slot = open_slot(&source, Some(&destination)).unwrap();
     let store = slot.store.take().unwrap();
-    let mut world = stocked(slot.map, slot.inventory, slot.drops);
+    let player = slot.player;
+    let mut world = stocked(slot);
 
     world.drop_item("Forager.wood".to_owned(), 5, START);
     world.take_changes();
 
     let hosting =
         Hosting::start(Reach::Local, Identity::default(), GAME, START, MAX_PLAYERS).unwrap();
-    let mut dedicated = Dedicated::new(world, slot.player, store, hosting);
+    let mut dedicated = Dedicated::new(world, player, store, hosting);
     let code = dedicated.code().to_owned();
     let stop = Arc::new(AtomicBool::new(false));
     let serving = {
@@ -54,14 +55,17 @@ fn what_a_guest_picks_up_is_saved_when_they_leave_and_at_the_stop() {
 
     drop(link);
 
+    // The vault already holds wood, so that is where more goes: 9 and the 5.
     let has_wood = || {
         let Ok(slot) = open_slot(&source, Some(&destination)) else {
             return false;
         };
 
-        slot.inventory
-            .slots
-            .contains(&Some(("Forager.wood".to_owned(), 5)))
+        slot.map.objects().iter().any(|object| {
+            object
+                .storage
+                .contains(&Some(("Forager.wood".to_owned(), 14)))
+        })
     };
 
     while !has_wood() {

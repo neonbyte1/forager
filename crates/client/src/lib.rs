@@ -18,8 +18,11 @@ use crate::menu::{Action, Menu, Mode};
 use crate::menu_view::MenuView;
 
 mod clipboard;
+mod craft_panel;
+mod effects;
 mod font;
 mod game;
+mod held;
 mod hud;
 mod launch;
 mod menu;

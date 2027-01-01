@@ -75,6 +75,27 @@ impl Hosting {
                         server.set_input(guest.id, command);
                     }
                 }
+                Event::Message {
+                    peer,
+                    message:
+                        ClientMessage::Order {
+                            station,
+                            item,
+                            amount,
+                        },
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.order(guest.id, station, &item, amount);
+                    }
+                }
+                Event::Message {
+                    peer,
+                    message: ClientMessage::Use { object },
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.use_object(guest.id, object);
+                    }
+                }
                 // A second hello changes nothing.
                 Event::Message { .. } => {}
                 Event::Left { peer } => {
@@ -125,6 +146,8 @@ impl Hosting {
                 y: player.position.y,
                 facing_left: player.facing_left,
                 walking: player.walking,
+                swing_left: player.swing.left,
+                swing_angle: player.swing.angle,
             })
             .collect();
         let Ok(bytes) = encode(&ServerMessage::State(players)) else {
@@ -174,6 +197,18 @@ impl Hosting {
         };
 
         let _ = outbox.send(bytes.into());
+        // The guest builds the rooms afresh and needs to hear what was pressed since.
+        let turned: Vec<WireChange> = server
+            .world()
+            .turned_switches()
+            .map(|change| WireChange::from(&change))
+            .collect();
+
+        if !turned.is_empty()
+            && let Ok(bytes) = encode(&ServerMessage::Changes(turned))
+        {
+            let _ = outbox.send(bytes.into());
+        }
 
         self.guests.insert(peer, Guest { id, outbox });
     }

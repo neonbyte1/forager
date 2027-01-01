@@ -12,6 +12,9 @@ fn overworld() -> Map {
 
     let tree = Object {
         id: 4,
+        job: None,
+        storage: Vec::new(),
+        door: None,
         health: 0.0,
         kind: Kind::Other,
         extent: Area::default(),

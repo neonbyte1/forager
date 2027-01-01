@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use forager_assets::Assets;
-use forager_sim::{Biome, LAND_TILES, MAP_TILES, Map, Object, TILE};
+use forager_sim::{Biome, LAND_TILES, MAP_TILES, Map, Object, Room, TILE};
 use macroquad::prelude::*;
 
 use crate::sprite::{Animation, texture};
@@ -27,8 +27,12 @@ pub struct Scenery {
     tilesets: BTreeMap<Biome, Tilesets>,
     /// By sprite name.
     sprites: BTreeMap<String, Animation>,
+    /// The overall colour of each sprite, for debris.
+    colors: BTreeMap<String, Color>,
     water: Option<Animation>,
     bridge: Option<Animation>,
+    /// The tilesets rooms are built from.
+    room_tiles: BTreeMap<String, Vec<Texture2D>>,
 }
 
 impl Scenery {
@@ -47,30 +51,99 @@ impl Scenery {
             bridge = Some(Animation::load(assets, BRIDGE_SPRITE)?);
         }
 
+        let decor = map.rooms().iter().flat_map(|room| &room.decor);
         let names: BTreeSet<&String> = map
             .objects()
             .iter()
             .filter_map(|object| object.sprite.as_ref())
+            .chain(decor.map(|(sprite, _)| sprite))
             .collect();
         let mut sprites = BTreeMap::new();
+        let mut colors = BTreeMap::new();
 
         for name in names {
             let animation =
                 Animation::load(assets, name).with_context(|| format!("loading sprite {name}"))?;
 
+            let (frames, _) = assets.frames(name)?;
+
+            if let Some(first) = frames.first() {
+                colors.insert(name.clone(), average_color(first));
+            }
+
             sprites.insert(name.clone(), animation);
         }
 
+        let mut room_tiles = BTreeMap::new();
+
+        for layer in map.rooms().iter().flat_map(|room| &room.layers) {
+            if !room_tiles.contains_key(&layer.tileset) {
+                let tiles = assets.tiles(&layer.tileset)?.iter().map(texture).collect();
+
+                room_tiles.insert(layer.tileset.clone(), tiles);
+            }
+        }
+
         Ok(Self {
+            room_tiles,
             tilesets,
             sprites,
+            colors,
             water,
             bridge,
         })
     }
 
+    /// The floor and walls of a room.
+    fn draw_room(&self, room: &Room, view: Rect, scale: f32) {
+        clear_background(BLACK);
+
+        let corner = room.area.min;
+
+        self.draw_layers(room, corner, view, scale);
+
+        for (sprite, position) in &room.decor {
+            if let Some(animation) = self.sprites.get(sprite) {
+                animation.draw(0, *position - view.point(), scale, false, WHITE);
+            }
+        }
+    }
+
+    fn draw_layers(&self, room: &Room, corner: Vec2, view: Rect, scale: f32) {
+        for layer in &room.layers {
+            let Some(tiles) = self.room_tiles.get(&layer.tileset) else {
+                continue;
+            };
+
+            for (number, &tile) in layer.tiles.iter().enumerate() {
+                if tile == 0 || layer.columns == 0 {
+                    continue;
+                }
+
+                let cell = vec2(
+                    (number % layer.columns) as f32,
+                    (number / layer.columns) as f32,
+                );
+                let at = corner + cell * TILE - view.point();
+
+                if at.x > -TILE && at.y > -TILE && at.x < view.w && at.y < view.h {
+                    draw_tile(tiles, tile as usize, at, scale);
+                }
+            }
+        }
+    }
+
     /// Everything that lies below players and objects. `view` is in world pixels.
     pub fn draw_ground(&self, map: &Map, view: Rect, scale: f32) {
+        // The view is always within one region, so its middle says which.
+        let middle = view.center();
+
+        if let Some(room) = map.rooms().iter().find(|room| room.area.contains(middle)) {
+            self.draw_room(room, view, scale);
+
+            return;
+        }
+
         if self.tilesets.is_empty() {
             return;
         }
@@ -104,12 +177,12 @@ impl Scenery {
                     if cliffs {
                         let below = at(column, row) + vec2(0.0, CLIFF_DROP);
 
-                        draw_tile(&set.cliff, tile.ground, below, scale);
+                        draw_tile(&set.cliff, tile.ground.into(), below, scale);
                     } else {
-                        draw_tile(&set.ground, tile.ground, at(column, row), scale);
+                        draw_tile(&set.ground, tile.ground.into(), at(column, row), scale);
 
                         if tile.detail != 0 {
-                            draw_tile(&set.detail, tile.detail, at(column, row), scale);
+                            draw_tile(&set.detail, tile.detail.into(), at(column, row), scale);
                         }
                     }
                 }
@@ -133,6 +206,29 @@ impl Scenery {
             .is_some_and(|animation| animation.bounds(object.position).overlaps(&view))
     }
 
+    /// The colour of what flies off an object with this sprite.
+    pub fn color(&self, sprite: &str) -> Color {
+        self.colors.get(sprite).copied().unwrap_or(GRAY)
+    }
+
+    /// The object's picture as it collapses: `share` goes from 0 to 1.
+    pub fn draw_collapse(&self, sprite: &str, position: Vec2, share: f32, view: Rect, scale: f32) {
+        let Some(animation) = self.sprites.get(sprite) else {
+            return;
+        };
+        let full = animation.bounds(position - view.point());
+        // Wider and flatter around its base, and fading.
+        let size = vec2(full.w * (1.0 + share * 0.4), full.h * (1.0 - share));
+        let area = Rect::new(
+            (full.center().x - size.x * 0.5) * scale,
+            (full.bottom() - size.y) * scale,
+            size.x * scale,
+            size.y * scale,
+        );
+
+        animation.draw_stretched(0, area, Color::new(1.0, 1.0, 1.0, 1.0 - share));
+    }
+
     /// `shift` moves the picture without moving the object.
     pub fn draw_object(&self, object: &Object, shift: Vec2, view: Rect, scale: f32) {
         let Some(animation) = self.animation(object) else {
@@ -154,6 +250,24 @@ impl Scenery {
             .as_ref()
             .and_then(|name| self.sprites.get(name))
     }
+}
+
+/// Of the pixels that are not clear.
+fn average_color(image: &forager_assets::RgbaImage) -> Color {
+    let mut sum = [0.0_f32; 3];
+    let mut count = 0.0_f32;
+
+    for pixel in image.pixels().filter(|pixel| pixel.0[3] > u8::MAX / 2) {
+        for (total, &channel) in sum.iter_mut().zip(&pixel.0) {
+            *total += f32::from(channel);
+        }
+
+        count += 1.0;
+    }
+
+    let [r, g, b] = sum.map(|total| total / count.max(1.0) / f32::from(u8::MAX));
+
+    Color::new(r, g, b, 1.0)
 }
 
 fn biomes() -> [Biome; 5] {
@@ -202,8 +316,8 @@ fn tile_range(start: f32, length: f32) -> std::ops::Range<usize> {
 }
 
 /// Draws a tile with its corner at `at`, in view pixels. Unknown indices are skipped.
-fn draw_tile(tiles: &[Texture2D], index: u8, at: Vec2, scale: f32) {
-    let Some(tile) = tiles.get(usize::from(index)) else {
+fn draw_tile(tiles: &[Texture2D], index: usize, at: Vec2, scale: f32) {
+    let Some(tile) = tiles.get(index) else {
         return;
     };
     let corner = (at * scale).round();

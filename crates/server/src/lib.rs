@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use forager_sim::{Change, Command, Map, PlayerId, TICK, Vec2, World};
 
 pub use crate::dedicated::{Dedicated, MAX_PLAYERS, server_key};
-pub use crate::furnish::{furnish, player_body, world_of};
+pub use crate::furnish::{add_rooms, furnish, player_body, world_of};
 pub use crate::library::{SlotInfo, slots};
 pub use crate::session::{Hosting, MAX_GUESTS};
 pub use crate::slot::{Slot, SlotError, load_slot, read_slot};
@@ -35,7 +35,7 @@ pub struct Server {
 }
 
 impl Server {
-    pub const fn new(map: Map) -> Self {
+    pub fn new(map: Map) -> Self {
         Self::of(World::new(map))
     }
 
@@ -60,6 +60,18 @@ impl Server {
 
     pub fn apply(&mut self, change: Change) {
         self.world.apply(change);
+    }
+
+    /// Uses a door or dig spot; see [`World::use_object`].
+    pub fn use_object(&mut self, id: PlayerId, object: u32) {
+        if self.world.use_object(id, object) {
+            self.previous.remove(&id);
+        }
+    }
+
+    /// Orders items at a station; see [`World::order`].
+    pub fn order(&mut self, id: PlayerId, station: u32, item: &str, amount: u32) {
+        self.world.order(id, station, item, amount);
     }
 
     pub fn take_changes(&mut self) -> Vec<Change> {

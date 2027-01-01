@@ -4,11 +4,11 @@
 //! stays as the original game wrote it.
 
 use forager_save::{Field, SaveFile, Value};
-use forager_sim::{Inventory, Vec2, World};
+use forager_sim::{Inventory, Job, NOTHING, Object, Vec2, World, usable};
 
 use crate::slot::{
-    CHARACTER, GLOBALS, NOTHING, OBJECT_LISTS, SlotError, ZONE_DATA, items, number, point, records,
-    stack,
+    CHARACTER, DIG_SPOTS, GEAR, GLOBALS, OBJECT_LISTS, PUZZLES, SOCKETS, SlotError, ZONE_DATA,
+    items, job, number, point, records, stack, storage, string,
 };
 
 /// The two files of a slot.
@@ -32,6 +32,8 @@ pub(crate) fn written_back(
 
     objects(&original.overworld, &mut out.overworld, world)?;
     drops(&original.overworld, &mut out.overworld, world)?;
+    puzzles(&original.game, &mut out.game, world)?;
+    gear(&original.game, &mut out.game, world)?;
     inventory(&original.game, &mut out.game, world.inventory())?;
     coins(&original.game, &mut out.game, world.inventory().coins)?;
 
@@ -61,6 +63,103 @@ fn position(
     };
 
     replace(original, out, chunk, NAME, value)
+}
+
+/// Updates the frame a switch shows.
+fn switch(original: &SaveFile, record: &mut [Field], object: &Object) -> bool {
+    if let Some(&Value::U8(frame)) = original.value(record, "Image")
+        && usable(object)
+        && frame != object.frame
+        && let Some(value) = field_mut(original, record, "Image")
+    {
+        *value = Value::U8(object.frame);
+
+        return true;
+    }
+
+    false
+}
+
+/// The count of pushed pillars and what lies in the sockets.
+fn puzzles(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(), SlotError> {
+    let fields = original
+        .chunk(GLOBALS)
+        .ok_or(SlotError::Missing(PUZZLES))?
+        .fields();
+
+    if let Some(Value::Array { kind, items }) = original.value(fields, PUZZLES)
+        && items
+            .first()
+            .is_some_and(|first| *first != Value::U8(world.pillars()))
+    {
+        let mut items = items.clone();
+
+        items[0] = Value::U8(world.pillars());
+        replace(
+            original,
+            out,
+            GLOBALS,
+            PUZZLES,
+            Value::Array { kind: *kind, items },
+        )?;
+    }
+
+    if let Some(Value::Array { kind, items }) = original.value(fields, SOCKETS) {
+        let filled: Vec<Value> = items
+            .iter()
+            .zip(world.sockets())
+            .map(|(_, item)| Value::Id(item.as_bytes().to_vec()))
+            .collect();
+
+        if filled.len() == items.len() && filled != *items {
+            let value = Value::Array {
+                kind: *kind,
+                items: filled,
+            };
+
+            replace(original, out, GLOBALS, SOCKETS, value)?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Puts into each gear slot what the world has there.
+fn gear(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(), SlotError> {
+    let fields = original
+        .chunk(CHARACTER)
+        .ok_or(SlotError::Missing(GEAR))?
+        .fields();
+    let mut gear = records(original, fields, GEAR)?.to_vec();
+    let mut changed = false;
+
+    for record in &mut gear {
+        let Some(category) = original.value(record, "Category").and_then(string) else {
+            continue;
+        };
+        let Some(held) = original.value(record, "Item").and_then(string) else {
+            continue;
+        };
+        let Some((_, item)) = world.gear().find(|&(name, _)| name == category) else {
+            continue;
+        };
+
+        if held != item
+            && let Some(value) = field_mut(original, record, "Item")
+        {
+            *value = match value {
+                Value::Id(_) => Value::Id(item.as_bytes().to_vec()),
+                _ => Value::Text(item.as_bytes().to_vec()),
+            };
+            changed = true;
+        }
+    }
+
+    if changed {
+        replace(original, out, CHARACTER, GEAR, Value::Records(gear))?;
+    }
+
+    Ok(())
 }
 
 /// Removes what was broken and updates the health of what was hit.
@@ -93,12 +192,104 @@ fn objects(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(),
                 changed = true;
             }
 
+            changed |= station(original, &mut record, object)?;
+            changed |= switch(original, &mut record, object);
+            changed |= vault(original, &mut record, object)?;
             kept.push(record);
         }
 
         if changed {
             replace(original, out, ZONE_DATA, list, Value::Records(kept))?;
         }
+    }
+
+    // Numbered after the other lists, as loading does.
+    let before = records(original, zone(original)?, DIG_SPOTS)?;
+    let kept: Vec<Vec<Field>> = (id..)
+        .zip(before)
+        .filter(|&(id, _)| world.map().objects().iter().any(|object| object.id == id))
+        .map(|(_, record)| record.clone())
+        .collect();
+
+    if kept.len() != before.len() {
+        replace(original, out, ZONE_DATA, DIG_SPOTS, Value::Records(kept))?;
+    }
+
+    Ok(())
+}
+
+/// Writes a station's job back if it moved on.
+fn station(original: &SaveFile, record: &mut [Field], object: &Object) -> Result<bool, SlotError> {
+    let Some(now) = &object.job else {
+        return Ok(false);
+    };
+    // The save counts whole units.
+    let whole = |job: &Job| Job {
+        progress: job.progress.floor(),
+        ..job.clone()
+    };
+
+    if job(original, record).is_none_or(|before| before == whole(now)) {
+        return Ok(false);
+    }
+
+    for (name, value) in [
+        ("CraftItem", Value::Id(now.item.clone().into_bytes())),
+        ("CraftOrig", Value::Id(now.last.clone().into_bytes())),
+        (
+            "CraftCount",
+            Value::Text(now.remaining.to_string().into_bytes()),
+        ),
+        ("CraftTime", Value::I32(now.progress as i32)),
+    ] {
+        *field_mut(original, record, name).ok_or(SlotError::Missing("station field"))? = value;
+    }
+
+    Ok(true)
+}
+
+/// Writes the slots of a vault that differ, leaving the others as they were.
+fn vault(original: &SaveFile, record: &mut [Field], object: &Object) -> Result<bool, SlotError> {
+    const IDS: &str = "Items";
+    const COUNTS: &str = "Counts";
+
+    let Some(before) = storage(original, record).filter(|_| !object.storage.is_empty()) else {
+        return Ok(false);
+    };
+    let changed: Vec<(usize, &Option<(String, u32)>)> = object
+        .storage
+        .iter()
+        .enumerate()
+        .filter(|&(index, slot)| before.get(index) != Some(slot))
+        .collect();
+
+    set_slots(original, record, IDS, &changed, |slot| {
+        let item = slot.as_ref().map_or(NOTHING, |(item, _)| item.as_str());
+
+        Value::Id(item.as_bytes().to_vec())
+    })?;
+    set_slots(original, record, COUNTS, &changed, |slot| {
+        let count = slot.as_ref().map_or(0, |&(_, count)| count);
+
+        Value::Text(count.to_string().into_bytes())
+    })?;
+
+    Ok(!changed.is_empty())
+}
+
+fn set_slots(
+    original: &SaveFile,
+    record: &mut [Field],
+    name: &'static str,
+    changed: &[(usize, &Option<(String, u32)>)],
+    value: impl Fn(&Option<(String, u32)>) -> Value,
+) -> Result<(), SlotError> {
+    let Some(Value::Array { items, .. }) = field_mut(original, record, name) else {
+        return Err(SlotError::Missing(name));
+    };
+
+    for &(index, slot) in changed {
+        *items.get_mut(index).ok_or(SlotError::Missing(name))? = value(slot);
     }
 
     Ok(())
@@ -115,7 +306,12 @@ fn drops(original: &SaveFile, out: &mut SaveFile, world: &World) -> Result<(), S
         .map(|(_, record)| record.clone())
         .collect();
     let loaded = u32::try_from(before.len()).map_err(|_| SlotError::Missing(LIST))?;
-    let new = world.drops().iter().filter(|drop| drop.id >= loaded);
+    // What lies in a room has no place in this save.
+    let outside = world.map().overworld_size();
+    let new = world
+        .drops()
+        .iter()
+        .filter(|drop| drop.id >= loaded && drop.position.cmplt(outside).all());
 
     for drop in new {
         let position = Value::Array {

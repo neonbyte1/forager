@@ -5,7 +5,10 @@ use std::{fs, io};
 
 use crate::store::Store;
 use forager_save::{Field, SaveFile, Value};
-use forager_sim::{Area, Inventory, Kind, Map, Object, Tile, Vec2, vec2};
+use forager_sim::{
+    Area, Character, DIG_SPOT, Inventory, Job, Kind, Map, Object, Station, Storage, Tile, Vec2,
+    vec2,
+};
 
 /// The slot's progress and character, below its folder.
 pub(crate) const GAME_FILE: &str = "Data.cin";
@@ -17,6 +20,16 @@ pub(crate) const GLOBALS: [u8; 4] = *b"GLOB";
 pub(crate) const CHARACTER: [u8; 4] = *b"CHAR";
 /// An empty inventory slot.
 pub(crate) const NOTHING: &str = ".";
+/// Saves list dig spots apart from other objects, without a name.
+pub(crate) const DIG_SPOTS: &str = "DigSpots";
+/// The global list of puzzle progress, whose first entry counts the pillars.
+pub(crate) const PUZZLES: &str = "Puzzles";
+/// The object that stores items.
+const VAULT: &str = "objVault";
+/// The list of gear below the character.
+pub(crate) const GEAR: &str = "GearData";
+/// The global list of what lies in the graveyard tower's sockets.
+pub(crate) const SOCKETS: &str = "SkullGalaxy";
 /// Plants have no health of their own.
 pub(crate) const PLANT_HEALTH: f32 = 1.0;
 pub(crate) const ZONE_DATA: [u8; 4] = *b"DATA";
@@ -40,6 +53,13 @@ pub struct Slot {
     pub inventory: Inventory,
     /// Item, count and place of what lies on the ground.
     pub drops: Vec<(String, u32, Vec2)>,
+    /// Every gear category and what is in it.
+    pub gear: Vec<(String, String)>,
+    pub character: Character,
+    /// What lies in the graveyard tower's sockets.
+    pub sockets: Vec<String>,
+    /// Pillars of the four-pillar puzzle pushed in.
+    pub pillars: u8,
     /// Where progress goes; without one nothing is written.
     pub store: Option<Store>,
 }
@@ -93,8 +113,15 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
             let mut object = object(overworld, record).ok_or(SlotError::Missing(list))?;
 
             object.id = u32::try_from(objects.len()).map_err(|_| SlotError::Missing(list))?;
+
             objects.push(object);
         }
+    }
+
+    for record in records(overworld, zone, DIG_SPOTS)? {
+        let id = u32::try_from(objects.len()).map_err(|_| SlotError::Missing(DIG_SPOTS))?;
+
+        objects.push(dig_spot(overworld, record, id).ok_or(SlotError::Missing(DIG_SPOTS))?);
     }
 
     let drops = records(overworld, zone, "Resources")?
@@ -102,6 +129,19 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
         .map(|record| dropped(overworld, record).ok_or(SlotError::Missing("Resources")))
         .collect::<Result<_, _>>()?;
     let inventory = inventory(game, globals)?;
+    let gear = gear(game)?;
+    let character = character(game, globals)?;
+    let sockets = match game.value(globals, SOCKETS) {
+        Some(Value::Array { items, .. }) => items.iter().filter_map(string).collect(),
+        _ => Vec::new(),
+    };
+    let pillars = match game.value(globals, PUZZLES) {
+        Some(Value::Array { items, .. }) => match items.first() {
+            Some(&Value::U8(pressed)) => pressed,
+            _ => 0,
+        },
+        _ => 0,
+    };
 
     let map = Map::overworld(tiles, &bridges, objects).ok_or(SlotError::Missing("TerrainData"))?;
 
@@ -110,6 +150,10 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
         player,
         inventory,
         drops,
+        gear,
+        character,
+        sockets,
+        pillars,
         store: None,
     })
 }
@@ -140,6 +184,114 @@ fn inventory(game: &SaveFile, globals: &[Field]) -> Result<Inventory, SlotError>
     inventory.coins = coins;
 
     Ok(inventory)
+}
+
+fn gear(game: &SaveFile) -> Result<Vec<(String, String)>, SlotError> {
+    let character = game
+        .chunk(CHARACTER)
+        .ok_or(SlotError::Missing("CHAR chunk"))?
+        .fields();
+    let text = |record, name| game.value(record, name).and_then(string);
+
+    records(game, character, GEAR)?
+        .iter()
+        .map(|record| {
+            text(record, "Category")
+                .zip(text(record, "Item"))
+                .ok_or(SlotError::Missing(GEAR))
+        })
+        .collect()
+}
+
+/// What of the character the rules read. A value the save lacks stays at that of a
+/// new character.
+fn character(game: &SaveFile, globals: &[Field]) -> Result<Character, SlotError> {
+    /// A learned skill; others are locked or merely available.
+    const LEARNED: i8 = 2;
+
+    let fields = game
+        .chunk(CHARACTER)
+        .ok_or(SlotError::Missing("CHAR chunk"))?
+        .fields();
+    let mut character = Character::default();
+
+    if let Some(&Value::F32(wrath)) = game.value(fields, "Wrath") {
+        character.wrath = wrath;
+    }
+
+    if let Some(&Value::F32(ticks)) = game.value(fields, "AttackSpeed")
+        && ticks.is_finite()
+        && ticks > 0.0
+    {
+        character.attack_ticks = ticks;
+    }
+
+    if let Some(Value::Array { items, .. }) = game.value(globals, "SkillsUnlocked") {
+        character.skills = (0..)
+            .zip(items)
+            .filter(|&(_, state)| *state == Value::I8(LEARNED))
+            .map(|(skill, _)| skill)
+            .collect();
+    }
+
+    if let Some(Value::Bits { bytes, .. }) = game.value(globals, "LandsOwned") {
+        character.lands = bytes.iter().map(|byte| byte.count_ones()).sum();
+    }
+
+    Ok(character)
+}
+
+fn dig_spot(save: &SaveFile, record: &[Field], id: u32) -> Option<Object> {
+    let frame = match save.value(record, "Image") {
+        Some(&Value::U8(frame)) => frame,
+        _ => 0,
+    };
+
+    Some(Object {
+        id,
+        name: DIG_SPOT.to_owned(),
+        sprite: None,
+        frame,
+        position: save.value(record, "Position").and_then(point)?,
+        health: PLANT_HEALTH,
+        kind: Kind::Other,
+        extent: Area::default(),
+        solid: false,
+        job: None,
+        storage: Storage::new(),
+        door: None,
+    })
+}
+
+/// What a station's record says it is doing.
+pub(crate) fn job(save: &SaveFile, record: &[Field]) -> Option<Job> {
+    let text = |name| save.value(record, name).and_then(string);
+    let Some(&Value::I32(progress)) = save.value(record, "CraftTime") else {
+        return None;
+    };
+
+    Some(Job {
+        item: text("CraftItem")?,
+        last: text("CraftOrig")?,
+        remaining: number(save.value(record, "CraftCount")?)? as u32,
+        progress: progress as f32,
+    })
+}
+
+/// The slots of a vault.
+pub(crate) fn storage(save: &SaveFile, record: &[Field]) -> Option<Storage> {
+    let list = |name| match save.value(record, name) {
+        Some(Value::Array { items, .. }) => Some(items),
+        _ => None,
+    };
+    let (ids, counts) = (list("Items")?, list("Counts")?);
+
+    Some(
+        ids.iter()
+            .zip(counts)
+            .map(|(id, count)| stack(id, count))
+            .collect(),
+    )
 }
 
 /// The content of a slot, `None` if it is empty.
@@ -231,13 +383,24 @@ fn object(save: &SaveFile, record: &[Field]) -> Option<Object> {
         _ => PLANT_HEALTH,
     };
 
+    let name = text("Name")?;
+    let job = Station::of(&name).and_then(|_| job(save, record));
+    let storage = if name == VAULT {
+        storage(save, record)?
+    } else {
+        Storage::new()
+    };
+
     Some(Object {
         id: 0,
+        job,
+        storage,
+        door: None,
         health,
         kind: Kind::Other,
         extent: Area::default(),
         solid: false,
-        name: text("Name")?,
+        name,
         sprite: text("Sprite").filter(|sprite| sprite != UNDEFINED),
         frame,
         position: save.value(record, "Position").and_then(point)?,

@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 
 use glam::{IVec2, Vec2};
 
+use crate::craft::{Job, Storage};
+
 /// Pixels along the side of a tile.
 pub const TILE: f32 = 16.0;
 /// Tiles along the side of a land.
@@ -75,6 +77,10 @@ impl Area {
         self.min.cmplt(other.max).all() && other.min.cmplt(self.max).all()
     }
 
+    pub fn contains(self, point: Vec2) -> bool {
+        point.cmpge(self.min).all() && point.cmplt(self.max).all()
+    }
+
     /// Zero inside.
     pub fn distance(self, point: Vec2) -> f32 {
         point.distance(point.clamp(self.min, self.max))
@@ -91,6 +97,39 @@ pub enum Kind {
     /// Plants that are walked through.
     Plant,
 }
+
+/// The inside of a building or a dungeon, laid out beside the overworld so that
+/// everything else works in it unchanged.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Room {
+    pub area: Area,
+    /// Where someone coming in stands.
+    pub entry: Vec2,
+    /// Farthest first.
+    pub layers: Vec<Layer>,
+    /// Sprites placed for looks alone, by their origin.
+    pub decor: Vec<(String, Vec2)>,
+}
+
+/// Tiles of one tileset, row by row from the room's corner.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layer {
+    pub tileset: String,
+    pub columns: usize,
+    pub tiles: Vec<u32>,
+}
+
+/// Where using an object leads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Door {
+    /// Into the room with this number.
+    Into(usize),
+    /// Back to where the player came from.
+    Out,
+}
+
+/// Ids of objects in rooms start here; those of a save count up from zero.
+pub const ROOM_OBJECTS: u32 = 1_000_000;
 
 /// Something placed in the world.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +148,12 @@ pub struct Object {
     pub extent: Area,
     /// Whether players cannot walk through it.
     pub solid: bool,
+    /// What a furnace or forge is doing.
+    pub job: Option<Job>,
+    /// What a vault holds; empty for everything else.
+    pub storage: Storage,
+    /// Set for entrances and exits.
+    pub door: Option<Door>,
 }
 
 impl Object {
@@ -124,6 +169,7 @@ pub struct Map {
     tiles: Vec<Tile>,
     bridges: BTreeSet<(i32, i32)>,
     objects: Vec<Object>,
+    rooms: Vec<Room>,
 }
 
 impl Map {
@@ -134,6 +180,7 @@ impl Map {
             tiles: Vec::new(),
             bridges: BTreeSet::new(),
             objects: Vec::new(),
+            rooms: Vec::new(),
         }
     }
 
@@ -149,11 +196,44 @@ impl Map {
             tiles,
             bridges: bridges.iter().map(|&at| cell(at).into()).collect(),
             objects,
+            rooms: Vec::new(),
         })
     }
 
     pub const fn size(&self) -> Vec2 {
         self.size
+    }
+
+    pub fn rooms(&self) -> &[Room] {
+        &self.rooms
+    }
+
+    /// Adds a room and what stands in it. The map grows to hold it.
+    pub fn add_room(&mut self, room: Room, objects: Vec<Object>) {
+        self.size = self.size.max(room.area.max);
+        self.rooms.push(room);
+        self.objects.extend(objects);
+    }
+
+    /// The area a position belongs to: a room, else the overworld.
+    pub fn region(&self, position: Vec2) -> Area {
+        self.rooms
+            .iter()
+            .map(|room| room.area)
+            .find(|area| area.contains(position))
+            .unwrap_or_else(|| Area {
+                min: Vec2::ZERO,
+                max: self.overworld_size(),
+            })
+    }
+
+    /// Without the rooms.
+    pub fn overworld_size(&self) -> Vec2 {
+        if self.tiles.is_empty() {
+            self.size
+        } else {
+            Vec2::splat(MAP_TILES as f32 * TILE)
+        }
     }
 
     pub fn objects(&self) -> &[Object] {
@@ -167,6 +247,10 @@ impl Map {
 
     pub(crate) fn object_mut(&mut self, index: usize) -> &mut Object {
         &mut self.objects[index]
+    }
+
+    pub(crate) fn object_by_id(&mut self, id: u32) -> Option<&mut Object> {
+        self.objects.iter_mut().find(|object| object.id == id)
     }
 
     pub(crate) fn remove(&mut self, id: u32) {
@@ -203,7 +287,8 @@ impl Map {
     }
 
     pub fn walkable(&self, position: Vec2) -> bool {
-        if self.tiles.is_empty() {
+        // Rooms are walled by solid objects, not by their tiles.
+        if self.tiles.is_empty() || self.rooms.iter().any(|room| room.area.contains(position)) {
             return true;
         }
 

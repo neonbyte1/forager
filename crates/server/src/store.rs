@@ -75,8 +75,9 @@ pub fn open_slot(source: &Path, destination: Option<&Path>) -> Result<Slot, Stor
 pub fn check_slot(folder: &Path) -> Result<(), StoreError> {
     let original = read(folder)?;
     let slot = load_slot(&original.game, &original.overworld)?;
-    let world = stocked(slot.map, slot.inventory, slot.drops);
-    let out = written_back(&original, &world, slot.player)?;
+    let player = slot.player;
+    let world = stocked(slot);
+    let out = written_back(&original, &world, player)?;
 
     for (file, save) in [(GAME_FILE, out.game), (OVERWORLD_FILE, out.overworld)] {
         let before = fs::read(folder.join(file))?;

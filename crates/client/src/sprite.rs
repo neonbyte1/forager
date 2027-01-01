@@ -29,6 +29,27 @@ impl Animation {
         draw(texture, corner, scale, flipped, tint);
     }
 
+    /// Draws the first frame turned by `rotation` radians around its origin.
+    pub fn draw_turned(&self, at: Vec2, scale: f32, rotation: f32, flipped: bool) {
+        let texture = &self.frames[0];
+        let corner = placed(self.origin, texture.size(), at, flipped);
+        let pivot = (at * scale).round();
+
+        draw_texture_ex(
+            texture,
+            (corner.x * scale).round(),
+            (corner.y * scale).round(),
+            WHITE,
+            DrawTextureParams {
+                dest_size: Some(texture.size() * scale),
+                flip_x: flipped,
+                rotation,
+                pivot: Some(pivot),
+                ..Default::default()
+            },
+        );
+    }
+
     /// Draws a frame to fill `area`, in screen pixels.
     pub fn draw_stretched(&self, frame: usize, area: Rect, tint: Color) {
         draw_texture_ex(

@@ -9,8 +9,10 @@ use forager_net::{Identity, Link, Reach};
 use forager_protocol::{
     ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange,
 };
-use forager_server::{Hosting, MAX_GUESTS, Server, Slot, Store, furnish, player_body, world_of};
-use forager_sim::{Change, Command, PlayerId, Vec2, World, vec2};
+use forager_server::{
+    Hosting, MAX_GUESTS, Server, Slot, Store, add_rooms, furnish, player_body, world_of,
+};
+use forager_sim::{Change, Command, Object, PlayerId, Vec2, World, vec2};
 
 /// How far from the first local player the second appears.
 const SECOND_PLAYER_OFFSET: Vec2 = vec2(12.0, 0.0);
@@ -40,6 +42,13 @@ pub enum Game {
     },
 }
 
+/// Something that happened to an object, for the eyes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hit {
+    Struck(u32),
+    Broke(u32),
+}
+
 /// A player as it should be drawn.
 pub struct Shown {
     pub number: u32,
@@ -48,6 +57,9 @@ pub struct Shown {
     pub walking: bool,
     /// Whether this machine controls it.
     pub local: bool,
+    /// Seconds left of its swing, and the direction.
+    pub swing_left: f32,
+    pub swing_angle: f32,
 }
 
 struct Remote {
@@ -76,7 +88,7 @@ enum Role {
 pub struct Session {
     role: Role,
     /// Objects hit since they were last asked for.
-    struck: Vec<u32>,
+    hits: Vec<Hit>,
     store: Option<Store>,
     /// Seconds since the world was last written.
     unsaved: f32,
@@ -124,7 +136,7 @@ impl Session {
 
         Ok(Self {
             role,
-            struck: Vec::new(),
+            hits: Vec::new(),
             store,
             unsaved: 0.0,
             save_failed: false,
@@ -136,10 +148,12 @@ impl Session {
         self.unsaved = 0.0;
 
         if let (Some(store), Role::Owner { server, local, .. }) = (&mut self.store, &self.role)
-            && let Some(player) = local.first().and_then(|&id| server.world().player(id))
+            && let Some(position) = local
+                .first()
+                .and_then(|&id| server.world().position_outside(id))
         {
             // The first player on this machine is the one of the save.
-            store.save(server.world(), player.position)?;
+            store.save(server.world(), position)?;
         }
 
         Ok(())
@@ -152,8 +166,46 @@ impl Session {
         }
     }
 
-    pub fn take_struck(&mut self) -> Vec<u32> {
-        std::mem::take(&mut self.struck)
+    pub fn take_hits(&mut self) -> Vec<Hit> {
+        std::mem::take(&mut self.hits)
+    }
+
+    /// Has the local player `index` use a door or dig spot.
+    pub fn use_object(&mut self, index: usize, object: u32) {
+        match &mut self.role {
+            Role::Owner { server, local, .. } => {
+                if let Some(&id) = local.get(index) {
+                    server.use_object(id, object);
+                }
+            }
+            Role::Guest { link, .. } => link.send(&ClientMessage::Use { object }),
+        }
+    }
+
+    /// Asks for items to be crafted at a station by the local player `index`.
+    pub fn order(&mut self, index: usize, station: u32, item: &str, amount: u32) {
+        match &mut self.role {
+            Role::Owner { server, local, .. } => {
+                if let Some(&id) = local.get(index) {
+                    server.order(id, station, item, amount);
+                }
+            }
+            Role::Guest { link, .. } => link.send(&ClientMessage::Order {
+                station,
+                item: item.to_owned(),
+                amount,
+            }),
+        }
+    }
+
+    /// What a swing towards `aim` by the local player `index` would hit.
+    pub fn aimed_at(&self, index: usize, aim: Vec2) -> Option<&Object> {
+        let (server, id) = match &self.role {
+            Role::Owner { server, local, .. } => (server, *local.get(index)?),
+            Role::Guest { prediction, me, .. } => (prediction, *me),
+        };
+
+        server.world().aimed_at(id, aim)
     }
 
     /// How many players are controlled from this machine.
@@ -217,7 +269,7 @@ impl Session {
                 let ticks = server.advance(elapsed);
                 let changes = server.take_changes();
 
-                self.struck.extend(changes.iter().filter_map(struck));
+                self.hits.extend(changes.iter().filter_map(hit));
 
                 if let Some(hosting) = hosting {
                     hosting.send_changes(server, &changes);
@@ -252,7 +304,7 @@ impl Session {
                         ServerMessage::State(states) => states,
                         ServerMessage::Changes(changes) => {
                             for change in changes.into_iter().filter_map(WireChange::into_change) {
-                                self.struck.extend(struck(&change));
+                                self.hits.extend(hit(&change));
                                 prediction.apply(change);
                             }
 
@@ -308,6 +360,8 @@ impl Session {
                         facing_left: player.facing_left,
                         walking: player.walking,
                         local: local.contains(&id),
+                        swing_left: player.swing.left,
+                        swing_angle: player.swing.angle,
                     })
                 })
                 .collect(),
@@ -328,6 +382,8 @@ impl Session {
                         facing_left: player.facing_left,
                         walking: player.walking,
                         local: true,
+                        swing_left: player.swing.left,
+                        swing_angle: player.swing.angle,
                     })
                 });
 
@@ -340,6 +396,8 @@ impl Session {
                         facing_left: remote.state.facing_left,
                         walking: remote.state.walking,
                         local: false,
+                        swing_left: remote.state.swing_left,
+                        swing_angle: remote.state.swing_angle,
                     })
                     .chain(mine.flatten())
                     .collect()
@@ -370,9 +428,10 @@ fn local_spawns(start: Vec2) -> [Vec2; 2] {
 }
 
 /// The object a change says was hit.
-const fn struck(change: &Change) -> Option<u32> {
+const fn hit(change: &Change) -> Option<Hit> {
     match *change {
-        Change::Struck(id) => Some(id),
+        Change::Struck(id) => Some(Hit::Struck(id)),
+        Change::Removed(id) => Some(Hit::Broke(id)),
         _ => None,
     }
 }
@@ -401,6 +460,7 @@ fn join(code: &str, reach: Reach, game: GameId, assets: &Assets) -> Result<Role>
         .ok_or_else(|| anyhow!("the host sent a broken world"))?;
 
     furnish(world.map_mut(), assets);
+    add_rooms(world.map_mut(), assets);
     world.set_body(player_body(assets));
 
     let mut prediction = Server::mirror(world);
