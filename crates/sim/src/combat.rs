@@ -25,6 +25,7 @@ mod bestiary;
 mod casters;
 mod elements;
 mod life;
+mod overlords;
 pub(crate) mod path;
 mod reap;
 mod shots;
@@ -359,11 +360,14 @@ impl World {
         let mut enemy = Enemy::new(species, self.next_object, position);
 
         self.next_object += 1;
+        enemy.mind.deaths_at = self.arena.deaths;
 
         if let Some(prototype) = self.prototypes.get(species.object_name()) {
             enemy.extent = prototype.extent;
         }
 
+        enemy.extent.min *= species.scale();
+        enemy.extent.max *= species.scale();
         self.reshape(&mut enemy);
 
         enemy
@@ -374,9 +378,27 @@ impl World {
         let Some(silhouette) = self.silhouettes.get(enemy.species.pose_sprite(enemy.pose)) else {
             return;
         };
+        let scale = enemy.species.scale();
 
         enemy.extent = silhouette.extent;
+        enemy.extent.min *= scale;
+        enemy.extent.max *= scale;
         enemy.silhouette = (!silhouette.masks.is_empty()).then(|| silhouette.clone());
+    }
+
+    /// Calls up a boss where the player who used its sigil stands, which only
+    /// works outdoors.
+    pub(crate) fn summon_overlord(&mut self, species: Species, at: Vec2) -> bool {
+        if !self.outdoors(at) || self.map.tiles().is_empty() {
+            return false;
+        }
+
+        let mut enemy = self.enemy_at(species, at);
+
+        self.spawned_anew(&mut enemy);
+        self.arena.scene.enemies.push(enemy);
+
+        true
     }
 
     /// What the game rolls when an enemy is created.
@@ -445,6 +467,44 @@ impl World {
         }
     }
 
+    /// The bosses of sigils, with the deaths each still puts up with.
+    pub fn boss_lives(&self) -> impl Iterator<Item = (Species, u32)> {
+        let deaths = self.arena.deaths;
+
+        self.enemies()
+            .iter()
+            .filter(|enemy| enemy.species.is_overlord())
+            .map(move |enemy| {
+                let left = ai::DEATHS_ENDURED.saturating_sub(enemy.mind.seen(deaths));
+
+                (enemy.species, left)
+            })
+    }
+
+    /// Tells a boss of a save how many deaths it has seen; one that saw too many
+    /// is gone.
+    pub fn set_boss_deaths(&mut self, id: u32, endured: u32) {
+        self.arena
+            .scene
+            .enemies
+            .retain(|enemy| enemy.id != id || endured < ai::DEATHS_ENDURED);
+
+        if let Some(enemy) = self
+            .arena
+            .scene
+            .enemies
+            .iter_mut()
+            .find(|enemy| enemy.id == id)
+        {
+            enemy.mind.endured = endured;
+        }
+    }
+
+    /// What `DeathCount` was when a boss came, for a save that held `loaded`.
+    pub fn deaths_before(enemy: &Enemy, loaded: u32) -> u32 {
+        (loaded + enemy.mind.deaths_at).saturating_sub(enemy.mind.endured)
+    }
+
     /// How often the players died since the world was loaded.
     pub const fn deaths(&self) -> u32 {
         self.arena.deaths
@@ -494,8 +554,10 @@ impl World {
     /// greedy shake coins loose. Natural spikes cannot be harmed.
     pub(crate) fn strike_foe(&mut self, index: usize, amount: f32, blow: Blow) {
         let enemy = &self.arena.scene.enemies[index];
+        // A crystal still in the air is out of reach.
+        let flying = enemy.species == Species::ToxicCrystal && enemy.mind.stage == ai::Stage::Jump;
 
-        if enemy.species.unbreakable() || !enemy.alive() {
+        if enemy.species.unbreakable() || flying || !enemy.alive() {
             return;
         }
 

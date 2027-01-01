@@ -21,6 +21,12 @@ pub enum Species {
     WizrobBoss,
     FloatingSkull,
     DemonBoss,
+    SlimeKing,
+    SkeletonKing,
+    DarkBeet,
+    ToxicGuardian,
+    /// What the toxic guardian leaves lying, which bursts unless broken in time.
+    ToxicCrystal,
 }
 
 /// The numbers of a kind.
@@ -48,6 +54,8 @@ const fn stats(health: f32, damage: u8, cooldown: (u32, u32), experience: (f32, 
 pub(crate) const BIG_HEALTH: f32 = 30.0;
 pub(crate) const BIG_DAMAGE: u8 = 2;
 pub(crate) const BIG_EXPERIENCE: (u32, u32) = (30, 60);
+/// How much larger than its picture the slime king is.
+const KING_SCALE: f32 = 1.5;
 
 /// An item a kill leaves: how many at least and at most, and whether lighthouses
 /// add to it.
@@ -86,7 +94,7 @@ const LEATHER: &[Roll] = &[unlit("Forager.leather", 1, 2)];
 const SKULL_BONES: &[Roll] = &[unlit("Forager.bone", 4, 8)];
 
 impl Species {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 20] = [
         Self::Slime,
         Self::Boar,
         Self::UndeadBoar,
@@ -102,6 +110,11 @@ impl Species {
         Self::WizrobBoss,
         Self::FloatingSkull,
         Self::DemonBoss,
+        Self::SlimeKing,
+        Self::SkeletonKing,
+        Self::DarkBeet,
+        Self::ToxicGuardian,
+        Self::ToxicCrystal,
     ];
 
     /// The game's object of this kind.
@@ -122,6 +135,11 @@ impl Species {
             Self::WizrobBoss => "objWizrobBoss",
             Self::FloatingSkull => "objFloatingSkull",
             Self::DemonBoss => "objDemonBoss",
+            Self::SlimeKing => "objSlimeKing",
+            Self::SkeletonKing => "objSkeletonKing",
+            Self::DarkBeet => "objDarkBeet",
+            Self::ToxicGuardian => "objToxicGuardian",
+            Self::ToxicCrystal => "objToxicCrystal",
         }
     }
 
@@ -149,6 +167,11 @@ impl Species {
             Self::WizrobBoss => "sprIceWizardBoss",
             Self::FloatingSkull => "sprFloatingSkull",
             Self::DemonBoss => "sprDemonBossWalk",
+            Self::SlimeKing => "sprSlimeKing",
+            Self::SkeletonKing => "sprSkeletonKingIdle",
+            Self::DarkBeet => "sprDarkBeetIdle",
+            Self::ToxicGuardian => "sprToxicGuardianIdle",
+            Self::ToxicCrystal => "sprToxicCrystal",
         }
     }
 
@@ -182,17 +205,42 @@ impl Species {
             Self::WizrobBoss => "Forager.lavender",
             Self::FloatingSkull => "Forager.bottleddeathmoth",
             Self::DemonBoss => "Forager.poop",
+            Self::SlimeKing => "Forager.stone",
+            Self::SkeletonKing => "Forager.flower",
+            Self::DarkBeet => "Forager.crystal",
+            Self::ToxicGuardian => "Forager.demonhorn",
             // No enemy to the game, and never saved.
+            Self::ToxicCrystal => "",
+        }
+    }
+
+    /// How many times its picture's size it is drawn and struck at.
+    pub const fn scale(self) -> f32 {
+        if matches!(self, Self::SlimeKing) {
+            KING_SCALE
+        } else {
+            1.0
         }
     }
 
     pub const fn is_boss(self) -> bool {
-        matches!(self, Self::ThunderBoss | Self::WizrobBoss | Self::DemonBoss)
+        matches!(self, Self::ThunderBoss | Self::WizrobBoss | Self::DemonBoss) || self.is_overlord()
+    }
+
+    /// The bosses a sigil summons.
+    pub const fn is_overlord(self) -> bool {
+        matches!(
+            self,
+            Self::SlimeKing | Self::SkeletonKing | Self::DarkBeet | Self::ToxicGuardian
+        )
     }
 
     /// Ice holds them a tenth as long.
     pub(crate) const fn shrugs_ice(self) -> bool {
-        matches!(self, Self::ThunderBoss | Self::WizrobBoss | Self::DemonBoss)
+        matches!(
+            self,
+            Self::ThunderBoss | Self::WizrobBoss | Self::DemonBoss | Self::SkeletonKing
+        )
     }
 
     /// Neither tool nor blow reaches a natural spike.
@@ -202,7 +250,7 @@ impl Species {
 
     /// The number of tiles of a room's boss, used for its box before `data.win` says.
     pub(crate) const fn fallback_half(self) -> f32 {
-        TILE * 0.5
+        if self.is_overlord() { TILE } else { TILE * 0.5 }
     }
 
     pub(crate) const fn stats(self) -> Stats {
@@ -222,6 +270,11 @@ impl Species {
             Self::WizrobBoss => stats(500.0, 1, (360, 360), (0.5, 1.0)),
             Self::FloatingSkull => stats(24.0, 1, (120, 240), (0.5, 1.0)),
             Self::DemonBoss => stats(700.0, 1, (180, 180), (1.0, 2.0)),
+            Self::SlimeKing => stats(1500.0, 3, (180, 180), (0.5, 1.0)),
+            Self::SkeletonKing => stats(3000.0, 4, (180, 180), (0.5, 1.0)),
+            Self::DarkBeet => stats(5000.0, 5, (360, 360), (0.5, 1.0)),
+            Self::ToxicGuardian => stats(4000.0, 4, (180, 180), (0.5, 1.0)),
+            Self::ToxicCrystal => stats(3.0, 0, (0, 0), (0.0, 0.0)),
         }
     }
 
@@ -243,7 +296,12 @@ impl Species {
             | Self::Spikes
             | Self::ThunderBoss
             | Self::WizrobBoss
-            | Self::DemonBoss => &[],
+            | Self::DemonBoss
+            | Self::SlimeKing
+            | Self::SkeletonKing
+            | Self::DarkBeet
+            | Self::ToxicGuardian
+            | Self::ToxicCrystal => &[],
         }
     }
 }

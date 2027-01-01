@@ -666,3 +666,19 @@ fn a_boar_takes_the_box_and_mask_of_its_picture() {
     assert!(boar.area().contains(corner));
     assert!(!boar.shape().contains(corner));
 }
+
+/// The original finds an enemy by the item that shares its number, and crashes on
+/// a saved boss it cannot find.
+#[test]
+fn a_boss_is_saved_under_the_item_of_its_enemy_number() {
+    for (species, number) in [
+        (Species::SlimeKing, 1),
+        (Species::SkeletonKing, 6),
+        (Species::DarkBeet, 16),
+        (Species::ToxicGuardian, 19),
+    ] {
+        let item = crate::registry::item_number(number).unwrap();
+
+        assert_eq!(species.save_tag(), item.key);
+    }
+}

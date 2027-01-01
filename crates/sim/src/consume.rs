@@ -1,6 +1,7 @@
 //! What can be eaten, drunk or read from the hotbar, and what that does. Values are
 //! those of Forager 4.1.9.
 
+use crate::combat::Species;
 use crate::map::Area;
 use crate::registry::{self, Subtype};
 use crate::stats::{Character, skill};
@@ -69,12 +70,21 @@ const SCROLLS: [(&str, Scroll); 7] = [
     ("Forager.demonscroll", Scroll::Demon),
 ];
 
+/// The sigils and the boss each calls.
+const SIGILS: [(u16, Species); 4] = [
+    (237, Species::SlimeKing),
+    (238, Species::SkeletonKing),
+    (240, Species::DarkBeet),
+    (317, Species::ToxicGuardian),
+];
+
 #[derive(Clone, Copy)]
 enum Effect {
     /// Hearts, energy, and whether it counts as a meal.
     Eat(u8, u8, bool),
     Drink(usize),
     Read(Scroll),
+    Summon(Species),
 }
 
 fn effect(item: &str) -> Option<Effect> {
@@ -105,6 +115,12 @@ fn effect(item: &str) -> Option<Effect> {
             .iter()
             .find(|&&(mineral, _)| mineral == item)
             .map(|&(_, energy)| Effect::Eat(0, energy, false))
+    })
+    .or_else(|| {
+        SIGILS
+            .iter()
+            .find(|&&(sigil, _)| registry::key(sigil) == item)
+            .map(|&(_, boss)| Effect::Summon(boss))
     })
 }
 
@@ -143,7 +159,7 @@ impl World {
                 Effect::Read(Scroll::Sage | Scroll::Builder | Scroll::Demon) | Effect::Drink(_),
             ) => true,
             // The rest turn up things on the ground of the overworld.
-            Some(Effect::Read(_)) => self.outdoors(player.position),
+            Some(Effect::Read(_) | Effect::Summon(_)) => self.outdoors(player.position),
             None => false,
         }
     }
@@ -179,6 +195,9 @@ impl World {
                 }
             }
             Some(Effect::Read(scroll)) => self.read_scroll(scroll, at),
+            Some(Effect::Summon(boss)) => {
+                self.summon_overlord(boss, at);
+            }
             None => {}
         }
 

@@ -4,7 +4,7 @@
 use crate::mask::Shape;
 use glam::Vec2;
 
-use super::ai::Prey;
+use super::ai::{Prey, Stage};
 use super::{Beam, BeamKind, Blow, Enemy, Pose, Shot, ShotKind, Species, victims};
 use crate::map::Area;
 use crate::{Object, PlayerId, World, vec2};
@@ -554,6 +554,29 @@ impl World {
             let below = enemy.position + vec2(0.0, DEMON_MOUTH.y);
 
             self.summon(Species::Demon, below, enemy.zone);
+        }
+    }
+
+    /// Lies until its time is up, then bursts.
+    pub(super) fn crystal(&mut self, enemy: &mut Enemy) {
+        if Self::land_crystal(enemy) || enemy.mind.clock <= enemy.mind.left {
+            return;
+        }
+
+        enemy.mind.stage = Stage::Attack;
+        // It goes to pieces as a rock does, and bursts.
+
+        let shards = self.rng.range(6, 10);
+        let offset = self.rng.between(-35.0, 35.0);
+
+        for number in 0..=shards {
+            let degrees =
+                360.0 * number as f32 / shards as f32 + offset + self.rng.between(-3.0, 3.0);
+
+            self.arena
+                .scene
+                .shots
+                .push(Shot::toxin(enemy.position, degrees.to_radians()));
         }
     }
 }

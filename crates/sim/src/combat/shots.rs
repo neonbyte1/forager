@@ -5,7 +5,7 @@ use crate::map::Kind;
 use crate::mask::Shape;
 use glam::Vec2;
 
-use super::{Blow, Impact, Species, Weapon, victims};
+use super::{Blow, Impact, Species, Weapon, ai, victims};
 use crate::vitals::buff;
 use crate::{Object, PlayerId, RAINBOW, World, gather};
 
@@ -62,7 +62,17 @@ const ARROW_COINS: [u32; 7] = [1, 1, 1, 1, 2, 2, 3];
 const SLUDGE: u32 = 35;
 const LUCKY_SLUDGE: u32 = 60;
 const TOXIC_SLUDGE: &str = "Forager.toxicsludge";
+const BEET_SPEED: f32 = 3.0;
+const BEET_HEARTS: u8 = 5;
+const TOXIN_SPEED: f32 = 3.0;
+const TOXIN_HEARTS: u8 = 2;
 const SKULL_HEARTS: u8 = 1;
+const BONE_SPEED: f32 = 1.0;
+const BONE_ACCELERATION: f32 = 0.15;
+const BONE_OUT_TICKS: u32 = 300;
+const BONE_HEARTS: u8 = 4;
+/// Ticks until the skeleton king throws again after a catch.
+const BONE_REST: (u32, u32) = (360, 720);
 const CHAIN_LINKS: u8 = 7;
 const CRITTERS: [&str; 4] = ["objButterfly", "objBeetle", "objDeathMoth", "objTorchBug"];
 
@@ -74,18 +84,27 @@ pub enum ShotKind {
     IceBolt,
     Fireball,
     Venom,
+    /// The dark beet's.
+    Beet,
+    /// The toxic guardian's.
+    Toxin,
+    /// The skeleton king's.
+    Boomerang,
     /// A ballista's, which only enemies stop, and the nuclear one's.
     Siege,
     NuclearSiege,
 }
 
 impl ShotKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Arrow,
         Self::BoneArrow,
         Self::IceBolt,
         Self::Fireball,
         Self::Venom,
+        Self::Beet,
+        Self::Toxin,
+        Self::Boomerang,
         Self::Siege,
         Self::NuclearSiege,
     ];
@@ -175,6 +194,30 @@ impl Shot {
 
         Self::hostile(ShotKind::Fireball, position, velocity, SKULL_HEARTS)
     }
+
+    pub(super) fn beet(position: Vec2, turn: f32) -> Self {
+        let velocity = Vec2::from_angle(turn) * BEET_SPEED;
+
+        Self::hostile(ShotKind::Beet, position, velocity, BEET_HEARTS)
+    }
+
+    pub(super) fn toxin(position: Vec2, turn: f32) -> Self {
+        let velocity = Vec2::from_angle(turn) * TOXIN_SPEED;
+
+        Self::hostile(ShotKind::Toxin, position, velocity, TOXIN_HEARTS)
+    }
+
+    pub(super) fn boomerang(position: Vec2, turn: f32, thrower: u32) -> Self {
+        Self {
+            thrower,
+            ..Self::hostile(
+                ShotKind::Boomerang,
+                position,
+                Vec2::from_angle(turn) * BONE_SPEED,
+                BONE_HEARTS,
+            )
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,10 +228,18 @@ pub enum BeamKind {
     Laser,
     /// Around the thunderbound.
     Lightning,
+    /// The toxic guardian's.
+    Toxic,
 }
 
 impl BeamKind {
-    pub const ALL: [Self; 4] = [Self::Thunder, Self::Watcher, Self::Lightning, Self::Laser];
+    pub const ALL: [Self; 5] = [
+        Self::Thunder,
+        Self::Watcher,
+        Self::Lightning,
+        Self::Laser,
+        Self::Toxic,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -437,6 +488,7 @@ impl World {
         shot.age += 1;
 
         match shot.kind {
+            ShotKind::Boomerang => return self.fly_bone(shot),
             ShotKind::Venom => {
                 let speed = (shot.velocity.length() + VENOM_ACCELERATION).min(VENOM_SPEED.1);
 
@@ -496,6 +548,10 @@ impl World {
 
                 false
             }
+            ShotKind::Beet | ShotKind::Toxin => {
+                self.struck_player(shot, at) || self.stopping(at).is_some_and(|object| object.solid)
+            }
+            ShotKind::Boomerang => false,
             ShotKind::Siege | ShotKind::NuclearSiege => self.siege_hits(shot),
         };
         let spent = spent || gone;
@@ -515,6 +571,17 @@ impl World {
         let damage = self.damage_of(by);
 
         self.damage_enemy(index, damage, Blow::NOBODY);
+
+        true
+    }
+
+    /// Hurts the player a hostile shot touches. Says whether it touched one.
+    fn struck_player(&mut self, shot: &Shot, at: Vec2) -> bool {
+        let Some(id) = self.player_near(at) else {
+            return false;
+        };
+
+        self.hurt_player(id, shot.hearts);
 
         true
     }
@@ -806,6 +873,70 @@ impl World {
         for id in met {
             self.envenom(id);
         }
+    }
+
+    /// The skeleton king's bone flies out ever faster, then comes back to him.
+    fn fly_bone(&mut self, shot: &mut Shot) -> bool {
+        let Some(king) = self
+            .arena
+            .scene
+            .enemies
+            .iter()
+            .position(|enemy| enemy.id == shot.thrower && enemy.alive())
+        else {
+            return false;
+        };
+        let home = self.arena.scene.enemies[king].position;
+        let from = shot.position;
+        let speed = shot.velocity.length();
+        let outside = from.cmplt(Vec2::ZERO).any() || from.cmpgt(self.map.size()).any();
+        let mut returning = shot.age > BONE_OUT_TICKS;
+
+        if !returning && outside {
+            shot.age = BONE_OUT_TICKS + 1;
+            returning = true;
+        }
+
+        if returning {
+            if shot.age == BONE_OUT_TICKS + 1 {
+                shot.struck.clear();
+            }
+
+            shot.velocity = (home - from).normalize_or_zero() * speed;
+        } else {
+            shot.velocity = shot.velocity.normalize_or_zero() * (speed + BONE_ACCELERATION);
+        }
+
+        shot.position += shot.velocity;
+
+        let hit: Vec<PlayerId> = self
+            .players
+            .iter()
+            .filter(|(_, player)| player.fighter.dead == 0)
+            .filter(|(_, player)| ai::crosses(self.body.at(player.position), from, shot.position))
+            .map(|(&id, _)| id)
+            .collect();
+
+        for id in hit {
+            // Players are told apart from objects by what is past any object id.
+            let mark = u32::MAX - id.number();
+
+            if !shot.struck.contains(&mark) && self.hurt_player(id, shot.hearts) {
+                shot.struck.push(mark);
+            }
+        }
+
+        let caught = returning && from.distance(home) <= speed.max(HIT_SLACK);
+
+        if caught {
+            let rest = self.rng.range(BONE_REST.0, BONE_REST.1);
+            let mind = &mut self.arena.scene.enemies[king].mind;
+
+            mind.struck = true;
+            mind.rest = rest;
+        }
+
+        !caught
     }
 }
 

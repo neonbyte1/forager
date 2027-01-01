@@ -9,7 +9,7 @@ use glam::Vec2;
 use super::shots::{self, Owner};
 use super::{Beam, BeamKind, Blow, Impact, Shot, ShotKind, Species, Weapon};
 use crate::gear::Tool;
-use crate::map::{Area, cell};
+use crate::map::Area;
 use crate::stats::skill;
 use crate::vitals::buff;
 use crate::{Command, PlayerId, TILE, World, gather, registry, vec2};
@@ -793,23 +793,5 @@ impl World {
             Owner::Player(id),
             Blow::of(id),
         );
-    }
-
-    /// Whether something could be set down at a place outdoors.
-    fn open_ground(&self, at: Vec2) -> bool {
-        self.map.walkable(at)
-            && !self.map.objects().iter().any(|object| {
-                (object.solid || object.structure.is_some() || gather::breakable(object))
-                    && (object.shape().contains(at) || cell(object.position) == cell(at))
-            })
-    }
-
-    /// An enemy that climbs out of the ground and stays when day comes.
-    fn raise(&mut self, species: Species, at: Vec2, big: bool) {
-        let mut enemy = self.enemy_at(species, at);
-
-        enemy.big = big;
-        self.spawned_anew(&mut enemy);
-        self.arena.scene.enemies.push(enemy);
     }
 }

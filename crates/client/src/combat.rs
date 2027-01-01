@@ -76,7 +76,7 @@ const fn moves(species: Species) -> (Option<&'static str>, Option<&'static str>)
 const fn beam_color(kind: BeamKind) -> Color {
     match kind {
         BeamKind::Thunder => THUNDER,
-        BeamKind::Watcher => WATCHER,
+        BeamKind::Watcher | BeamKind::Toxic => WATCHER,
         BeamKind::Lightning => LIGHTNING,
         BeamKind::Laser => LASER,
     }
@@ -208,6 +208,9 @@ impl Combat {
             let sprite = match shot.kind {
                 ShotKind::Arrow
                 | ShotKind::BoneArrow
+                | ShotKind::Beet
+                | ShotKind::Toxin
+                | ShotKind::Boomerang
                 | ShotKind::Siege
                 | ShotKind::NuclearSiege => &self.arrow,
                 ShotKind::IceBolt => &self.ice,

@@ -9,13 +9,17 @@ use super::{Blow, Enemy};
 use crate::gather::COIN;
 use crate::stats::skill;
 use crate::vitals::buff;
-use crate::{World, loot, registry, vec2};
+use crate::{CHEST_SMALL, World, loot, registry, vec2};
 
 const GOLDEN_SWORD: u16 = 122;
 const NUCLEAR_SWORD: u16 = 304;
 /// The pickaxe from which demons leave one more horn.
 const HORN_PICKAXE: u16 = 116;
 const SLUDGE_ITEMS: [u16; 2] = [311, 312];
+const LEGENDARY_GEM: u16 = 213;
+const GEMS: [u16; 4] = [31, 32, 33, 34];
+const STAR_FRAGMENT: u16 = 211;
+const TOXIC_SLUDGE: u16 = 312;
 /// What the boss of the thunder spirits and of the wizrobs pick their piles from.
 const THUNDER_PICKS: [u16; 6] = [89, 28, 28, 39, 24, 28];
 const WIZROB_PICKS: [u16; 5] = [27, 34, 31, 33, 32];
@@ -30,6 +34,15 @@ const KILL_ENERGY: f32 = 0.1;
 const OBELISK_EXPERIENCE: f32 = 1.5;
 /// How far apart the stacks of a pile fall.
 const SCATTER: u32 = 12;
+const SKULL_SPRITE: &str = "sprTreasureChestSkull";
+const OVERLORD_CHESTS: [Vec2; 4] = [
+    vec2(-16.0, -16.0),
+    vec2(-16.0, 16.0),
+    vec2(16.0, -16.0),
+    vec2(16.0, 16.0),
+];
+/// Bosses of sigils keep their loot this far from the world's edge.
+const OVERLORD_EDGE: f32 = 48.0;
 
 /// The seal the chest of a dungeon's boss holds.
 const fn seal_of(species: Species) -> Option<u16> {
@@ -114,6 +127,11 @@ impl World {
                 self.reward_chest(middle, registry::key(seal));
             }
         }
+
+        // In the Void bosses leave their drops but no chests.
+        if enemy.species.is_overlord() {
+            self.overlord_chests(enemy.position);
+        }
     }
 
     /// A boss takes the others in its room with it.
@@ -132,6 +150,15 @@ impl World {
 
             !inside
         });
+    }
+
+    fn overlord_chests(&mut self, at: Vec2) {
+        let size = self.map.overworld_size();
+        let at = at.clamp(Vec2::splat(OVERLORD_EDGE), size - OVERLORD_EDGE);
+
+        for offset in OVERLORD_CHESTS {
+            self.spawn_marked(CHEST_SMALL, at + offset, SKULL_SPRITE);
+        }
     }
 
     /// A stack as the amulet, lighthouses and luck make it.
@@ -237,7 +264,48 @@ impl World {
             }
             Species::ThunderBoss => self.pile(THUNDER_PILE, &THUNDER_PICKS, stacks),
             Species::WizrobBoss => self.pile(WIZROB_PILE, &WIZROB_PICKS, stacks),
+            Species::SlimeKing => {
+                let count = self.overlord_count((3, 4), at);
+
+                stacks.push(("Forager.jelly", count * 5));
+                Self::gems(count, 1, stacks);
+            }
+            Species::SkeletonKing => {
+                let count = self.overlord_count((1, 2), at);
+
+                stacks.push(("Forager.greatskull", count * 3));
+                Self::gems(count, 3, stacks);
+            }
+            Species::DarkBeet => {
+                let count = self.overlord_count((4, 6), at);
+
+                stacks.push((registry::key(STAR_FRAGMENT), count * 2));
+                Self::gems(count, 5, stacks);
+            }
+            Species::ToxicGuardian => {
+                let count = self.overlord_count((4, 6), at);
+                let sludge = self.rng.range(3, 6) + 20;
+
+                stacks.push((registry::key(TOXIC_SLUDGE), sludge));
+                Self::gems(count, 0, stacks);
+            }
             _ => {}
+        }
+    }
+
+    fn overlord_count(&mut self, (low, high): (u32, u32), at: Vec2) -> u32 {
+        let count = self.rng.range(low, high);
+
+        self.yields(count, at, true)
+    }
+
+    fn gems(count: u32, legendary: u32, stacks: &mut Vec<(&'static str, u32)>) {
+        for gem in GEMS {
+            stacks.push((registry::key(gem), count));
+        }
+
+        if legendary > 0 {
+            stacks.push((registry::key(LEGENDARY_GEM), legendary));
         }
     }
 

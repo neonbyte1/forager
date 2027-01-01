@@ -24,7 +24,7 @@ const ENEMIES: [Species; 4] = [
 ];
 
 /// Of what can turn up, what no other list names: scrolls, boons and enemies.
-const SPAWNABLE: [&str; 40] = [
+const SPAWNABLE: [&str; 45] = [
     CHEST,
     CHEST_SMALL,
     crate::MUSHROOM,
@@ -66,6 +66,11 @@ const SPAWNABLE: [&str; 40] = [
     Species::WizrobBoss.object_name(),
     Species::FloatingSkull.object_name(),
     Species::DemonBoss.object_name(),
+    Species::SlimeKing.object_name(),
+    Species::SkeletonKing.object_name(),
+    Species::DarkBeet.object_name(),
+    Species::ToxicGuardian.object_name(),
+    Species::ToxicCrystal.object_name(),
 ];
 
 /// What lands are laid out with, and what turns up by itself.
@@ -180,6 +185,13 @@ impl World {
     /// Places a fresh object, as a change a mirror can take over.
     pub(crate) fn spawn(&mut self, name: &str, position: Vec2, frame: u8) {
         self.spawn_with(name, position, frame, |_| {});
+    }
+
+    /// As [`World::spawn`], for a chest that shows another picture than usual.
+    pub(crate) fn spawn_marked(&mut self, name: &str, position: Vec2, sprite: &str) {
+        self.spawn_with(name, position, 0, |object| {
+            object.sprite = Some(sprite.to_owned());
+        });
     }
 
     /// Takes over an object spawned in the world this one mirrors.

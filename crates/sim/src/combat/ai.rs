@@ -23,6 +23,8 @@ const BOSS_THAW: u16 = 10;
 /// Ticks a skeleton takes to climb out of the ground: its picture's fourteen frames.
 const SKELETON_RISING: u32 = 56;
 const HARD_COOLDOWN: f32 = 0.75;
+/// Deaths after which the bosses of sigils go.
+pub(super) const DEATHS_ENDURED: u32 = 5;
 /// Percent of blows that make the demon boss and the skeleton king answer at once.
 const PROVOKED_PERCENT: u32 = 20;
 
@@ -42,6 +44,13 @@ pub(super) enum Target {
     None,
     Player(PlayerId),
     Structure(u32),
+}
+
+impl Mind {
+    /// The deaths a boss has seen by now.
+    pub(super) const fn seen(&self, deaths: u32) -> u32 {
+        self.endured + deaths.saturating_sub(self.deaths_at)
+    }
 }
 
 /// What an enemy remembers between ticks.
@@ -66,6 +75,10 @@ pub(super) struct Mind {
     pub third: u32,
     /// The dark beet's burrow, volley and stream.
     pub timers: [u32; 3],
+    /// Deaths a saved boss had already seen when it was loaded.
+    pub endured: u32,
+    /// Which of the dark beet's four lines it says next.
+    pub line: u8,
     pub velocity: Vec2,
     /// The speed it wishes for while it has nothing to do.
     pub wander: Vec2,
@@ -90,6 +103,10 @@ pub(super) struct Mind {
     pub rising: u32,
     /// How far through a jump of sixty parts it is.
     pub progress: f32,
+    /// Shots left and ticks to the next of the dark beet's volley and stream.
+    pub volleys: [(u32, u32); 2],
+    /// The deaths counted when a sigil summoned it.
+    pub deaths_at: u32,
 }
 
 impl Mind {
@@ -160,16 +177,18 @@ impl World {
         // Whoever is summoned meanwhile lands in the emptied list.
         let mut enemies = std::mem::take(&mut self.arena.scene.enemies);
         let day = !self.clock.is_night();
+        let deaths = self.arena.deaths;
 
         enemies.retain_mut(|enemy| {
             if !enemy.alive() {
                 return true;
             }
 
+            let leaves = enemy.species.is_overlord() && enemy.mind.seen(deaths) >= DEATHS_ENDURED;
             // Skeletons of the night go back into the ground.
             let buried = day && !enemy.mind.survives_day;
 
-            if buried {
+            if leaves || buried {
                 return false;
             }
 
@@ -180,7 +199,8 @@ impl World {
                 self.reshape(enemy);
             }
 
-            true
+            // A crystal that burst is gone without anybody having killed it.
+            !(enemy.species == Species::ToxicCrystal && enemy.mind.stage == Stage::Attack)
         });
 
         enemies.append(&mut self.arena.scene.enemies);
@@ -197,7 +217,7 @@ impl World {
         }
 
         let (slow, fast) = match enemy.species {
-            Species::Slime => (0.8, 1.0),
+            Species::Slime | Species::SlimeKing => (0.8, 1.0),
             Species::Boar => (0.3, 0.5),
             Species::UndeadBoar => (0.4, 0.8),
             Species::Skeleton if enemy.big => (0.1, 0.2),
@@ -212,6 +232,7 @@ impl World {
             Species::Wizrob | Species::FloatingSkull => cooldown / 2,
             Species::WizrobBoss => cooldown,
             Species::DemonBoss => super::casters::FIRST_YELL,
+            Species::SkeletonKing => super::overlords::FIRST_THROW,
             _ => 0,
         };
         let mind = &mut enemy.mind;
@@ -225,8 +246,17 @@ impl World {
             mind.rising = SKELETON_RISING;
         }
 
-        if enemy.species == Species::ThunderBoss {
-            mind.left = cooldown / 2
+        match enemy.species {
+            Species::ThunderBoss => mind.left = cooldown / 2,
+            Species::SlimeKing => mind.left = self.rng.range(15, 30),
+            Species::DarkBeet => {
+                mind.timers = [cooldown * 3 / 2, cooldown, cooldown * 2];
+            }
+            Species::SkeletonKing => {
+                mind.third = self.rng.range(600, 900);
+                mind.struck = true;
+            }
+            _ => {}
         }
     }
 
@@ -287,6 +317,11 @@ impl World {
             Species::WizrobBoss => self.wizrob_boss(enemy, prey),
             Species::FloatingSkull => self.skull(enemy, prey),
             Species::DemonBoss => self.demon_boss(enemy, prey),
+            Species::SlimeKing => self.slime_king(enemy, prey),
+            Species::SkeletonKing => self.skeleton_king(enemy, prey),
+            Species::DarkBeet => self.dark_beet(enemy, prey),
+            Species::ToxicGuardian => self.guardian(enemy, prey),
+            Species::ToxicCrystal => self.crystal(enemy),
             Species::Spikes => {}
         }
     }
@@ -331,7 +366,12 @@ impl World {
     /// What a blow makes of an enemy besides hurting it.
     pub(super) fn provoke(&mut self, index: usize) {
         let enemy = &mut self.arena.scene.enemies[index];
-        let answers = enemy.species == Species::DemonBoss;
+        let answers = match enemy.species {
+            Species::DemonBoss => true,
+            // Only while he holds his bone.
+            Species::SkeletonKing => enemy.mind.struck,
+            _ => false,
+        };
 
         if answers && self.rng.percent(PROVOKED_PERCENT) {
             enemy.mind.rest = 1;
