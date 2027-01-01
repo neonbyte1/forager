@@ -250,6 +250,16 @@ impl World {
             });
         }
 
+        let fox = self
+            .map
+            .objects()
+            .iter()
+            .any(|object| object.id == id && object.name == super::foxmage::FOXMAGE);
+
+        if fox {
+            self.dab(id);
+        }
+
         for &reward in outcome.rewards {
             match reward {
                 Reward::Chest {

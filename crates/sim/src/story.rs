@@ -17,6 +17,7 @@ pub use self::talk::{GHOST_SIGHT, HOP_FROG, TRIVIA_LAST_ROUND};
 mod barks;
 mod collecting;
 mod feats;
+mod foxmage;
 mod props;
 mod rooms;
 mod talk;
@@ -85,6 +86,7 @@ pub(crate) struct Story {
     /// Whether nobody was hurt since a dungeon was entered.
     unscarred: bool,
     barks: barks::Barks,
+    foxes: BTreeMap<u32, foxmage::Habit>,
 }
 
 impl World {
@@ -195,6 +197,7 @@ impl World {
     pub(crate) fn tell_story(&mut self) {
         self.story.playtime = self.story.playtime.saturating_add(1);
         self.run_rooms();
+        self.run_foxes();
         self.run_barks();
         self.run_feats();
         self.run_finish();

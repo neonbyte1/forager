@@ -287,6 +287,35 @@ fn a_bookcase_is_read_once_and_the_books_rest_for_five_minutes() {
 }
 
 #[test]
+fn the_fox_mage_dabs_and_drops_for_whoever_stays_by() {
+    let (mut world, id) = world(vec![object(0, "objFoxmage", AT + vec2(30.0, 0.0))]);
+
+    for _ in 0..8 * 60 - 1 {
+        tick(&mut world);
+    }
+
+    assert!(world.drops().is_empty());
+    tick(&mut world);
+    assert_eq!(world.drops()[0].item, "Forager.poop");
+    assert_eq!(
+        world.map().objects()[0].sprite.as_deref(),
+        Some("sprFoxmageDab")
+    );
+
+    // Far away her patience starts over.
+    world.place(id, AT + vec2(300.0, 0.0));
+
+    for _ in 0..90 * 60 {
+        tick(&mut world);
+    }
+
+    assert_eq!(
+        world.map().objects()[0].sprite.as_deref(),
+        Some("sprFoxmage")
+    );
+}
+
+#[test]
 fn only_the_obliterator_breaks_bookcases() {
     let (mut world, _) = world(vec![object(0, "objBookcase", AT)]);
 
