@@ -28,6 +28,7 @@ use crate::marks::{Looks, Marks};
 use crate::pinned;
 use crate::placement::Lens;
 use crate::player_menu::{self, Order, Tab};
+use crate::ranges::Ranges;
 use crate::scenery::Scenery;
 use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
@@ -93,6 +94,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
     };
     let mut hands = Hands::default();
 
+    let mut ranges = Ranges::default();
     // The land sign pointed at, which the camera leans to.
     let mut sign = None;
 
@@ -428,6 +430,14 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         let shaken = Lens { view, scale };
 
+        ranges.draw(
+            &mut gui,
+            (map, &places),
+            screens.placing.as_ref().map(|(placement, _)| placement),
+            shaken,
+            shell.settings.config.text(option::RANGES),
+            elapsed,
+        );
         draw_jobs(&mut gui, &shell.strings, map, shaken);
 
         details.draw_top(&mut gui, shaken);
