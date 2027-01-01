@@ -141,6 +141,7 @@ pub struct Fighter {
     pub draw: u16,
     /// Sits in a minecart, which does the moving.
     pub riding: bool,
+    pub(crate) sleep: Option<crate::sleep::Slumber>,
     /// What each rod holds.
     pub charge: [i32; 4],
     /// Ticks an emptied thunder rod does nothing.
@@ -162,6 +163,7 @@ impl Default for Fighter {
             dead: 0,
             draw: 0,
             riding: false,
+            sleep: None,
             charge: [ROD_START; 4],
             lockout: 0,
             shining: false,

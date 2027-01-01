@@ -801,6 +801,8 @@ pub struct PlayerState {
     pub draw: u16,
     /// Sits in a minecart.
     pub riding: bool,
+    /// Lies in a bed.
+    pub sleeping: bool,
 }
 
 pub fn encode<T: Serialize>(message: &T) -> Result<Vec<u8>, postcard::Error> {

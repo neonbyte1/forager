@@ -29,6 +29,7 @@ pub struct FighterState {
     pub dead: u16,
     pub draw: u16,
     pub riding: bool,
+    pub sleeping: bool,
 }
 
 impl World {
@@ -43,6 +44,8 @@ impl World {
             fighter.dead = state.dead;
             fighter.draw = state.draw;
             fighter.riding = state.riding;
+            // Where the bed is matters to the owner alone.
+            fighter.sleep = state.sleeping.then(Default::default);
         }
     }
 
@@ -54,7 +57,12 @@ impl World {
         };
         let fighter = &mut player.fighter;
 
-        if fighter.dead > 0 || fighter.frozen > 0 || fighter.roll_rest > 0 || fighter.draw > 0 {
+        if fighter.sleep.is_some()
+            || fighter.dead > 0
+            || fighter.frozen > 0
+            || fighter.roll_rest > 0
+            || fighter.draw > 0
+        {
             return;
         }
 

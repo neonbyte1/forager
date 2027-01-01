@@ -42,6 +42,7 @@ pub use crate::puzzle::{
     BRAZIER, CHEST, CHEST_SMALL, CUBE, EYE, ICE, LANTERN_DOWN, MONOLITH, MUSHROOM, PROGRESS,
     RAINBOW, RECEPTOR, SOCKET, STATUE, offered, shows_state, weather_chest,
 };
+pub use crate::sleep::BED;
 pub use crate::sound::Sfx;
 pub use crate::spawn::spawnable;
 pub use crate::stats::Character;
@@ -80,6 +81,7 @@ mod puzzle;
 pub mod registry;
 mod rng;
 mod saving;
+mod sleep;
 mod sound;
 mod spawn;
 mod stats;
@@ -457,6 +459,10 @@ impl World {
         };
         let from = player.position;
 
+        if self.is_asleep(id) {
+            return false;
+        }
+
         let Some(found) = self.map.objects().iter().find(|found| {
             found.id == object
                 && if found.structure.is_some() {
@@ -477,6 +483,12 @@ impl World {
             let target = found.id;
 
             return self.operate(target);
+        }
+
+        if found.name == sleep::BED {
+            let bed = found.clone();
+
+            return self.lie_down(id, &bed);
         }
 
         if found.name == altar::ALTAR {
@@ -605,8 +617,10 @@ impl World {
             let Some(player) = self.players.get_mut(&id) else {
                 continue;
             };
-            let held =
-                player.fighter.frozen > 0 || player.fighter.dead > 0 || player.fighter.riding;
+            let held = player.fighter.frozen > 0
+                || player.fighter.dead > 0
+                || player.fighter.riding
+                || player.fighter.sleep.is_some();
             let command = commands.get(&id).filter(|_| !held);
             let direction = command.map_or(Vec2::ZERO, |command| command.direction);
 
@@ -731,6 +745,7 @@ impl World {
             self.work_stations();
         }
 
+        self.tend_sleepers();
         self.land_drops();
         self.pick_up(commands);
         self.work_droids();

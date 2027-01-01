@@ -91,6 +91,11 @@ impl Clock {
         }
     }
 
+    /// Lets a night slept through pass fast.
+    pub(crate) fn hurry(&mut self) {
+        self.hurried = true;
+    }
+
     /// How far the present part of the day has gone, from 0 to 1.
     pub fn share(self) -> f32 {
         (self.timer as f32 / LENGTHS[usize::from(self.state)] as f32).min(1.0)

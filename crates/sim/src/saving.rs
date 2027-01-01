@@ -17,7 +17,7 @@ impl World {
             return true;
         };
 
-        if alone && !self.outdoors(position) {
+        if self.is_asleep(id) || alone && !self.outdoors(position) {
             return false;
         }
 

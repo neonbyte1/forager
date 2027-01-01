@@ -294,7 +294,7 @@ impl World {
 
         // Nothing stirs while everybody sleeps, and the original keeps only what
         // is on somebody's screen awake.
-        if !self.in_view(enemy.position) {
+        if self.all_asleep() || !self.in_view(enemy.position) {
             return;
         }
 

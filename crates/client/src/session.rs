@@ -668,6 +668,7 @@ impl Session {
                             dead: state.dead,
                             draw: state.draw,
                             riding: state.riding,
+                            sleeping: state.sleeping,
                         },
                     );
 
@@ -676,7 +677,7 @@ impl Session {
                         .world()
                         .player(*me)
                         .map_or(authoritative, |player| player.position);
-                    let target = if *placed && !state.riding {
+                    let target = if *placed && !state.riding && !state.sleeping {
                         corrected(predicted, authoritative, input.direction != Vec2::ZERO)
                     } else {
                         authoritative

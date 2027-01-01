@@ -25,6 +25,7 @@ fn state(number: u32, x: f32) -> PlayerState {
         dead: 0,
         draw: 0,
         riding: false,
+        sleeping: false,
     }
 }
 

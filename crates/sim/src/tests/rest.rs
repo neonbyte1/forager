@@ -1,12 +1,23 @@
 use std::collections::BTreeMap;
 
-use crate::{Leniency, Object, TILE, World, buff, vec2};
+use crate::{BED, Clock, Leniency, Object, PlayerId, TILE, World, buff, vec2};
 
 use super::gathering::{PLAYER_AT, TREE_AT, swing, tick, tree, world};
 
+const NIGHT: u8 = 3;
+const DAY: u8 = 1;
 const BED_ID: u32 = 1;
 const BEET_ID: u32 = 2;
 const BEET_HEALTH: u32 = 6;
+
+fn bed() -> Object {
+    Object {
+        name: BED.to_owned(),
+        structure: Some(32),
+        health: 10.0,
+        ..tree(BED_ID, TREE_AT)
+    }
+}
 
 fn beet() -> Object {
     Object {
@@ -15,6 +26,14 @@ fn beet() -> Object {
         max_health: BEET_HEALTH,
         ..tree(BEET_ID, TREE_AT)
     }
+}
+
+fn at_night(objects: Vec<Object>) -> (World, PlayerId) {
+    let (mut world, id) = world(objects);
+
+    world.set_clock(Clock::new(NIGHT, 0).unwrap());
+
+    (world, id)
 }
 
 fn health(world: &World, object: u32) -> Option<f32> {
@@ -30,6 +49,42 @@ fn idle(world: &mut World, ticks: usize) {
     for _ in 0..ticks {
         tick(world, &BTreeMap::new());
     }
+}
+
+#[test]
+fn a_bed_takes_nobody_by_day() {
+    let (mut world, id) = world(vec![bed()]);
+
+    assert!(!world.use_object(id, BED_ID));
+    assert!(!world.is_asleep(id));
+}
+
+#[test]
+fn a_lone_sleeper_passes_the_night_and_gets_up_where_they_lay_down() {
+    let (mut world, id) = at_night(vec![bed()]);
+
+    assert!(world.use_object(id, BED_ID));
+    assert_eq!(world.player(id).unwrap().position, TREE_AT);
+    assert!(!world.prepare_save(id, true), "nothing is saved in bed");
+
+    // Four minutes of night and dawn go by in a thirty-fifth.
+    idle(&mut world, 420);
+
+    assert_eq!(world.clock().state(), DAY);
+    assert!(!world.is_asleep(id));
+    assert_eq!(world.player(id).unwrap().position, PLAYER_AT);
+    assert!(world.prepare_save(id, true));
+}
+
+#[test]
+fn one_sleeper_among_the_waking_does_not_hurry_the_night() {
+    let (mut world, id) = at_night(vec![bed()]);
+
+    world.join(PLAYER_AT);
+    assert!(world.use_object(id, BED_ID));
+    idle(&mut world, 60);
+
+    assert_eq!((world.clock().state(), world.clock().timer()), (NIGHT, 60));
 }
 
 #[test]

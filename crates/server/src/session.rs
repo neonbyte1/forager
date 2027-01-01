@@ -284,6 +284,7 @@ impl Hosting {
                 dead: player.fighter.dead,
                 draw: player.fighter.draw,
                 riding: player.fighter.riding,
+                sleeping: server.world().is_asleep(id),
                 number: id.number(),
                 x: player.position.x,
                 y: player.position.y,

@@ -203,7 +203,7 @@ impl World {
                 continue;
             }
 
-            let seen = self.in_view(at);
+            let seen = self.in_view(at) && !self.all_asleep();
 
             if is_animal(&name) && name != COW {
                 self.ripen(id, seen);
