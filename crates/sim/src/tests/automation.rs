@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use crate::registry::{self, id};
-use crate::{Change, Dirt, Inventory, Kind, Object, PlayerId, Upkeep, Vec2, World, cell, vec2};
+use crate::{
+    Change, Dirt, Inventory, Kind, Object, Orb, PlayerId, Toolbar, Upkeep, Vec2, World, cell, vec2,
+};
 
 use super::gathering::{TREE_AT, lying, swing, tick, tree, world};
 
@@ -35,6 +37,31 @@ fn building(id: u32, name: &str, number: u8, position: Vec2) -> Object {
     }
 }
 
+fn carry(world: &mut World, items: &[(u16, u32)]) {
+    let mut inventory = Inventory::empty(16);
+
+    for &(item, count) in items {
+        assert!(inventory.add(registry::key(item), count));
+    }
+
+    inventory.coins = world.inventory().coins;
+    world.set_inventory(inventory);
+}
+
+/// Puts one item in hand.
+fn hold(world: &mut World, item: u16, count: u32) {
+    carry(world, &[(item, count)]);
+    world.set_toolbar(Toolbar {
+        gear: Vec::new(),
+        items: vec![registry::key(item).to_owned()],
+        selected: 0,
+    });
+}
+
+fn carried(world: &World, item: u16) -> u32 {
+    world.stock(registry::key(item))
+}
+
 fn first(world: &World) -> &Object {
     &world.map().objects()[0]
 }
@@ -60,6 +87,46 @@ const DRY: Dirt = Dirt {
     irrigated: false,
     frame: 0,
 };
+
+#[test]
+fn a_seed_goes_into_bare_dirt_only_and_within_reach() {
+    let (mut world, id) = world(Vec::new());
+
+    world.set_prototypes(vec![prototype("objWheat", Kind::Plant)]);
+    hold(&mut world, 106, 3);
+
+    press(&mut world, id, BESIDE);
+    assert!(world.map().objects().is_empty(), "no dirt there");
+    assert_eq!(carried(&world, 106), 3);
+
+    world.apply(Change::Dug(cell(vec2(160.0, 100.0)), DRY));
+    press(&mut world, id, vec2(160.0, 100.0));
+    assert!(world.map().objects().is_empty(), "too far");
+
+    world.apply(Change::Dug(cell(BESIDE), DRY));
+    press(&mut world, id, BESIDE);
+    assert_eq!(first(&world).name, "objWheat");
+    assert!(world.grows(first(&world).id));
+    assert_eq!(carried(&world, 106), 2);
+
+    press(&mut world, id, BESIDE);
+    assert_eq!(world.map().objects().len(), 1, "one plant a tile");
+    assert_eq!(carried(&world, 106), 2);
+}
+
+#[test]
+fn bottled_water_wets_dry_dirt_and_leaves_the_bottle() {
+    let (mut world, id) = world(Vec::new());
+    let at = cell(BESIDE);
+
+    hold(&mut world, id::BOTTLED_WATER, 1);
+    world.apply(Change::Dug(at, DRY));
+    press(&mut world, id, BESIDE);
+
+    assert!(world.map().dirt_at(at).unwrap().irrigated);
+    assert_eq!(carried(&world, id::BOTTLED_WATER), 0);
+    assert_eq!(carried(&world, id::BOTTLE), 1);
+}
 
 #[test]
 fn dirt_goes_away_after_two_minutes_unless_something_grows_on_it() {
@@ -123,6 +190,40 @@ fn an_animals_rest_runs_out_twice_as_fast_while_seen() {
 }
 
 #[test]
+fn feed_fills_an_animal_and_is_used_up() {
+    let (mut world, id) = world(vec![thing(0, "objSheep", BESIDE)]);
+
+    hold(&mut world, 87, 2);
+    press(&mut world, id, BESIDE);
+
+    let fiber = lying(&world, registry::key(id::FIBER)) + carried(&world, id::FIBER);
+
+    assert!((4..=8).contains(&fiber), "{fiber}");
+    assert_eq!(carried(&world, 87), 1);
+    assert!(upkeep(&world).pet > 0);
+}
+
+#[test]
+fn a_bottle_takes_milk_from_a_cow_and_a_butterfly_whole() {
+    let (mut world, id) = world(vec![thing(0, "objCow", BESIDE)]);
+
+    hold(&mut world, id::BOTTLE, 2);
+    press(&mut world, id, BESIDE);
+
+    assert_eq!(carried(&world, 61), 1);
+    assert_eq!(carried(&world, id::BOTTLE), 1);
+    assert_eq!(world.map().objects().len(), 1);
+
+    let (mut world, id) = self::world(vec![thing(0, "objButterfly", BESIDE)]);
+
+    hold(&mut world, id::BOTTLE, 1);
+    press(&mut world, id, BESIDE);
+
+    assert_eq!(carried(&world, 14), 1);
+    assert!(world.map().objects().is_empty());
+}
+
+#[test]
 fn a_mining_rod_wears_down_rocks_in_its_radius_only() {
     let mut near = tree(1, vec2(340.0, 300.0));
     let mut far = tree(2, vec2(500.0, 300.0));
@@ -152,6 +253,79 @@ fn a_quarry_counts_up_to_its_rocks() {
 
     idle(&mut world, 5 * SECOND);
     assert!(upkeep(&world).work < crate::QUARRY_START, "starts over");
+}
+
+#[test]
+fn nuclear_machinery_turns_a_furnace_but_not_a_vault() {
+    let (mut world, id) = world(vec![building(0, "objFurnace", 1, BESIDE)]);
+
+    hold(&mut world, id::NUCLEAR_MACHINERY, 2);
+    press(&mut world, id, BESIDE);
+    assert!(upkeep(&world).nuclear);
+    assert_eq!(first(&world).structure, Some(81));
+    assert_eq!(first(&world).sprite.as_deref(), Some("sprNuclearFurnace"));
+    assert_eq!(carried(&world, id::NUCLEAR_MACHINERY), 1);
+
+    press(&mut world, id, BESIDE);
+    assert_eq!(carried(&world, id::NUCLEAR_MACHINERY), 1, "only once");
+
+    let (mut world, id) = self::world(vec![building(0, "objVault", 20, BESIDE)]);
+
+    hold(&mut world, id::NUCLEAR_MACHINERY, 1);
+    press(&mut world, id, BESIDE);
+    assert_eq!(carried(&world, id::NUCLEAR_MACHINERY), 1);
+}
+
+#[test]
+fn a_spirit_orb_is_spent_on_one_offer_and_hearts_stop_at_eighteen() {
+    let (mut world, id) = world(Vec::new());
+    let energy = world.vitals().max_energy;
+
+    carry(&mut world, &[(192, 2)]);
+    world.spend_orb(id, Orb::Stamina);
+    assert_eq!(world.vitals().max_energy, energy + 24.0);
+    assert_eq!(carried(&world, 192), 1);
+
+    let mut vitals = *world.vitals();
+
+    vitals.max_hp = 18;
+    world.set_vitals(vitals);
+    world.spend_orb(id, Orb::Heart);
+    assert_eq!(world.vitals().max_hp, 18);
+    assert_eq!(carried(&world, 192), 1);
+}
+
+#[test]
+fn an_atomic_bomb_falls_and_flattens_what_grows_but_spares_buildings() {
+    let rock = tree(0, vec2(300.0, 100.0));
+    let vault = building(1, "objVault", 20, vec2(200.0, 100.0));
+    let (mut world, id) = world(vec![rock, vault]);
+
+    hold(&mut world, id::ATOMIC_BOMB, 1);
+    tick(&mut world, &swing(id, BESIDE));
+    assert!(world.atomic_bomb().is_some());
+    assert_eq!(world.map().objects().len(), 2);
+
+    idle(&mut world, 2 * SECOND);
+    assert!(world.atomic_bomb().is_none());
+    assert_eq!(world.map().objects().len(), 1);
+    assert_eq!(world.map().objects()[0].name, "objVault");
+}
+
+#[test]
+fn a_dye_colours_and_the_remover_is_kept() {
+    let (mut world, id) = world(vec![thing(0, "objWell", BESIDE)]);
+
+    hold(&mut world, 220, 1);
+    press(&mut world, id, BESIDE);
+    assert!(upkeep(&world).dye.is_some());
+    assert_eq!(carried(&world, 220), 0);
+    assert_eq!(carried(&world, id::BOTTLE), 1);
+
+    hold(&mut world, 231, 1);
+    press(&mut world, id, BESIDE);
+    assert_eq!(upkeep(&world).dye, None);
+    assert_eq!(carried(&world, 231), 1);
 }
 
 #[test]

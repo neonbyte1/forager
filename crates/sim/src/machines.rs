@@ -9,7 +9,7 @@ use crate::gather::{Change, breakable, damage};
 use crate::map::{Kind, ROOM_OBJECTS};
 use crate::registry::{self, id};
 use crate::stats::skill;
-use crate::{TICKS_PER_SECOND, World, loot};
+use crate::{PlayerId, TICKS_PER_SECOND, World, loot};
 
 pub const MINING_ROD: &str = "objMiningRod";
 pub const BALLISTA: &str = "objBallista";
@@ -43,6 +43,21 @@ const DRILL_SECONDS: (u32, u32) = (30, 45);
 const DRILL_HASTE: (f32, f32) = (1.0, 1.15);
 const DRILL_NUCLEAR_HASTE: (f32, f32) = (2.0, 2.3);
 const DRILL_SAND: (u32, u32) = (1, 2);
+/// Structures that turn nuclear and what each becomes, with its picture.
+const NUCLEAR: [(u8, u8, &str); 11] = [
+    (1, 81, "sprNuclearFurnace"),
+    (2, 82, "sprNuclearForge"),
+    (3, 83, "sprNuclearSewingStation"),
+    (4, 84, "sprNuclearMiningRod"),
+    (5, 85, "sprNuclearOffshoreDrill"),
+    (6, 86, "sprNuclearFlowerPress"),
+    (7, 87, "sprNuclearFactory"),
+    (8, 88, "sprNuclearPowerPlant"),
+    (9, 89, "sprBallista"),
+    (30, 90, "sprNuclearCarpentry"),
+    (44, 91, "sprNuclearMasonry"),
+];
+const NUCLEAR_ENERGY: f32 = 0.35;
 
 /// What the miners are about, which saves do not keep.
 #[derive(Clone, Debug, Default)]
@@ -376,10 +391,39 @@ impl World {
         }
     }
 
+    /// Makes a structure another one with a look of its own.
+    fn transform(&mut self, id: u32, structure: u8, sprite: &str) {
+        if let Some(object) = self.map.object_by_id(id) {
+            object.structure = Some(structure);
+        }
+
+        self.dress(id, sprite.to_owned());
+    }
+
     pub(crate) fn dress(&mut self, id: u32, sprite: String) {
         if let Some(object) = self.map.object_by_id(id) {
             object.sprite = Some(sprite.clone());
             self.changes.push(Change::Dressed(id, sprite));
         }
+    }
+
+    /// Nuclear machinery on a structure that can take it.
+    pub(crate) fn upgrade(&mut self, player: PlayerId, target: u32) -> bool {
+        let Some(object) = self.map.objects().iter().find(|object| object.id == target) else {
+            return false;
+        };
+        let Some(&(_, becomes, sprite)) = NUCLEAR
+            .iter()
+            .find(|&&(from, ..)| object.structure == Some(from) && !object.upkeep.nuclear)
+        else {
+            return false;
+        };
+
+        self.tire_of(player, NUCLEAR_ENERGY);
+        self.sound(Sfx::NuclearUpgrade);
+        self.transform(target, becomes, sprite);
+        self.maintain(target, |upkeep| upkeep.nuclear = true);
+
+        true
     }
 }

@@ -157,6 +157,8 @@ pub enum MenuAction {
         station: u32,
         count: i16,
     },
+    /// Spend a spirit orb, on the offer of this number.
+    SpendOrb(u8),
     /// Keep the hotbar as it is, or not any more.
     LockToolbar(bool),
     /// Give a gear category a place of the hotbar, or take it away.

@@ -93,7 +93,13 @@ impl Screens {
 
     /// Esc or `B`: closes what is in front, else opens the menu of `player`.
     pub fn escape(&mut self, player: usize) {
-        if self.showing {
+        // A spirit orb has to be spent, and a signpost keeps what was typed.
+        let forced = self
+            .panel
+            .as_ref()
+            .is_some_and(|panel| matches!(panel.screen, panels::Screen::Orb));
+
+        if self.showing || forced {
             return;
         }
 

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use forager_protocol::MenuAction;
-use forager_sim::{Change, Command, IVec2, Map, PlayerId, Sfx, TICK, Vec2, World};
+use forager_sim::{Change, Command, IVec2, Map, Orb, PlayerId, Sfx, TICK, Vec2, World};
 
 pub use crate::dedicated::{Dedicated, MAX_PLAYERS, server_key};
 pub use crate::furnish::{
@@ -134,6 +134,11 @@ impl Server {
             &MenuAction::LockToolbar(lock) => world.lock_toolbar(lock),
             MenuAction::ToggleGear(category) => world.toggle_gear(category),
             &MenuAction::Pin(pin) => world.set_pin(pin.map(Into::into)),
+            &MenuAction::SpendOrb(offer) => {
+                if let Some(&orb) = Orb::ALL.get(usize::from(offer)) {
+                    world.spend_orb(id, orb);
+                }
+            }
         }
     }
 

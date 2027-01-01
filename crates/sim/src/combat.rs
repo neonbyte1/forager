@@ -716,6 +716,22 @@ impl World {
         self.arena.scene.shots.push(shot);
     }
 
+    pub(crate) fn arena_atomic(&mut self) -> &mut Option<(Vec2, u16)> {
+        &mut self.arena.scene.atomic
+    }
+
+    /// Hurts and sets on fire every enemy within `radius`.
+    pub(crate) fn blight(&mut self, at: Vec2, radius: f32, harm: f32, burn: u16) {
+        for index in 0..self.arena.scene.enemies.len() {
+            let enemy = &mut self.arena.scene.enemies[index];
+
+            if enemy.position.distance(at) <= radius && !enemy.species.unbreakable() {
+                enemy.burning = burn;
+                self.damage_enemy(index, harm, Blow::NOBODY);
+            }
+        }
+    }
+
     pub(crate) fn arena_beam(&mut self, beam: Beam) {
         self.arena.scene.beams.push(beam);
     }

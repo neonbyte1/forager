@@ -10,6 +10,7 @@ use crate::rng::Rng;
 pub use glam::{IVec2, Vec2, vec2};
 
 pub use crate::altar::{ALTAR, BOONS as ALTAR_BOONS};
+pub use crate::apply::Orb;
 pub use crate::boon::SHRINE;
 pub use crate::build::{BUILD_MENU, BuildOffer, Building, FLOOR_KINDS};
 pub use crate::clock::Clock;
@@ -734,9 +735,24 @@ impl World {
                 Tool::Shovel(tier) => {
                     self.dig(id, from + self.middle, aim, tier, command.pointer.is_some());
                 }
+                Tool::Obliterator if self.unfill(id, from, aim) => {}
                 tool @ (Tool::Sword(_) | Tool::Obliterator) => self.slash(id, from, aim, tool),
-                Tool::Bomb => self.drop_bomb(id),
-                Tool::Apply => {}
+                Tool::Bomb => {
+                    let atomic = self
+                        .held_item(from, selected)
+                        .filter(|&item| item == registry::key(registry::id::ATOMIC_BOMB))
+                        .map(str::to_owned);
+
+                    match atomic {
+                        Some(item) => self.drop_atomic(id, &item),
+                        None => self.drop_bomb(id),
+                    }
+                }
+                Tool::Apply => {
+                    if let Some(item) = self.held_item(from, selected).map(str::to_owned) {
+                        self.apply_item(id, from, aim, &item);
+                    }
+                }
                 Tool::Hammer => self.hammer(id, from, aim),
                 Tool::Place => {
                     if let Some(item) = self.held_item(from, selected).map(str::to_owned) {
@@ -782,6 +798,7 @@ impl World {
         self.tend_creatures();
         self.tend_fields();
         self.run_machines();
+        self.run_atomic();
     }
 }
 

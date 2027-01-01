@@ -20,11 +20,12 @@ use crate::held::Held;
 use crate::hotbar::{self, BarMenu};
 use crate::hud::{Hud, draw_hearts};
 use crate::icons::Icons;
-use crate::input::{self};
+use crate::input::{self, action};
 use crate::interact::VAULT;
 use crate::living;
 use crate::machines::Machines;
 use crate::marks::{Looks, Marks};
+use crate::panels;
 use crate::pinned;
 use crate::placement::Lens;
 use crate::player_menu::{self, Order, Tab};
@@ -42,6 +43,7 @@ pub mod screens;
 mod controls;
 mod overlays;
 
+const SPIRIT_ORB: &str = "Forager.spiritorb";
 /// Seconds from a press on the game over screen until it leaves.
 const GAME_OVER_SKIP: f32 = 0.5;
 /// How long a quake and its rumble last, and those of putting something down.
@@ -177,6 +179,31 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             } else if open.selected() != before {
                 gui.play(ui::TYPING);
             }
+        }
+
+        // A spirit orb in hand asks what it is for.
+        let first = input::player(0);
+        let used_hand = if first.pad {
+            first.pressed(action::ATTACK)
+        } else {
+            gui::clicked()
+        };
+        let orb = !screens.pointing()
+            && on_bar.is_none()
+            && !on_menu
+            && used_hand
+            && session
+                .players()
+                .iter()
+                .find(|player| player.local)
+                .and_then(|player| session.world().held_item(player.position, player.selected))
+                == Some(SPIRIT_ORB);
+
+        if orb {
+            screens.panel = Some(panels::Panel {
+                screen: panels::Screen::Orb,
+                player: 0,
+            });
         }
 
         let elapsed = get_frame_time();
@@ -390,7 +417,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         combat.draw_scene(world.scene(), view, scale);
-        living::draw();
+        living::draw(world, &mut icons, gui.assets, view, scale);
         details.draw_smoke(view, scale);
         effects.draw(&scenery, view, scale, now);
         machines.draw_darkness(world, view, scale, elapsed);

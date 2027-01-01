@@ -10,7 +10,7 @@ use crate::gather::{COIN, Change};
 use crate::map::{Area, Object, ROOM_OBJECTS};
 use crate::registry::{self, id};
 use crate::vitals::buff;
-use crate::{TICKS_PER_SECOND, World};
+use crate::{PlayerId, TICKS_PER_SECOND, World};
 
 pub const COW: &str = "objCow";
 pub const CHICKEN: &str = "objChicken";
@@ -37,7 +37,10 @@ const FIRST_LITTER: (f32, f32) = (60.0, 200.0);
 const LITTER: (f32, f32) = (300.0, 600.0);
 const LITTER_PER_LAND: usize = 4;
 const DEER_COINS: (u32, u32) = (2, 8);
+/// Yield of a fed animal before bonuses.
+const FED: (u32, u32) = (4, 8);
 const GLITTERY_YIELD: f32 = 4.0;
+const BOW_YIELD: f32 = 1.5;
 /// Gear category of the pink bow.
 const BOW_CATEGORY: u8 = 15;
 const RARE_LANDS: u32 = 4;
@@ -50,6 +53,13 @@ const DEER_RARE: [u16; 5] = [
     id::BOTTLED_FAIRY,
 ];
 const GOLDEN_EGG: u16 = 52;
+pub(crate) const MILK: u16 = 61;
+const TORCH_BUG_BOTTLED: u16 = 11;
+const BEETLE_BOTTLED: u16 = 12;
+const BUTTERFLY_BOTTLED: u16 = 14;
+const DEATH_MOTH_BOTTLED: u16 = 17;
+/// Energy an act on an animal takes.
+const CARE_ENERGY: f32 = 0.35;
 /// How far a lure draws animals, how near they stop and within what they stay.
 const LURE_REACH: f32 = 240.0;
 const LURE_MIN: f32 = 12.0;
@@ -684,6 +694,92 @@ impl World {
         }
 
         true
+    }
+
+    /// Feeds an animal. `false` if it is none.
+    pub(crate) fn feed(&mut self, player: PlayerId, id: u32) -> bool {
+        let Some(object) = self
+            .map
+            .objects()
+            .iter()
+            .find(|object| object.id == id && is_animal(&object.name))
+        else {
+            return false;
+        };
+        let (name, at, full) = (
+            object.name.clone(),
+            object.position,
+            object.max_health as f32,
+        );
+
+        self.tire_of(player, CARE_ENERGY);
+        self.sound(Sfx::Eat);
+
+        match name.as_str() {
+            COW => self.sound(Sfx::CowFed),
+            CHICKEN => self.sound(Sfx::ChickenFed),
+            SHEEP => self.sound(Sfx::SheepFed),
+            _ => {
+                self.sound(Sfx::DeerFed);
+                self.sound(Sfx::DeerFedSheep);
+            }
+        }
+
+        let rest = self.seconds(PRODUCE);
+
+        self.maintain(id, |upkeep| upkeep.pet = rest);
+
+        if let Some(object) = self.map.object_by_id(id) {
+            object.health = object.health.max(full);
+        }
+
+        let base =
+            self.rng.range(FED.0, FED.1) as f32 + self.glittery() + self.bow_bonus() * BOW_YIELD;
+        let mut count = self.yield_at(base, at);
+        let item = match name.as_str() {
+            COW => registry::key(id::POOP),
+            CHICKEN => {
+                if self.rng.between(0.0, 100.0) <= 1.0 {
+                    count = count.div_ceil(4);
+
+                    registry::key(GOLDEN_EGG)
+                } else {
+                    registry::key(id::EGG)
+                }
+            }
+            SHEEP => registry::key(id::FIBER),
+            _ => {
+                count *= 2;
+
+                COIN
+            }
+        };
+
+        self.drop_item(item.to_owned(), count, at);
+
+        true
+    }
+
+    /// An empty bottle on a creature or a cow. `false` if that gives nothing.
+    pub(crate) fn bottle_creature(&mut self, player: PlayerId, id: u32) -> Option<u16> {
+        let object = self.map.objects().iter().find(|object| object.id == id)?;
+        let (item, caught) = match object.name.as_str() {
+            COW => (MILK, false),
+            "objButterfly" => (BUTTERFLY_BOTTLED, true),
+            BEETLE => (BEETLE_BOTTLED, true),
+            TORCH_BUG => (TORCH_BUG_BOTTLED, true),
+            "objDeathMoth" => (DEATH_MOTH_BOTTLED, true),
+            FAIRY => (id::BOTTLED_FAIRY, true),
+            _ => return None,
+        };
+
+        self.tire_of(player, CARE_ENERGY);
+
+        if caught {
+            self.remove_object(id);
+        }
+
+        Some(item)
     }
 
     /// Gives a new pet to a game that has the skill for one and none yet.

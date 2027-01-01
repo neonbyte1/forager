@@ -232,6 +232,7 @@ pub(crate) fn tool_in_hand(
         Some(item) if Some(item) == worn(gear, HAMMER) => Tool::Hammer,
         Some(BOMB | EMP) => Tool::Bomb,
         Some(item) if item == registry::key(id::ATOMIC_BOMB) => Tool::Bomb,
+        Some(item) if crate::apply::aimed_item(item) => Tool::Apply,
         Some(item) if build::placeable(item) => Tool::Place,
         Some(item) if is_consumable(item, character) => Tool::Use,
         Some(item) => RodKind::ALL

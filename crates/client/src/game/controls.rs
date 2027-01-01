@@ -9,6 +9,7 @@ use crate::Shell;
 use crate::gui;
 use crate::input::{self, Controls, action};
 use crate::interact::use_aimed;
+use crate::panels;
 use crate::placement::Lens;
 use crate::session::{Session, Shown};
 
@@ -329,7 +330,7 @@ fn close_by_use(screens: &mut Screens, index: usize) {
     } else if screens
         .panel
         .as_ref()
-        .is_some_and(|panel| panel.player == index)
+        .is_some_and(|panel| panel.player == index && !matches!(panel.screen, panels::Screen::Orb))
     {
         screens.panel = None;
     } else if index == 0 {

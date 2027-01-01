@@ -3,10 +3,11 @@
 
 use glam::{IVec2, Vec2};
 
-use crate::gather::Change;
+use crate::Sfx;
+use crate::gather::{Change, pointed};
 use crate::map::{Dirt, Kind, Object, TILE, cell};
-use crate::registry::{self, Item};
-use crate::{TICKS_PER_SECOND, World};
+use crate::registry::{self, Item, id};
+use crate::{PlayerId, TICKS_PER_SECOND, World};
 
 /// How far from a player a seed can be put into the ground.
 pub const SEED_REACH: f32 = 40.0;
@@ -21,9 +22,13 @@ const SEEDS: [(u16, &str); 8] = [
     (233, "objBush"),
     (318, "objFlower"),
 ];
+const SAPLING: &str = "objTreeSapling";
 const SPRINKLER: &str = "objSprinkler";
+const BOTTLE: u16 = id::BOTTLE;
 /// Nothing may stand this close to where a seed goes.
 const SEED_CLEARANCE: f32 = 2.0;
+/// The swing's cooldown planting starts.
+const PLANT_TICKS: f32 = 15.0;
 /// Ticks dry or wet dirt lasts without a plant on it.
 const DIRT_LIFE: u16 = 120 * TICKS_PER_SECOND as u16;
 /// Ticks between two rounds of dirt and machines.
@@ -60,6 +65,41 @@ impl World {
         })
     }
 
+    /// Puts the seed in hand into the dirt pointed at.
+    pub(crate) fn plant_seed(&mut self, player: PlayerId, from: Vec2, aim: Vec2, item: &str) {
+        let Some(plant) = plant_of(item) else {
+            return;
+        };
+        let at = cell(aim);
+
+        if (from + self.middle).distance(aim) > SEED_REACH
+            || !self.can_plant(at)
+            || !self.use_up(item)
+        {
+            return;
+        }
+
+        let position = (at.as_vec2() + 0.5) * TILE;
+        let frame = if plant == SAPLING {
+            crate::creation::biome_number(crate::map::Biome::at(position))
+        } else {
+            0
+        };
+
+        // The seed itself is what is heard, not a plant turning up.
+        if let Some(id) = self.unheard(|world| world.spawn_with(plant, position, frame, |_| {})) {
+            self.sprout(id);
+        }
+
+        self.sound(Sfx::Plant);
+
+        self.report_inventory();
+
+        if let Some(player) = self.players.get_mut(&player) {
+            player.swing.left = PLANT_TICKS / TICKS_PER_SECOND;
+        }
+    }
+
     fn watered(&mut self, at: IVec2, dirt: Dirt) {
         let wet = Dirt {
             irrigated: true,
@@ -68,6 +108,74 @@ impl World {
 
         self.map.set_dirt(at, wet);
         self.changes.push(Change::Dug(at, wet));
+    }
+
+    /// Water from a bottle on dry dirt or a burning chest. `false` if it does
+    /// nothing there.
+    pub(crate) fn pour_water(&mut self, from: Vec2, aim: Vec2) -> bool {
+        let centre = from + self.middle;
+        let chest = self
+            .map
+            .objects()
+            .iter()
+            .find(|object| object.riddle.burn > 0 && pointed(object.area(), centre, aim))
+            .map(|object| object.id);
+
+        if let Some(chest) = chest {
+            let Some(object) = self.map.object_by_id(chest) else {
+                return false;
+            };
+
+            object.riddle.burn = 0;
+
+            let riddle = object.riddle.clone();
+
+            self.changes.push(Change::Riddle(chest, riddle));
+            self.sound(Sfx::Water);
+
+            return true;
+        }
+
+        let at = cell(aim);
+
+        if centre.distance(aim) > crate::gather::REACH {
+            return false;
+        }
+
+        let Some(dirt) = self.map.dirt_at(at).filter(|dirt| !dirt.irrigated) else {
+            return false;
+        };
+
+        self.watered(at, dirt);
+        self.dirt_timers.remove(&at.into());
+
+        self.sound(Sfx::Water);
+
+        true
+    }
+
+    /// Bottled water in hand: waters, puts out, and gives the bottle back.
+    pub(crate) fn use_water(&mut self, from: Vec2, aim: Vec2, item: &str) -> bool {
+        if !self.pour_water(from, aim) || !self.use_up(item) {
+            return false;
+        }
+
+        self.give(BOTTLE, from);
+
+        true
+    }
+
+    /// Puts an item into the inventory or on the ground at a player's feet.
+    pub(crate) fn give(&mut self, item: u16, at: Vec2) {
+        let key = registry::key(item);
+
+        if self.stow(key, 1) {
+            self.sound_gain(key);
+        } else {
+            self.drop_item(key.to_owned(), 1, at);
+        }
+
+        self.report_inventory();
     }
 
     /// One tick of dirt drying up and sprinklers watering.
