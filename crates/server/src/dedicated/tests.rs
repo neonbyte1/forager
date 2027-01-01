@@ -5,7 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use forager_net::{Identity, Link, Reach};
-use forager_protocol::{ClientMessage, GameId, ServerMessage, VERSION};
+use forager_protocol::{ClientMessage, GameId, ServerMessage, VERSION, WireChange};
 
 use super::{Dedicated, KEY_FILE, MAX_PLAYERS, server_key};
 use crate::furnish::stocked;
@@ -48,7 +48,11 @@ fn what_a_guest_picks_up_is_saved_when_they_leave_and_at_the_stop() {
     let started = Instant::now();
 
     // The inventory change is the last thing picking up sends.
-    while !matches!(link.poll(), Some(ServerMessage::Changes(_))) {
+    while !matches!(
+        link.poll(),
+        Some(ServerMessage::Changes(changes))
+            if changes.iter().any(|change| matches!(change, WireChange::Inventory(_)))
+    ) {
         assert!(started.elapsed() < DEADLINE, "nothing was picked up");
         thread::sleep(Duration::from_millis(2));
     }

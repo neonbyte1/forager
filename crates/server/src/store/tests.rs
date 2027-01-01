@@ -90,7 +90,7 @@ const KEYS: [(&str, u8); 66] = [
 ];
 
 /// An uncompressed file with the key table and empty chunks.
-fn blank(chunks: &[[u8; 4]]) -> SaveFile {
+pub(crate) fn blank(chunks: &[[u8; 4]]) -> SaveFile {
     let mut keys = (KEYS.len() as u32).to_le_bytes().to_vec();
 
     for (name, kind) in KEYS {
@@ -118,18 +118,18 @@ fn blank(chunks: &[[u8; 4]]) -> SaveFile {
     SaveFile::parse(&out).unwrap()
 }
 
-fn text(value: &str) -> Value {
+pub(crate) fn text(value: &str) -> Value {
     Value::Text(value.as_bytes().to_vec())
 }
 
-fn array(items: Vec<Value>) -> Value {
+pub(crate) fn array(items: Vec<Value>) -> Value {
     Value::Array {
         kind: items.first().map_or(0x08, Value::kind),
         items,
     }
 }
 
-fn point(x: f32, y: f32) -> Value {
+pub(crate) fn point(x: f32, y: f32) -> Value {
     array(vec![Value::F32(x), Value::F32(y)])
 }
 
@@ -235,6 +235,7 @@ pub(crate) fn slot_folder(name: &str) -> PathBuf {
             ("CraftOrig", id(".")),
             ("CraftCount", text("0")),
             ("CraftTime", Value::U32(0)),
+            ("CraftInf", Value::Bool(0)),
             ("Droid", Value::I16(-4)),
         ],
     );
@@ -405,6 +406,7 @@ fn with_chests(source: &Path, destination: &Path) -> (World, super::Store, Playe
             room.instances.insert(id, instance);
 
             Object {
+                silhouette: None,
                 id,
                 name: CHEST_SMALL.to_owned(),
                 sprite: None,
@@ -416,7 +418,6 @@ fn with_chests(source: &Path, destination: &Path) -> (World, super::Store, Playe
                     min: Vec2::splat(-8.0),
                     max: Vec2::splat(8.0),
                 },
-                silhouette: None,
                 solid: true,
                 job: None,
                 storage: Vec::new(),
@@ -741,6 +742,7 @@ fn what_puzzles_remember_is_found_again() {
     world.set_prototypes(
         [CHEST, CHEST_SMALL]
             .map(|name| Object {
+                silhouette: None,
                 id: 0,
                 name: name.to_owned(),
                 sprite: None,
@@ -749,7 +751,6 @@ fn what_puzzles_remember_is_found_again() {
                 health: 10.0,
                 kind: Kind::Other,
                 extent: Default::default(),
-                silhouette: None,
                 solid: true,
                 job: None,
                 storage: Vec::new(),

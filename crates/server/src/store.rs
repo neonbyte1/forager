@@ -10,7 +10,7 @@ use forager_sim::{Vec2, World};
 
 use crate::furnish::stocked;
 use crate::slot::{GAME_FILE, OVERWORLD_FILE, Slot, SlotError, load_slot};
-use crate::writeback::{Original, written_back};
+use crate::writeback::{Original, stamp, written_back};
 
 /// Below the destination, one folder per earlier state, `1` being the newest.
 const BACKUPS: &str = "backup";
@@ -30,6 +30,10 @@ pub enum StoreError {
     Encode(#[from] forager_save::Error),
     #[error("the save is not written back into the folder it is loaded from")]
     SameFolder,
+    #[error("there is a save in that folder already")]
+    Occupied,
+    #[error("the game's data.txt or translations cannot be read")]
+    Layouts,
 }
 
 pub struct Store {
@@ -103,7 +107,10 @@ impl Store {
         player: Vec2,
         selected: Option<u8>,
     ) -> Result<(), StoreError> {
-        let out = written_back(&self.original, world, player, selected)?;
+        let mut out = written_back(&self.original, world, player, selected)?;
+
+        stamp(&self.original.game, &mut out.game);
+
         let files = [
             (GAME_FILE, out.game.to_bytes()?),
             (OVERWORLD_FILE, out.overworld.to_bytes()?),
@@ -117,7 +124,11 @@ impl Store {
 
         self.backed_up = true;
 
-        for (file, bytes) in files {
+        // The Void is kept in no file; the overworld on disk is the one left by the
+        // save on the way down.
+        let kept = { files.len() };
+
+        for (file, bytes) in files.into_iter().take(kept) {
             replace_file(&self.destination.join(file), &bytes)?;
         }
 

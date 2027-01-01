@@ -7,8 +7,12 @@ use forager_protocol::MenuAction;
 use forager_sim::{Change, Command, IVec2, Map, PlayerId, Sfx, TICK, Vec2, World};
 
 pub use crate::dedicated::{Dedicated, MAX_PLAYERS, server_key};
-pub use crate::furnish::{add_rooms, furnish, player_body, prototypes, world_of};
-pub use crate::library::{SlotInfo, slots};
+pub use crate::furnish::{
+    add_rooms, drop_box, enemy_silhouettes, frame_counts, furnish, player_body, player_middle,
+    prototypes, world_of,
+};
+pub use crate::library::{SlotInfo, delete_slot, leniency, slots};
+pub use crate::newgame::layouts;
 pub use crate::session::{Hosting, MAX_GUESTS};
 pub use crate::slot::{Slot, SlotError, load_slot, read_slot};
 pub use crate::store::{Store, StoreError, check_slot, open_slot};
@@ -16,6 +20,7 @@ pub use crate::store::{Store, StoreError, check_slot, open_slot};
 mod dedicated;
 mod furnish;
 mod library;
+mod newgame;
 mod session;
 mod slot;
 mod store;

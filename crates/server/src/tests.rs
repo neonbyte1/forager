@@ -1,6 +1,9 @@
+use std::path::Path;
+
+use forager_assets::Assets;
 use forager_sim::{Character, Command, Map, TICK, vec2};
 
-use super::{MAX_CATCH_UP, Server};
+use super::{MAX_CATCH_UP, Server, prototypes};
 
 #[test]
 fn only_whole_ticks_are_simulated() {
@@ -68,6 +71,26 @@ fn a_screen_faster_than_the_ticks_sees_even_steps() {
         );
         before = shown;
     }
+}
+
+/// Needs the player's own game files beside the repository, which are never part
+/// of it.
+#[test]
+fn a_rune_hint_of_newly_bought_land_has_a_picture() {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Forager/data.win");
+
+    if !data.exists() {
+        eprintln!("skipped: no {}", data.display());
+
+        return;
+    }
+
+    let hint = prototypes(&Assets::load(&data).unwrap())
+        .into_iter()
+        .find(|object| object.name == "objRunicHint")
+        .unwrap();
+
+    assert!(hint.sprite.is_some());
 }
 
 /// Pixels per tick of a new character at full speed.

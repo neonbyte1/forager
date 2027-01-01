@@ -82,17 +82,20 @@ fn main() -> Result<()> {
     }
 }
 
-fn serve(data: &Path, slot: &Path, save_to: &Path, lan: bool, port: u16) -> Result<()> {
+fn serve(data: &Path, source: &Path, save_to: &Path, lan: bool, port: u16) -> Result<()> {
     let reach = if lan { Reach::Local } else { Reach::Internet };
-    let mut slot = forager_server::open_slot(slot, Some(save_to))
-        .with_context(|| format!("loading slot {}", slot.display()))?;
+    let mut slot = forager_server::open_slot(source, Some(save_to))
+        .with_context(|| format!("loading slot {}", source.display()))?;
     let store = slot.store.take().context("the slot has nowhere to save")?;
     let identity = Identity {
         key: Some(forager_server::server_key(save_to).context("reading the server key")?),
         port: Some(port),
     };
     let game = forager_assets::fingerprint(data)?;
-    let (world, home) = forager_server::world_of(slot, &Assets::load(data)?);
+    let (mut world, home) = forager_server::world_of(slot, &Assets::load(data)?);
+
+    world.set_leniency(forager_server::leniency(source));
+
     let hosting = Hosting::start(reach, identity, game, home, MAX_PLAYERS)?;
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = Arc::clone(&stop);

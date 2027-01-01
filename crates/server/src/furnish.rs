@@ -1,17 +1,21 @@
 //! Combines a world with what only `data.win` knows: what objects look like, what
 //! space they take and how they behave.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use forager_assets::Assets;
 use forager_sim::{
-    Area, Biome, Door, Droid, Kind, LAND_TILES, LANTERN_DOWN, Layer, Map, Object, ROOM_OBJECTS,
-    Room, TILE, Upkeep, Vec2, World, ZONE, dress, registry, spawnable, vec2,
+    Area, Biome, Door, Droid, ENEMY_SPRITES, Kind, LAND_TILES, LANTERN_DOWN, Layer, Map, Mask,
+    Object, Outline, ROOM_OBJECTS, Room, Silhouette, TILE, Upkeep, Vec2, World, ZONE, dress,
+    registry, spawnable, vec2, weather_chest,
 };
 
 use crate::Slot;
 
 const PLAYER_OBJECT: &str = "objPlayer";
+const DROP_OBJECT: &str = "parResource";
 const WALL: &str = "parSolid";
 const WAY_OUT: &str = "objDoorBackToGame";
 const SPACE_TOWER: &str = "objSpaceTower";
@@ -49,6 +53,8 @@ const LANTERNS_OUT: [(f32, f32); 19] = [
 ];
 const LANTERN: &str = "objVolcanoPushDownPillar";
 const DOORWAY: &str = "objDungeonDoorway";
+const SKELETON_WALL: &str = "objSkellieCollision";
+const TUNNEL: &str = "objTunnel";
 /// Degrees.
 const QUARTER_TURN: f32 = 90.0;
 const SKULL_MAZE: &str = "rmSkullMaze";
@@ -82,7 +88,18 @@ pub fn world_of(slot: Slot, assets: &Assets) -> (World, Vec2) {
     let mut world = stocked(slot);
 
     world.set_body(player_body(assets));
+    world.set_middle(player_middle(assets));
+    world.set_drop_box(drop_box(assets));
     world.set_prototypes(prototypes(assets));
+    world.set_enemy_silhouettes(enemy_silhouettes(assets));
+    world.set_frame_counts(frame_counts(assets));
+    world.take_changes();
+    world.take_sounds();
+
+    // Without them no land can be bought.
+    if let Some(layouts) = crate::layouts(assets) {
+        world.set_layouts(layouts);
+    }
 
     // Loot must differ from run to run; where it starts does not matter.
     if let Ok(since) = SystemTime::now().duration_since(UNIX_EPOCH) {
@@ -101,10 +118,22 @@ pub(crate) fn stocked(slot: Slot) -> World {
     world.set_puzzles(slot.puzzles);
     world.set_finds(slot.finds);
     world.set_clock(slot.clock);
+
     world.set_sockets(&slot.sockets);
     world.set_character(slot.character);
     world.set_toolbar(slot.toolbar);
     world.set_vitals(slot.vitals);
+    world.set_slime_ritual(slot.slime_ritual);
+    world.set_bombs(slot.bombs);
+    world.set_progress(slot.progress);
+
+    for (id, building) in slot.buildings {
+        world.set_building(id, building);
+    }
+
+    for id in slot.sprouts {
+        world.sprout(id);
+    }
 
     let (free, assigned) = slot.droids;
 
@@ -119,29 +148,50 @@ pub(crate) fn stocked(slot: Slot) -> World {
         world.set_gear(&category, &item);
     }
 
-    for (item, count, position, collect) in slot.drops {
-        world.lay(item, count, position, collect);
+    for (id, endured) in slot.bosses {
+        world.set_boss_deaths(id, endured);
     }
 
+    for id in slot.bearers {
+        world.set_chest_bearer(id);
+    }
+
+    // Chests of gear that is owned are not there.
+    world.drop_claimed_chests();
+
+    for (item, count, position, collect) in slot.drops {
+        world.restore(item, count, position, collect);
+    }
+
+    // What follows loading in the original: unlocks are given again and what
+    // structures cost is worked out anew.
+    world.apply_patches();
+    world.recount_scaling();
+
     // Loading is not something that happened in the game.
+    // Once everything it could hold is there.
+    world.lock_toolbar(slot.toolbar_locked);
     world.take_changes();
+    world.take_sounds();
 
     world
 }
 
-/// Builds the inside of every building that stands in the world and makes its
-/// entrance lead there. Host and guests build the same from their own game files.
+/// Builds the inside of every building there can be and makes its entrances lead
+/// there, also those of lands bought later. Host and guests build the same from
+/// their own game files.
 pub fn add_rooms(map: &mut Map, assets: &Assets) {
-    let entrances: Vec<(usize, String)> = map
-        .objects()
-        .iter()
-        .enumerate()
-        .filter_map(|(index, object)| Some((index, room_of(&object.name, object.position)?)))
-        .collect();
     let mut built: Vec<String> = Vec::new();
     let mut next_id = ROOM_OBJECTS;
+    let mut outlines = BTreeMap::new();
+    let towers = [Biome::Graveyard, Biome::Desert, Biome::Snow, Biome::Volcano]
+        .map(|biome| (SPACE_TOWER, Some(biome), format!("rm{biome:?}SpaceTower")));
+    let entrances = ENTRANCES
+        .into_iter()
+        .map(|(object, room)| (object, None, room.to_owned()))
+        .chain(towers);
 
-    for (entrance, name) in entrances {
+    for (entrance, biome, name) in entrances {
         let number = match built.iter().position(|done| *done == name) {
             Some(number) => number,
             None => {
@@ -183,12 +233,6 @@ pub fn add_rooms(map: &mut Map, assets: &Assets) {
                         continue;
                     }
 
-                    // A tinted block the game colours from code; drawn plain it is a
-                    // white square over the way through.
-                    if placed.object == DOORWAY {
-                        continue;
-                    }
-
                     let found = if placed.object == ZONE {
                         let half = Vec2::from(placed.scale) * TILE * 0.5;
 
@@ -213,6 +257,14 @@ pub fn add_rooms(map: &mut Map, assets: &Assets) {
                             placed.scale.0 < 0.0,
                         );
 
+                        // A room may give a wall or door the picture of its dungeon.
+                        if let Some(sprite) = object.sprite.as_deref()
+                            && let Some(found) = outline(assets, &mut outlines, sprite)
+                        {
+                            object.extent = scaled(found.extent, placed.scale);
+                            object.silhouette = Some(found);
+                        }
+
                         if object.name == LANTERN && LANTERNS_OUT.contains(&placed.position) {
                             object.frame = LANTERN_DOWN;
                         }
@@ -235,28 +287,8 @@ pub fn add_rooms(map: &mut Map, assets: &Assets) {
             }
         };
 
-        map.objects_mut()[entrance].door = Some(Door::Into(number));
+        map.add_entrance(entrance, biome, number);
     }
-}
-
-fn room_of(object: &str, position: Vec2) -> Option<String> {
-    if object == SPACE_TOWER {
-        let land = (position / (TILE * LAND_TILES as f32)).as_uvec2();
-        let biome = match Biome::of_land(land.x as usize, land.y as usize) {
-            Biome::Graveyard => "Graveyard",
-            Biome::Desert => "Desert",
-            Biome::Snow => "Snow",
-            Biome::Volcano => "Volcano",
-            Biome::Grass => return None,
-        };
-
-        return Some(format!("rm{biome}SpaceTower"));
-    }
-
-    ENTRANCES
-        .iter()
-        .find(|(name, _)| *name == object)
-        .map(|&(_, room)| room.to_owned())
 }
 
 /// The marker of a part of a dungeon, which the world lights up when entered.
@@ -298,19 +330,21 @@ fn room_object(
 ) -> Option<Object> {
     let info = assets.object(name)?;
     let wall = name == WALL;
+    // Blocks that show nothing: the game colours a doorway from code, which drawn
+    // plain is a white square over the way through.
+    let marker = name == DOORWAY || name == SKELETON_WALL;
     let shape = info.mask.or(info.sprite);
     let mut extent = shape.map_or_else(Area::default, |shape| area(assets, shape));
 
     // Walls are one block stretched to size. A flipped one takes the same space.
-    extent.min *= Vec2::from(scale).abs();
-    extent.max *= Vec2::from(scale).abs();
+    extent = scaled(extent, scale);
 
     let object = Object {
         id,
         name: name.to_owned(),
         sprite: info
             .sprite
-            .filter(|_| !wall && info.visible)
+            .filter(|_| !wall && !marker && info.visible)
             .map(str::to_owned),
         frame: 0,
         position,
@@ -318,7 +352,8 @@ fn room_object(
         kind: kind(&info.ancestors),
         extent,
         silhouette: None,
-        solid: wall || info.ancestors.contains(&SOLID),
+        // A tunnel is walled off to all but a minecart.
+        solid: wall || name == TUNNEL || info.ancestors.contains(&SOLID),
         job: None,
         storage: Vec::new(),
         locks: Vec::new(),
@@ -331,23 +366,50 @@ fn room_object(
         structure: None,
     };
 
-    (object.solid || object.sprite.is_some() || object.door.is_some()).then_some(object)
+    (marker || object.solid || object.sprite.is_some() || object.door.is_some()).then_some(object)
+}
+
+/// The picture of a rune tablet by the biome it stands in.
+const fn rune_of(biome: Biome) -> Option<u8> {
+    match biome {
+        Biome::Snow => Some(0),
+        Biome::Graveyard => Some(1),
+        Biome::Desert => Some(2),
+        Biome::Volcano => Some(3),
+        Biome::Grass => None,
+    }
 }
 
 /// Fills in each object's sprite, extent and behaviour.
 pub fn furnish(map: &mut Map, assets: &Assets) {
+    let overworld = map.overworld_size();
+    let mut outlines = BTreeMap::new();
+
     for object in map.objects_mut() {
+        weather_chest(object, overworld);
+
+        if object.name == RUNE_HINT {
+            let land = (object.position / (TILE * LAND_TILES as f32)).as_uvec2();
+
+            if let Some(frame) = rune_of(Biome::of_land(land.x as usize, land.y as usize)) {
+                object.frame = frame;
+            }
+        }
+
         let Some(info) = assets.object(&object.name) else {
             continue;
         };
 
+        // Weathering may have given a small chest its picture already.
         if object.sprite.is_none() {
-            let unnamed = (object.name == RUNE_HINT).then_some(RUNE_SPRITE);
-
-            object.sprite = info.sprite.or(unnamed).map(str::to_owned);
+            object.sprite = info
+                .sprite
+                .or(unnamed_sprite(&object.name))
+                .map(str::to_owned);
         }
 
         object.kind = kind(&info.ancestors);
+        // An open gate lets through.
         object.solid = info.ancestors.contains(&SOLID);
 
         if object.structure.is_none() && info.ancestors.contains(&STRUCTURE) {
@@ -355,34 +417,46 @@ pub fn furnish(map: &mut Map, assets: &Assets) {
                 registry::structure_of_object(&object.name).map(|structure| structure.number);
         }
 
-        // The save keeps no experience for plants.
-        if object.kind == Kind::Plant {
+        // The save keeps no experience for plants but the cactus.
+        if object.kind == Kind::Plant && object.xp == 0 {
             object.xp = PLANT_EXPERIENCE;
         }
 
         if let Some(shape) = info.mask.or(info.sprite).or(object.sprite.as_deref()) {
             object.extent = area(assets, shape);
+            object.silhouette = outline(assets, &mut outlines, shape);
         }
     }
 }
 
+/// The picture of what the game's files give none.
+fn unnamed_sprite(name: &str) -> Option<&'static str> {
+    (name == RUNE_HINT).then_some(RUNE_SPRITE)
+}
+
 /// An example of everything a world may spawn, for [`World::set_prototypes`].
 pub fn prototypes(assets: &Assets) -> Vec<Object> {
+    let mut outlines = BTreeMap::new();
+
     spawnable()
         .filter_map(|name| {
             let info = assets.object(name)?;
-            let shape = info.mask.or(info.sprite);
+            let sprite = info
+                .sprite
+                .filter(|_| info.visible)
+                .or(unnamed_sprite(name));
+            let shape = info.mask.or(info.sprite).or(sprite);
 
             Some(Object {
                 id: 0,
                 name: name.to_owned(),
-                sprite: info.sprite.map(str::to_owned),
+                sprite: sprite.map(str::to_owned),
                 frame: 0,
                 position: Vec2::ZERO,
                 health: 1.0,
                 kind: kind(&info.ancestors),
                 extent: shape.map_or_else(Area::default, |shape| area(assets, shape)),
-                silhouette: None,
+                silhouette: shape.and_then(|shape| outline(assets, &mut outlines, shape)),
                 solid: info.ancestors.contains(&SOLID),
                 job: None,
                 storage: Vec::new(),
@@ -401,12 +475,84 @@ pub fn prototypes(assets: &Assets) -> Vec<Object> {
         .collect()
 }
 
+/// How many pictures each spawnable object's sprite has.
+pub fn frame_counts(assets: &Assets) -> Vec<(String, u8)> {
+    spawnable()
+        .filter_map(|name| {
+            let sprite = assets.object(name)?.sprite?;
+            let frames = assets.frame_count(sprite)?;
+
+            Some((name.to_owned(), u8::try_from(frames).unwrap_or(u8::MAX)))
+        })
+        .collect()
+}
+
+/// The middle of a player's sprite, relative to their position.
+pub fn player_middle(assets: &Assets) -> Vec2 {
+    assets
+        .object(PLAYER_OBJECT)
+        .and_then(|info| info.sprite)
+        .and_then(|sprite| assets.centre(sprite))
+        .map_or(Vec2::ZERO, Vec2::from)
+}
+
+/// The space a drop takes up.
+pub fn drop_box(assets: &Assets) -> Area {
+    assets
+        .object(DROP_OBJECT)
+        .and_then(|info| info.mask.or(info.sprite))
+        .map_or_else(Area::default, |shape| area(assets, shape))
+}
+
 /// The space a player takes up.
 pub fn player_body(assets: &Assets) -> Area {
     assets
         .object(PLAYER_OBJECT)
         .and_then(|info| info.mask.or(info.sprite))
         .map_or_else(Area::default, |shape| area(assets, shape))
+}
+
+/// The shapes of the pictures enemies are shown with.
+pub fn enemy_silhouettes(assets: &Assets) -> Vec<(String, Silhouette)> {
+    ENEMY_SPRITES
+        .into_iter()
+        .map(|sprite| (sprite.to_owned(), silhouette(assets, sprite)))
+        .collect()
+}
+
+/// The box of a sprite and, where it collides pixel by pixel, its masks.
+fn silhouette(assets: &Assets, sprite: &str) -> Silhouette {
+    let masks = assets.precise_masks(sprite).unwrap_or_default();
+
+    Silhouette {
+        extent: area(assets, sprite),
+        masks: masks
+            .into_iter()
+            .filter_map(|(width, height, pixels)| Mask::new(width, height, pixels))
+            .collect(),
+    }
+}
+
+/// What the objects shown with a sprite keep of its shape, which is nothing where
+/// the box says it all. `outlines` holds what was already read.
+fn outline(assets: &Assets, outlines: &mut BTreeMap<String, Outline>, sprite: &str) -> Outline {
+    if let Some(known) = outlines.get(sprite) {
+        return known.clone();
+    }
+
+    let found = silhouette(assets, sprite);
+    let found = (!found.masks.is_empty()).then(|| Arc::new(found));
+
+    outlines.insert(sprite.to_owned(), found.clone());
+
+    found
+}
+
+fn scaled(mut extent: Area, scale: (f32, f32)) -> Area {
+    extent.min *= Vec2::from(scale).abs();
+    extent.max *= Vec2::from(scale).abs();
+
+    extent
 }
 
 fn area(assets: &Assets, sprite: &str) -> Area {

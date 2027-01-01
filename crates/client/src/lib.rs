@@ -90,7 +90,7 @@ async fn app(config: Config) -> Result<()> {
             None => {
                 let available = saves
                     .as_deref()
-                    .map_or_else(Vec::new, |saves| slots(saves, &progress));
+                    .map_or_else(Vec::new, |saves| slots(Some(saves), &progress));
 
                 match choose(&view, &mut menu, &mut clipboard, &available).await {
                     Some(wanted) => wanted,

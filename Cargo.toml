@@ -10,6 +10,7 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 forager-assets = { path = "crates/assets" }
 forager-client = { path = "crates/client" }
 forager-net = { path = "crates/net" }

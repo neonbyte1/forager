@@ -5,10 +5,11 @@ use std::{fs, io};
 
 use crate::store::Store;
 use forager_save::{Field, SaveFile, Value};
+use forager_sim::registry;
 use forager_sim::{
-    Area, BUFFS, Character, Clock, DIG_SPOT, Dirt, Finds, ICE, Inventory, Job, Kind, LANTERN_DOWN,
-    MAP_TILES, Map, Object, PROGRESS, Riddle, Species, Station, Storage, Tile, Toolbar, Upkeep,
-    Vec2, Vitals, cell, vec2,
+    Area, BUFFS, Building, Character, Clock, FLOOR_KINDS, Finds, ICE, Inventory, Job, Kind,
+    LANTERN_DOWN, Map, Object, PROGRESS, Progress, Riddle, Station, Storage, Tile, Toolbar, Vec2,
+    Vitals, vec2,
 };
 
 /// The slot's progress and character, below its folder.
@@ -23,6 +24,8 @@ pub(crate) const CHARACTER: [u8; 4] = *b"CHAR";
 pub(crate) const NOTHING: &str = ".";
 /// Saves list dig spots apart from other objects, without a name.
 pub(crate) const DIG_SPOTS: &str = "DigSpots";
+pub(crate) const BOMBS: &str = "Bombs";
+pub(crate) const SLIME_RITUAL: &str = "SlimeRitual";
 /// The global list of puzzle progress.
 pub(crate) const PUZZLES: &str = "Puzzles";
 /// The global lists of the chests of rooms opened and the walls broken, by instance
@@ -32,6 +35,8 @@ pub(crate) const SECRETS: &str = "Secrets";
 pub(crate) const CHESTS_OPENED: &str = "ChestsOpened";
 /// Ticks into the time of day, and which it is.
 pub(crate) const TIMER: &str = "GameTimer";
+pub(crate) const RUN_TIMER: &str = "SpeedrunTimer";
+pub(crate) const RUN_FINISHED: &str = "SpeedrunFinished";
 pub(crate) const LIGHT: &str = "LightState";
 /// Whether a pillar that is pushed in stays so.
 pub(crate) const DOWN: &str = "Down";
@@ -45,6 +50,9 @@ const VAULT: &str = "objVault";
 pub(crate) const GEAR: &str = "GearData";
 /// The place in the hotbar of what the character has in hand.
 pub(crate) const SELECTED: &str = "ToolbarSelected";
+pub(crate) const TOOLBAR: &str = "Toolbar";
+pub(crate) const TOOLBAR_LOCKED: &str = "ToolbarLocked";
+pub(crate) const TOOLBAR_GEAR: &str = "ToolbarGearWhitelist";
 /// The looks of the droids that follow the players.
 pub(crate) const DROIDS: &str = "Droids";
 pub(crate) const ASSIGNED_DROIDS: &str = "AssignedDroids";
@@ -55,7 +63,7 @@ pub(crate) const DIRT: &str = "Dirt";
 /// The dirt sprite of a tile, without and with water.
 pub(crate) const DIRT_SPRITES: [&str; 2] = ["sprDirt", "sprDirtIrrigated"];
 /// Lists of the cells that have each kind of floor.
-const FLOORS: [&str; 13] = [
+pub(crate) const FLOORS: [&str; FLOOR_KINDS as usize] = [
     "TilemapRoad",
     "TilemapRailroad",
     "TilemapBrick",
@@ -72,11 +80,38 @@ const FLOORS: [&str; 13] = [
 ];
 /// The global list of what lies in the graveyard tower's sockets.
 pub(crate) const SOCKETS: &str = "SkullGalaxy";
+pub(crate) const LANDS_OWNED: &str = "LandsOwned";
+pub(crate) const TERRAIN: &str = "TerrainData";
+pub(crate) const BRIDGES: &str = "Bridges";
+pub(crate) const LANDS_POOL: &str = "LandsPool";
+pub(crate) const POOL: &str = "Pool";
+pub(crate) const SKILLS: &str = "SkillsUnlocked";
+pub(crate) const SKILLS_LEARNED: &str = "SkillsLearned";
+pub(crate) const STRUCTURE_UNLOCKS: &str = "StructureUnlocks";
+pub(crate) const ITEM_UNLOCKS: &str = "ItemUnlocks";
+pub(crate) const SCALING: &str = "StructureScaling";
+const SPIKES: &str = "objSpikes";
+const SPIKE_STRUCTURE: u8 = 42;
+/// Built things whose record names no structure.
+const UNNAMED: [(&str, u8); 2] = [("objDummy", 40), ("objLocomotive", 41)];
+/// The colour of what was not dyed.
+pub(crate) const UNDYED: u32 = 0x00FF_FFFF;
+pub(crate) const PET_TYPE: &str = "PetType";
+pub(crate) const BANK_COINS: &str = "BankCoins";
+const BANK: &str = "objBank";
+const QUARRY: &str = "objQuarry";
 /// Plants have no health of their own.
 pub(crate) const PLANT_HEALTH: f32 = 1.0;
 pub(crate) const ZONE_DATA: [u8; 4] = *b"DATA";
 /// Lists of placed things that have an object name.
 pub(crate) const OBJECT_LISTS: [&str; 3] = ["Instances", "Herbs", "Entities"];
+
+pub use self::automation::Economy;
+pub(crate) use self::automation::{economy, keeps, ticks, upkeep};
+pub(crate) use self::ground::{dirt_cell, dirt_position};
+
+use self::ground::dig_marks;
+use self::records::{building, dig_spot};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SlotError {
@@ -100,6 +135,8 @@ pub struct Slot {
     pub gear: Vec<(String, String)>,
     pub character: Character,
     pub toolbar: Toolbar,
+    /// The box "lock toolbar" of the save.
+    pub toolbar_locked: bool,
     /// What lies in the graveyard tower's sockets.
     pub sockets: Vec<String>,
     /// The progress of the puzzles.
@@ -111,6 +148,22 @@ pub struct Slot {
     pub vitals: Vitals,
     /// The looks of the free droids, and how many tend structures.
     pub droids: (Vec<u16>, u16),
+    /// Where bombs lie, which are armed again.
+    pub bombs: Vec<Vec2>,
+    /// Whether the slime portal was fed.
+    pub slime_ritual: bool,
+    /// Lands, skills and what may be built.
+    pub progress: Progress,
+    /// What is kept about each structure, by its object's id.
+    pub buildings: Vec<(u32, Building)>,
+    /// The plants that grow.
+    pub sprouts: Vec<u32>,
+    /// Ticks until the markets restock, the coins banks ever made and the pet.
+    pub economy: Economy,
+    /// The enemies the last of which leaves a chest.
+    pub bearers: Vec<u32>,
+    /// The deaths each saved boss of a sigil has seen, by its id.
+    pub bosses: Vec<(u32, u32)>,
     /// Where progress goes; without one nothing is written.
     pub store: Option<Store>,
 }
@@ -143,12 +196,12 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
         .value(player, "Position")
         .and_then(point)
         .ok_or(SlotError::Missing("player position"))?;
-    let tiles = items(overworld, zone, "TerrainData")?
+    let tiles = items(overworld, zone, TERRAIN)?
         .iter()
         .map(tile)
         .collect::<Option<_>>()
         .ok_or(SlotError::Missing("TerrainData"))?;
-    let bridges: Vec<Vec2> = records(overworld, zone, "Bridges")?
+    let bridges: Vec<Vec2> = records(overworld, zone, BRIDGES)?
         .iter()
         .map(|record| {
             overworld
@@ -158,12 +211,29 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
         })
         .collect::<Result<_, _>>()?;
     let mut objects = Vec::new();
+    let mut buildings = Vec::new();
+    let mut sprouts = Vec::new();
+    let bearers = Vec::new();
+    let mut bosses = Vec::new();
+    let deaths = death_count(game, globals);
 
     for list in OBJECT_LISTS {
         for record in records(overworld, zone, list)? {
             let mut object = object(overworld, record).ok_or(SlotError::Missing(list))?;
 
             object.id = u32::try_from(objects.len()).map_err(|_| SlotError::Missing(list))?;
+
+            if object.structure.is_some() {
+                buildings.push((object.id, building(overworld, record)));
+            }
+
+            if grows(overworld, record, &object) {
+                sprouts.push(object.id);
+            }
+
+            if let Some(&Value::U16(came)) = overworld.value(record, "Deaths") {
+                bosses.push((object.id, deaths.saturating_sub(came.into())));
+            }
 
             objects.push(object);
         }
@@ -183,6 +253,7 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
     let gear = gear(game)?;
     let character = character(game, globals)?;
     let toolbar = toolbar(game)?;
+    let toolbar_locked = locked(game);
     let vitals = vitals(game, globals)?;
     let droids = droids(game, globals);
     let sockets = match game.value(globals, SOCKETS) {
@@ -198,14 +269,38 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
 
     dig_marks(overworld, zone, &mut map)?;
 
+    // A save that never held a bomb has no list of them.
+    let bombs = records(overworld, zone, BOMBS)
+        .unwrap_or_default()
+        .iter()
+        .map(|record| {
+            overworld
+                .value(record, "Position")
+                .and_then(point)
+                .ok_or(SlotError::Missing(BOMBS))
+        })
+        .collect::<Result<_, _>>()?;
+    let slime_ritual = matches!(game.value(globals, SLIME_RITUAL), Some(Value::Bool(1..)));
+    let progress = progress(game, globals)?;
+    let economy = economy(game, globals);
+
     Ok(Slot {
+        bearers,
+        bosses,
+        economy,
         map,
+        progress,
+        buildings,
+        sprouts,
+        bombs,
+        slime_ritual,
         player,
         inventory,
         drops,
         gear,
         character,
         toolbar,
+        toolbar_locked,
         sockets,
         puzzles,
         finds,
@@ -214,6 +309,84 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
         droids,
         store: None,
     })
+}
+
+/// Lands, skills and what may be built. A list the save lacks stays as in a new
+/// game.
+pub(crate) fn progress(game: &SaveFile, globals: &[Field]) -> Result<Progress, SlotError> {
+    let character = game
+        .chunk(CHARACTER)
+        .ok_or(SlotError::Missing("CHAR chunk"))?
+        .fields();
+    let mut progress = Progress::default();
+
+    if let Some(Value::Bits { len, bytes }) = game.value(globals, LANDS_OWNED) {
+        progress.lands = set_bits(*len, bytes).fold(0, |lands, land| lands | 1 << (land % 64));
+    }
+
+    if let Some(Value::Records(pools)) = game.value(globals, LANDS_POOL) {
+        for (pool, record) in progress.pool.iter_mut().zip(pools) {
+            if let Some(Value::Array { items, .. }) = game.value(record, POOL) {
+                *pool = items
+                    .iter()
+                    .filter_map(|item| match *item {
+                        Value::U8(block) => Some(block),
+                        _ => None,
+                    })
+                    .collect();
+            }
+        }
+    }
+
+    if let Some(Value::Array { items, .. }) = game.value(globals, SKILLS) {
+        for (state, item) in progress.skills.iter_mut().zip(items) {
+            if let Value::I8(saved) = *item {
+                *state = saved;
+            }
+        }
+    }
+
+    if let Some(&Value::U8(learned)) = game.value(globals, SKILLS_LEARNED) {
+        progress.learned = learned;
+    }
+
+    if let Some(Value::Bits { len, bytes }) = game.value(character, STRUCTURE_UNLOCKS) {
+        progress.structures = set_bits(*len, bytes)
+            .filter_map(|structure| u8::try_from(structure).ok())
+            .collect();
+    }
+
+    if let Some(Value::Array { items, .. }) = game.value(character, SCALING) {
+        for (scaling, item) in progress.scaling.iter_mut().zip(items) {
+            if let Value::F32(saved) = *item
+                && saved.is_finite()
+                && saved >= 1.0
+            {
+                *scaling = saved.into();
+            }
+        }
+    }
+
+    Ok(progress)
+}
+
+/// The numbers of the bits that are set.
+pub(crate) fn set_bits(len: u16, bytes: &[u8]) -> impl Iterator<Item = u16> {
+    (0..len).filter(|&bit| {
+        bytes
+            .get(usize::from(bit / 8))
+            .is_some_and(|byte| byte & (1 << (bit % 8)) != 0)
+    })
+}
+
+/// Whether a plant's record, or its picture, says it still grows.
+fn grows(save: &SaveFile, record: &[Field], object: &Object) -> bool {
+    /// Plants that start to grow again if found less than grown.
+    const REGROWING: [&str; 2] = ["objBush", "objFlower"];
+    const GROWN: u8 = 2;
+
+    matches!(save.value(record, "Grows"), Some(Value::Bool(1..)))
+        || REGROWING.contains(&object.name.as_str()) && object.frame < GROWN
 }
 
 /// The progress of each puzzle; a save without the list has none.
@@ -233,7 +406,7 @@ fn puzzles(game: &SaveFile, globals: &[Field]) -> [u8; PROGRESS] {
 
 /// The chests opened and walls broken; a save without the lists has none.
 pub(crate) fn finds(game: &SaveFile, globals: &[Field]) -> Finds {
-    let list = |name| match game.value(globals, name) {
+    let list = |name, fresh: Vec<i32>| match game.value(globals, name) {
         Some(Value::Array { items, .. }) => items
             .iter()
             .filter_map(|item| match *item {
@@ -241,16 +414,24 @@ pub(crate) fn finds(game: &SaveFile, globals: &[Field]) -> Finds {
                 _ => None,
             })
             .collect(),
-        _ => Vec::new(),
+        _ => fresh,
     };
+    let fresh = Finds::default();
 
     Finds {
-        chests: list(CHESTS),
-        secrets: list(SECRETS),
+        chests: list(CHESTS, fresh.chests),
+        secrets: list(SECRETS, fresh.secrets),
         chests_opened: match game.value(globals, CHESTS_OPENED) {
             Some(&Value::U8(count)) => count,
             _ => 0,
         },
+    }
+}
+
+pub(crate) fn death_count(game: &SaveFile, globals: &[Field]) -> u32 {
+    match game.value(globals, "DeathCount") {
+        Some(&Value::U16(count)) => count.into(),
+        _ => 0,
     }
 }
 
@@ -261,10 +442,17 @@ pub(crate) fn clock(game: &SaveFile, globals: &[Field]) -> Clock {
         _ => 0,
     };
 
+    let run = match game.value(globals, RUN_TIMER) {
+        Some(&Value::U32(run)) => run,
+        _ => 0,
+    };
+    let finished = matches!(game.value(globals, RUN_FINISHED), Some(&Value::Bool(1)));
+
     match game.value(globals, LIGHT) {
         Some(&Value::U8(state)) => Clock::new(state, timer).unwrap_or_default(),
         _ => Clock::default(),
     }
+    .with_run(run, finished)
 }
 
 /// What a puzzle object's record says it remembers.
@@ -329,43 +517,13 @@ fn gear(game: &SaveFile) -> Result<Vec<(String, String)>, SlotError> {
         .collect()
 }
 
-/// Dug tiles and floors. A save without one of the lists has none of that.
-fn dig_marks(save: &SaveFile, zone: &[Field], map: &mut Map) -> Result<(), SlotError> {
-    if let Some(Value::Records(records)) = save.value(zone, DIRT) {
-        for record in records {
-            let position = save
-                .value(record, "Position")
-                .and_then(point)
-                .ok_or(SlotError::Missing(DIRT))?;
-            let irrigated =
-                save.value(record, "Sprite").and_then(string).as_deref() == Some(DIRT_SPRITES[1]);
-            let frame = match save.value(record, "Image") {
-                Some(&Value::U8(frame)) => frame,
-                _ => 0,
-            };
-
-            map.set_dirt(cell(position), Dirt { irrigated, frame });
-        }
-    }
-
-    for (kind, list) in (0..).zip(FLOORS) {
-        let Some(Value::Array { items, .. }) = save.value(zone, list) else {
-            continue;
-        };
-
-        for item in items {
-            // Row, column and shape, a byte each.
-            if let Value::U32(packed) = *item {
-                let [row, column, ..] = packed.to_le_bytes();
-
-                if usize::from(row.max(column)) < MAP_TILES {
-                    map.set_floor((i32::from(column), i32::from(row)).into(), Some(kind));
-                }
-            }
-        }
-    }
-
-    Ok(())
+pub(crate) fn locked(game: &SaveFile) -> bool {
+    game.chunk(CHARACTER).is_some_and(|character| {
+        matches!(
+            game.value(character.fields(), TOOLBAR_LOCKED),
+            Some(Value::Bool(1..))
+        )
+    })
 }
 
 /// What the hotbar shows. A save without one of the lists shows nothing of that.
@@ -378,26 +536,20 @@ fn toolbar(game: &SaveFile) -> Result<Toolbar, SlotError> {
         Some(Value::Array { items, .. }) => items.as_slice(),
         _ => &[],
     };
-    let gear = records(game, character, GEAR)?;
-    // Gear records are in the order of the category numbers the list holds.
-    let shown = list("ToolbarGearWhitelist")
+    // Numbers of gear categories, in the order they are shown.
+    let shown = list(TOOLBAR_GEAR)
         .iter()
         .filter_map(|number| match *number {
-            Value::U16(number) => gear.get(usize::from(number)),
+            Value::U16(number) => u8::try_from(number).ok(),
             _ => None,
         })
-        .filter(|record| {
-            matches!(
-                game.value(record, "Toolbar"),
-                Some(Value::Bool(1..) | Value::U8(1..))
-            )
-        })
-        .filter_map(|record| game.value(record, "Category").and_then(string))
+        .filter_map(registry::category_number)
+        .map(|category| category.key.to_owned())
         .collect();
 
     Ok(Toolbar {
         gear: shown,
-        items: list("Toolbar").iter().filter_map(string).collect(),
+        items: list(TOOLBAR).iter().filter_map(string).collect(),
         selected: match game.value(character, SELECTED) {
             Some(&Value::U8(selected)) => selected,
             _ => 0,
@@ -420,6 +572,13 @@ fn character(game: &SaveFile, globals: &[Field]) -> Result<Character, SlotError>
     if let Some(&Value::F32(wrath)) = game.value(fields, "Wrath") {
         character.wrath = wrath;
     }
+
+    character.mode = match game.value(globals, "GameMode") {
+        Some(&Value::U8(mode)) => mode,
+        Some(&Value::I32(mode)) => u8::try_from(mode).unwrap_or_default(),
+        Some(&Value::U32(mode)) => u8::try_from(mode).unwrap_or_default(),
+        _ => character.mode,
+    };
 
     for (name, value) in [
         ("AttackSpeed", &mut character.attack_ticks),
@@ -529,64 +688,12 @@ fn droids(game: &SaveFile, globals: &[Field]) -> (Vec<u16>, u16) {
     (free, assigned)
 }
 
-/// A count of ticks as a structure's record holds it.
-pub(crate) fn ticks(save: &SaveFile, record: &[Field], name: &str) -> u32 {
-    match save.value(record, name) {
-        Some(&Value::U32(ticks)) => ticks,
-        _ => 0,
-    }
-}
-
-/// The droid, boost and rest of a structure.
-pub(crate) fn upkeep(save: &SaveFile, record: &[Field]) -> Upkeep {
-    Upkeep {
-        droid: match save.value(record, "Droid") {
-            Some(&Value::I16(skin)) => u16::try_from(skin).ok(),
-            _ => None,
-        },
-        boost: ticks(save, record, "Scroll"),
-        cooldown: ticks(save, record, "Cooldown"),
-        offer: None,
-        ..Upkeep::default()
-    }
-}
-
 /// A stat as the save holds it, if it makes sense.
 pub(crate) fn positive(value: &Value) -> Option<f32> {
     match *value {
         Value::F32(value) if value.is_finite() && value > 0.0 => Some(value),
         _ => None,
     }
-}
-
-fn dig_spot(save: &SaveFile, record: &[Field], id: u32) -> Option<Object> {
-    let frame = match save.value(record, "Image") {
-        Some(&Value::U8(frame)) => frame,
-        _ => 0,
-    };
-
-    Some(Object {
-        id,
-        name: DIG_SPOT.to_owned(),
-        sprite: None,
-        frame,
-        position: save.value(record, "Position").and_then(point)?,
-        health: PLANT_HEALTH,
-        kind: Kind::Other,
-        extent: Area::default(),
-        silhouette: None,
-        solid: false,
-        job: None,
-        storage: Storage::new(),
-        locks: Vec::new(),
-        door: None,
-        hidden: matches!(save.value(record, "Puzzle"), Some(Value::Bool(1..))),
-        riddle: Default::default(),
-        upkeep: Upkeep::default(),
-        xp: 0,
-        max_health: 0,
-        structure: None,
-    })
 }
 
 /// What a station's record says it is doing.
@@ -601,7 +708,7 @@ pub(crate) fn job(save: &SaveFile, record: &[Field]) -> Option<Job> {
         last: text("CraftOrig")?,
         remaining: number(save.value(record, "CraftCount")?)? as u32,
         progress: progress as f32,
-        infinite: false,
+        infinite: matches!(save.value(record, "CraftInf"), Some(Value::Bool(1..))),
     })
 }
 
@@ -707,12 +814,15 @@ fn object(save: &SaveFile, record: &[Field]) -> Option<Object> {
         _ => 0,
     };
 
+    let mut kept = upkeep(save, record);
+    let name = text("Name")?;
+
+    keeps(save, record, &name, &mut kept);
+
     let health = match save.value(record, "HP") {
         Some(&Value::F32(health)) if health.is_finite() => health,
         _ => PLANT_HEALTH,
     };
-
-    let name = text("Name")?;
 
     if PUSHED.contains(&name.as_str()) && matches!(save.value(record, DOWN), Some(Value::Bool(1..)))
     {
@@ -725,29 +835,48 @@ fn object(save: &SaveFile, record: &[Field]) -> Option<Object> {
     } else {
         Storage::new()
     };
+    let locks = match save.value(record, "Locks") {
+        Some(Value::Array { items, .. }) if name == VAULT => items
+            .iter()
+            .map(|item| string(item).filter(|item| item != NOTHING))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let structure = text("Structure")
+        .and_then(|key| registry::structure_of_key(&key))
+        .map(|structure| structure.number)
+        .or_else(|| {
+            UNNAMED
+                .iter()
+                .find(|(built, _)| *built == name)
+                .map(|&(_, number)| number)
+        })
+        // A spike trap somebody built is kept among the entities.
+        .or_else(|| {
+            let built = name == SPIKES && save.value(record, "Type") == Some(&Value::U8(1));
+
+            built.then_some(SPIKE_STRUCTURE)
+        });
 
     Some(Object {
+        silhouette: None,
         id: 0,
         job,
         storage,
-        locks: Vec::new(),
+        locks,
         door: None,
         hidden: false,
         riddle: riddle(save, record),
-        upkeep: upkeep(save, record),
+        upkeep: kept,
         xp: ticks(save, record, "Experience"),
-        // Only enemies need to know how much they can have.
         max_health: match save.value(record, "MaxHP") {
-            Some(&Value::F32(health)) if health >= 1.0 && Species::of(&name).is_some() => {
-                health as u32
-            }
+            Some(&Value::F32(health)) if health >= 1.0 => health as u32,
             _ => 0,
         },
-        structure: None,
+        structure,
         health,
         kind: Kind::Other,
         extent: Area::default(),
-        silhouette: None,
         solid: false,
         name,
         sprite: text("Sprite").filter(|sprite| sprite != UNDEFINED),
@@ -756,5 +885,8 @@ fn object(save: &SaveFile, record: &[Field]) -> Option<Object> {
     })
 }
 
+mod automation;
+mod ground;
+mod records;
 #[cfg(test)]
 mod tests;
