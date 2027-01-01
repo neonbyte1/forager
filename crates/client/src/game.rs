@@ -26,7 +26,7 @@ use crate::living;
 use crate::machines::Machines;
 use crate::marks::{Looks, Marks};
 use crate::placement::Lens;
-use crate::player_menu::Order;
+use crate::player_menu::{self, Order, Tab};
 use crate::scenery::Scenery;
 use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
@@ -88,6 +88,9 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         scale: 1.0,
     };
     let mut hands = Hands::default();
+
+    // The land sign pointed at, which the camera leans to.
+    let mut sign = None;
 
     if let Some(code) = session.code() {
         // The terminal shows it too, if this fails.
@@ -230,7 +233,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         let panned = mouse.filter(|_| shell.settings.flag(option::PAN));
         let zoom = camera::zoom_of(shell.settings.config.number(option::ZOOM));
 
-        let sight = sight(&players, map, &screens, panned, (indoors, zoom));
+        let sight = sight(&players, map, &screens, sign, panned, (indoors, zoom));
         let (view, scale) = camera.follow(&sight, map, elapsed);
 
         // Only what is drawn shakes; aiming goes by the steady view.
@@ -424,6 +427,26 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             hands.drop_ghost();
         }
 
+        sign = None;
+
+        if screens.placing.is_none()
+            && let Some(menu) = &screens.menu
+            && menu.tab == Tab::Land
+        {
+            by = menu.player;
+
+            let standing: Vec<Vec2> = players.iter().map(|player| player.position).collect();
+
+            sign = player_menu::signs(
+                &mut gui,
+                &shell.strings,
+                world,
+                &standing,
+                lens,
+                &mut orders,
+            );
+        }
+
         let own = players.iter().find(|player| player.local);
         let hp = own.map_or(world.vitals().hp, |own| own.hp);
         let preview = screens
@@ -514,7 +537,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         for order in orders {
-            if matches!(order, Order::Build { .. }) {
+            if matches!(order, Order::Build { .. } | Order::BuyLand { .. }) {
                 shell
                     .input
                     .vibrate(&shell.settings, 1.0, PLACE_SHAKE_SECONDS);
@@ -532,6 +555,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                     screens.craft = None;
                 }
                 Order::CancelCraft(station) => session.cancel(by, station),
+                Order::BuyLand { column, row } => session.buy_land(by, column, row),
                 Order::Build { structure, corner } => {
                     session.build(by, structure, corner.x, corner.y);
                 }

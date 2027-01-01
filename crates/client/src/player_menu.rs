@@ -11,9 +11,12 @@ use crate::input::{self, action};
 use crate::lui;
 use crate::strings::Strings;
 
+pub use self::land::signs;
+
 mod build;
 mod gear;
 mod items;
+mod land;
 
 const WINDOW_SPRITE: &str = "sprMenuTabWindow";
 const ICONS_SPRITE: &str = "sprMenuTabIcons";
@@ -33,6 +36,7 @@ pub enum Tab {
     Gear,
     Items,
     Build,
+    Land,
 }
 
 impl Tab {
@@ -42,6 +46,7 @@ impl Tab {
             Self::Gear => (0, "uiGear"),
             Self::Items => (1, "uiItems"),
             Self::Build => (2, "uiBuild"),
+            Self::Land => (3, "uiBuyLand"),
         }
     }
 }
@@ -56,6 +61,10 @@ pub enum Order {
         amount: Option<u32>,
     },
     CancelCraft(u32),
+    BuyLand {
+        column: u8,
+        row: u8,
+    },
     /// Build a structure of the menu.
     Build {
         structure: u8,
@@ -68,8 +77,9 @@ pub enum Order {
     Close,
 }
 
-/// The tabs there are and where each stands.
-fn layout(indoors: bool) -> Vec<(Tab, f32)> {
+/// The tabs there are and where each stands: outdoors five, on a single island
+/// four, indoors three.
+fn layout(world: &World, indoors: bool) -> Vec<(Tab, f32)> {
     let size = gui::size();
     let first = size.x * 0.5 - TAB_STEP * 2.0;
     let place = |slot: f32| first + TAB_STEP * slot;
@@ -81,12 +91,18 @@ fn layout(indoors: bool) -> Vec<(Tab, f32)> {
             .zip(tabs)
             .map(|(slot, tab)| (tab, place(slot as f32) + 95.0))
             .collect()
-    } else {
+    } else if world.character().is_single_island() {
         vec![
             (Tab::Gear, place(0.0) + 45.0),
             (Tab::Items, place(1.0) + 45.0),
             (Tab::Build, place(2.0) + 45.0),
         ]
+    } else {
+        [Tab::Gear, Tab::Items, Tab::Build, Tab::Land]
+            .into_iter()
+            .enumerate()
+            .map(|(slot, tab)| (tab, place(slot as f32)))
+            .collect()
     }
 }
 
@@ -145,7 +161,7 @@ impl PlayerMenu {
         orders: &mut Vec<Order>,
     ) {
         let ticks = elapsed * TICKS_PER_SECOND;
-        let dimmed = !matches!(self.tab, Tab::Build | Tab::Items);
+        let dimmed = !matches!(self.tab, Tab::Build | Tab::Land | Tab::Items);
 
         self.age += ticks;
         self.alpha = (self.alpha + FADING * ticks).min(1.0);
@@ -157,7 +173,7 @@ impl PlayerMenu {
 
         gui.rect(lui::screen(), faded(BLACK, self.dim));
 
-        let tabs = layout(indoors);
+        let tabs = layout(world, indoors);
 
         if !tabs.iter().any(|&(tab, _)| tab == self.tab) {
             self.tab = Tab::Items;
@@ -170,6 +186,8 @@ impl PlayerMenu {
             Tab::Gear => self.gear.frame(gui, strings, world, self.alpha, orders),
             Tab::Items => self.items.frame(gui, strings, world, elapsed, orders),
             Tab::Build => self.build.frame(gui, strings, world, elapsed, orders),
+            // The signs are drawn into the world; see `signs`.
+            Tab::Land => {}
         }
     }
 

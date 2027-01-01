@@ -97,6 +97,7 @@ pub fn sight(
     players: &[Shown],
     map: &Map,
     screens: &Screens,
+    sign: Option<Vec2>,
     mouse: Option<Vec2>,
     (indoors, zoom): (bool, f32),
 ) -> Sight {
@@ -126,13 +127,14 @@ pub fn sight(
         match tab {
             Some(Tab::Build) if placing.is_some() => camera::PLACING_ZOOM,
             Some(Tab::Build) => camera::BUILD_ZOOM,
+            Some(Tab::Land) => camera::LAND_ZOOM,
             _ => zoom,
         }
     };
 
     Sight {
         player,
-        other: placing.or_else(chest),
+        other: placing.or(sign).or_else(chest),
         mouse,
         zoom,
     }

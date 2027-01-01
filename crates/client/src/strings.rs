@@ -123,6 +123,22 @@ pub fn abbreviated(value: u64) -> String {
     format!("{kept}{letter}")
 }
 
+/// `StringAbbreviate`: thousands set apart by commas.
+pub fn thousands(value: u64) -> String {
+    let digits = value.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+
+    for (place, digit) in digits.chars().enumerate() {
+        if place > 0 && (digits.len() - place).is_multiple_of(3) {
+            grouped.push(',');
+        }
+
+        grouped.push(digit);
+    }
+
+    grouped
+}
+
 /// The count the hotbar shows on a carried item; gear has none, but bows show the
 /// arrows.
 pub fn number_of(world: &World, item: &str) -> Option<u32> {

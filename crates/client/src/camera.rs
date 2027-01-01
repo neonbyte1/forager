@@ -21,9 +21,10 @@ pub fn zoom_of(setting: f64) -> f32 {
 
 /// Inside buildings.
 pub const ROOM_ZOOM: f32 = 1.0;
-/// With the build tab open, and while placing.
+/// With the build tab open, while placing, and with the land tab open.
 pub const BUILD_ZOOM: f32 = 1.2;
 pub const PLACING_ZOOM: f32 = 1.4;
+pub const LAND_ZOOM: f32 = 1.5;
 /// The targets are rounded to this many world pixels.
 const SNAP: f32 = 6.0;
 /// Shares of the way covered each tick.

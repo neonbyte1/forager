@@ -433,6 +433,18 @@ impl Session {
         }
     }
 
+    /// Has the local player `index` buy a land.
+    pub fn buy_land(&mut self, index: usize, column: u8, row: u8) {
+        match &mut self.role {
+            Role::Owner { server, local, .. } => {
+                if let Some(&id) = local.get(index) {
+                    server.buy_land(id, column, row);
+                }
+            }
+            Role::Guest { link, .. } => link.send(&ClientMessage::BuyLand { column, row }),
+        }
+    }
+
     /// Has the local player `index` build a structure of the menu.
     pub fn build(&mut self, index: usize, structure: u8, column: i32, row: i32) {
         match &mut self.role {
