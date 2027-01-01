@@ -68,7 +68,8 @@ pub struct SaveFile {
     keys: Vec<Key>,
     keys_position: usize,
     keys_compressed: bool,
-    keys_original: Vec<u8>,
+    /// The bytes as read, until a name is added.
+    keys_original: Option<Vec<u8>>,
     chunks: Vec<Chunk>,
 }
 
@@ -99,9 +100,62 @@ impl SaveFile {
             keys,
             keys_position,
             keys_compressed: keys_entry.compressed,
-            keys_original: keys_entry.stored.to_vec(),
+            keys_original: Some(keys_entry.stored.to_vec()),
             chunks,
         })
+    }
+
+    /// A file with these chunks, by name and whether they are compressed, and
+    /// nothing in them. `KEYS` comes first and is not named.
+    pub fn new(chunks: &[([u8; NAME_LEN], bool)]) -> Self {
+        Self {
+            keys: Vec::new(),
+            keys_position: 0,
+            keys_compressed: true,
+            keys_original: None,
+            chunks: chunks
+                .iter()
+                .map(|&(name, compressed)| Chunk {
+                    name,
+                    compressed,
+                    original: None,
+                    fields: Vec::new(),
+                })
+                .collect(),
+        }
+    }
+
+    /// A field of this file, adding its name to the key table if it is new.
+    pub fn intern(&mut self, name: &str, value: Value) -> Result<Field, Error> {
+        let key = match self.key(name, value.kind()) {
+            Some(key) => key,
+            None => {
+                let key = u16::try_from(self.keys.len())
+                    .map_err(|_| Error::Unencodable("over 65535 keys"))?;
+
+                self.keys.push(Key {
+                    name: name.as_bytes().to_vec(),
+                    kind: value.kind(),
+                });
+                self.keys_original = None;
+
+                key
+            }
+        };
+
+        Ok(Field { key, value })
+    }
+
+    /// Appends a field to a chunk of the file.
+    pub fn push(&mut self, chunk: [u8; NAME_LEN], name: &str, value: Value) -> Result<(), Error> {
+        let field = self.intern(name, value)?;
+
+        self.chunk_mut(chunk)
+            .ok_or(Error::Malformed("no such chunk"))?
+            .fields_mut()
+            .push(field);
+
+        Ok(())
     }
 
     pub fn keys(&self) -> &[Key] {
@@ -166,14 +220,16 @@ impl SaveFile {
             stored.push((chunk.name, chunk.compressed, bytes));
         }
 
-        stored.insert(
-            self.keys_position,
-            (
-                KEYS,
-                self.keys_compressed,
-                Cow::Borrowed(&self.keys_original),
-            ),
-        );
+        let keys = match &self.keys_original {
+            Some(original) => Cow::Borrowed(original.as_slice()),
+            None => {
+                let payload = value::encode_keys(&self.keys)?;
+
+                Cow::Owned(deflate(payload, self.keys_compressed)?)
+            }
+        };
+
+        stored.insert(self.keys_position, (KEYS, self.keys_compressed, keys));
 
         let mut offset = HEADER_LEN + stored.len() * DIRECTORY_ENTRY;
         let mut out = Vec::new();

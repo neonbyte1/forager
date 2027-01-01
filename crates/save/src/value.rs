@@ -236,6 +236,23 @@ pub(crate) fn decode_keys(payload: &[u8]) -> Result<Vec<Key>, Error> {
     Ok(keys)
 }
 
+pub(crate) fn encode_keys(keys: &[Key]) -> Result<Vec<u8>, Error> {
+    let count = u32::try_from(keys.len()).map_err(|_| Error::Unencodable("too many keys"))?;
+    let mut out = count.to_le_bytes().to_vec();
+
+    for key in keys {
+        if key.name.contains(&NUL) {
+            return Err(Error::Unencodable("key name contains a NUL byte"));
+        }
+
+        out.extend_from_slice(&key.name);
+        out.push(NUL);
+        out.push(key.kind);
+    }
+
+    Ok(out)
+}
+
 pub(crate) fn decode_fields(payload: &[u8], keys: &[Key]) -> Result<Vec<Field>, Error> {
     let mut reader = Reader::new(payload);
     let mut fields = Vec::new();
