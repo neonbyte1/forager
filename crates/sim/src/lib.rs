@@ -34,6 +34,7 @@ pub use crate::map::{
     Riddle, Room, TILE, Tile, Upkeep, cell,
 };
 pub use crate::mask::{ENEMY_SPRITES, Mask, Outline, Shape, Silhouette};
+pub use crate::pin::Pin;
 pub use crate::player::{Player, Swing};
 pub use crate::progress::{POOLS, Progress, SKILL_HIDDEN, SKILL_LEARNED, SKILL_OPEN};
 pub use crate::puzzle::{
@@ -69,6 +70,7 @@ mod map;
 mod mask;
 mod mirror;
 mod natural;
+mod pin;
 mod player;
 mod procs;
 mod progress;
@@ -149,6 +151,7 @@ pub struct World {
     toolbar: Toolbar,
     /// What a locked hotbar holds.
     locked_bar: Option<Vec<String>>,
+    pin: Option<Pin>,
     /// Ticks left before each new drop has landed.
     settling: BTreeMap<u32, u16>,
     /// Ticks the owner has run, which paces the stations.
@@ -262,6 +265,7 @@ impl World {
             character: Character::default(),
             toolbar: Toolbar::default(),
             locked_bar: None,
+            pin: None,
             settling: BTreeMap::new(),
             ticks: 0,
             rng: Rng::new(0),

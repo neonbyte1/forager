@@ -25,6 +25,7 @@ use crate::interact::VAULT;
 use crate::living;
 use crate::machines::Machines;
 use crate::marks::{Looks, Marks};
+use crate::pinned;
 use crate::placement::Lens;
 use crate::player_menu::{self, Order, Tab};
 use crate::scenery::Scenery;
@@ -472,6 +473,10 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         shell.settings.flag(option::FLASH);
 
         hud.draw(&mut gui, &shell.strings, world, hp, preview);
+
+        if screens.menu.is_none() && screens.craft.is_none() {
+            pinned::draw(&mut gui, &shell.strings, world);
+        }
 
         if let Some(second) = players.iter().filter(|player| player.local).nth(1) {
             draw_hearts(

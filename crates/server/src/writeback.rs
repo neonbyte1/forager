@@ -64,6 +64,7 @@ pub(crate) fn written_back(
     puzzles(&original.game, &mut out.game, world)?;
     daytime(&original.game, &mut out.game, world)?;
     options::weather()?;
+    options::pinned(&original.game, &mut out.game, world)?;
     gear(&original.game, &mut out.game, world)?;
     character(&original.game, &mut out.game, world, selected)?;
     inventory(&original.game, &mut out.game, world.inventory())?;

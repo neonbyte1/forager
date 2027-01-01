@@ -8,8 +8,8 @@ use forager_save::{Field, SaveFile, Value};
 use forager_sim::registry;
 use forager_sim::{
     Area, BUFFS, Building, Character, Clock, FLOOR_KINDS, Finds, ICE, Inventory, Job, Kind,
-    LANTERN_DOWN, Map, Object, PROGRESS, Progress, Riddle, Station, Storage, Tile, Toolbar, Vec2,
-    Vitals, vec2,
+    LANTERN_DOWN, Map, Object, PROGRESS, Pin, Progress, Riddle, Station, Storage, Tile, Toolbar,
+    Vec2, Vitals, vec2,
 };
 
 /// The slot's progress and character, below its folder.
@@ -51,6 +51,8 @@ pub(crate) const GEAR: &str = "GearData";
 /// The place in the hotbar of what the character has in hand.
 pub(crate) const SELECTED: &str = "ToolbarSelected";
 pub(crate) const TOOLBAR: &str = "Toolbar";
+pub(crate) const PIN_RECIPE: &str = "PinRecipe";
+pub(crate) const PIN_TYPE: &str = "PinType";
 pub(crate) const TOOLBAR_LOCKED: &str = "ToolbarLocked";
 pub(crate) const TOOLBAR_GEAR: &str = "ToolbarGearWhitelist";
 /// The looks of the droids that follow the players.
@@ -135,6 +137,8 @@ pub struct Slot {
     pub gear: Vec<(String, String)>,
     pub character: Character,
     pub toolbar: Toolbar,
+    /// The recipe pinned to the screen.
+    pub pin: Option<Pin>,
     /// The box "lock toolbar" of the save.
     pub toolbar_locked: bool,
     /// What lies in the graveyard tower's sockets.
@@ -254,6 +258,7 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
     let character = character(game, globals)?;
     let toolbar = toolbar(game)?;
     let toolbar_locked = locked(game);
+    let pin = pin(game, globals);
     let vitals = vitals(game, globals)?;
     let droids = droids(game, globals);
     let sockets = match game.value(globals, SOCKETS) {
@@ -301,6 +306,7 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
         character,
         toolbar,
         toolbar_locked,
+        pin,
         sockets,
         puzzles,
         finds,
@@ -524,6 +530,19 @@ pub(crate) fn locked(game: &SaveFile) -> bool {
             Some(Value::Bool(1..))
         )
     })
+}
+
+/// The pinned recipe. A structure is named with the letters of the item of the
+/// same number.
+pub(crate) fn pin(game: &SaveFile, globals: &[Field]) -> Option<Pin> {
+    let name = game.value(globals, PIN_RECIPE).and_then(string)?;
+    let number = registry::item_of(&name)?.number;
+
+    match game.value(globals, PIN_TYPE).and_then(string)?.as_str() {
+        "structure" => u8::try_from(number).ok().map(Pin::Structure),
+        _ => Some(Pin::Item(number)),
+    }
+    .filter(|pin| pin.exists())
 }
 
 /// What the hotbar shows. A save without one of the lists shows nothing of that.

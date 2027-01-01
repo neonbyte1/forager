@@ -8,7 +8,7 @@ pub use crate::world::WorldData;
 
 use forager_sim::{
     Area, BUFFS, Change, Clock, Dirt, Droid, Drop, FLOOR_KINDS, IVec2, Inventory, Job, MAP_TILES,
-    Object, PlayerId, Riddle, Sfx, Storage, Tile, Upkeep, Vec2, Vitals, World, vec2,
+    Object, Pin, PlayerId, Riddle, Sfx, Storage, Tile, Upkeep, Vec2, Vitals, World, vec2,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -108,6 +108,31 @@ pub enum ClientMessage {
     Menu(MenuAction),
 }
 
+/// A [`Pin`] on the wire.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PinData {
+    Item(u16),
+    Structure(u8),
+}
+
+impl From<Pin> for PinData {
+    fn from(pin: Pin) -> Self {
+        match pin {
+            Pin::Item(number) => Self::Item(number),
+            Pin::Structure(number) => Self::Structure(number),
+        }
+    }
+}
+
+impl From<PinData> for Pin {
+    fn from(pin: PinData) -> Self {
+        match pin {
+            PinData::Item(number) => Self::Item(number),
+            PinData::Structure(number) => Self::Structure(number),
+        }
+    }
+}
+
 /// What a player's menus ask of the world, besides what has messages of its own.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum MenuAction {
@@ -130,6 +155,8 @@ pub enum MenuAction {
     LockToolbar(bool),
     /// Give a gear category a place of the hotbar, or take it away.
     ToggleGear(String),
+    /// Pin a recipe to the screen, or take it off.
+    Pin(Option<PinData>),
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -209,6 +236,7 @@ pub enum WireChange {
     Unlocked(Vec<u16>),
     Flagged(String, bool),
     Bar(Vec<String>, Option<Vec<String>>),
+    Pin(Option<PinData>),
     Undug(i32, i32),
     Dressed(u32, String),
     Locks(u32, Vec<Option<String>>),
@@ -654,6 +682,7 @@ impl From<&Change> for WireChange {
             Change::Unlocked(locked) => Self::Unlocked(locked.clone()),
             Change::Flagged(item, flagged) => Self::Flagged(item.clone(), *flagged),
             Change::Bar(gear, locked) => Self::Bar(gear.clone(), locked.clone()),
+            Change::Pin(pin) => Self::Pin(pin.map(PinData::from)),
             Change::Undug(at) => Self::Undug(at.x, at.y),
             Change::Dressed(id, sprite) => Self::Dressed(*id, sprite.clone()),
             Change::Locks(id, locks) => Self::Locks(*id, locks.clone()),
@@ -714,6 +743,7 @@ impl WireChange {
             Self::Bridge(column, row, built) => Change::Bridge(cell_within(column, row)?, built),
             Self::Progress(progress) => Change::Progress(Box::new(progress.into_progress()?)),
             Self::Flagged(item, flagged) => Change::Flagged(item, flagged),
+            Self::Pin(pin) => Change::Pin(pin.map(Pin::from)),
             Self::Bar(gear, locked) => {
                 let long = gear.len() > MAX_GEAR
                     || locked.as_ref().is_some_and(|bar| bar.len() > MAX_SLOTS);

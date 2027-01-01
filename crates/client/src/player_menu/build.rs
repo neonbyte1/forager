@@ -1,7 +1,8 @@
 //! The build tab (`uiBuild`): four kinds of structure at the right edge, each
 //! unfolding into its buildings, with what the one pointed at costs.
 
-use forager_sim::{BUILD_MENU, BuildOffer, World};
+use forager_protocol::MenuAction;
+use forager_sim::{BUILD_MENU, BuildOffer, Pin, World};
 use macroquad::prelude::*;
 
 use super::Order;
@@ -128,10 +129,14 @@ impl Build {
         }
 
         if let Some((offer, item, tab)) = pointed {
+            let pin = Pin::Structure(offer.structure.number);
+            let shown = world.pin() == Some(pin);
+
             describe(gui, strings, world, offer, item, tab);
 
             if input::menu().pressed(action::MISC) {
                 gui.play(ui::CONFIRM);
+                orders.push(Order::Menu(MenuAction::Pin((!shown).then(|| pin.into()))));
             }
         }
     }
@@ -244,9 +249,23 @@ fn describe(
 
     gui.nine(lui::BOX_SPRITE, colour, area, WHITE);
 
+    // The key that pins what is pointed at.
+    let label = if world.pin() == Some(Pin::Structure(offer.structure.number)) {
+        "uiUnpin"
+    } else {
+        "uiPin"
+    };
     let below = vec2(area.center().x, area.bottom() + 28.0);
 
     gui.prompt(action::MISC, below - vec2(48.0, 0.0), 0.4, WHITE);
+    gui.text(
+        Face::Menu,
+        strings.get(label),
+        below,
+        1.2,
+        Align::Left,
+        CHALK,
+    );
 
     for (row, &(material, needed)) in offer.cost.iter().enumerate() {
         let y = area.y + row as f32 * COST_STEP;

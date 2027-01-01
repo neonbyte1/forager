@@ -171,6 +171,7 @@ pub(crate) fn stocked(slot: Slot) -> World {
     // Loading is not something that happened in the game.
     // Once everything it could hold is there.
     world.lock_toolbar(slot.toolbar_locked);
+    world.set_pin(slot.pin);
     world.take_changes();
     world.take_sounds();
 

@@ -10,6 +10,7 @@ impl World {
         match change {
             // The owner of the mirror is handed the new zone's world besides.
             Change::Zone | Change::Harmed(..) => {}
+            Change::Pin(pin) => self.set_pin(pin),
             Change::Bar(gear, locked) => {
                 let mut toolbar = self.toolbar().clone();
 

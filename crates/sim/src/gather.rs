@@ -140,6 +140,8 @@ pub enum Change {
     Progress(Box<Progress>),
     /// The items that cannot be crafted yet.
     Unlocked(Vec<u16>),
+    /// The pinned recipe.
+    Pin(Option<crate::Pin>),
     /// The gear categories of the hotbar, and what a locked one holds.
     Bar(Vec<String>, Option<Vec<String>>),
     /// An item takes a place of the hotbar while carried, or not any more.

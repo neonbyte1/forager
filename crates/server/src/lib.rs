@@ -132,6 +132,7 @@ impl Server {
             }
             &MenuAction::LockToolbar(lock) => world.lock_toolbar(lock),
             MenuAction::ToggleGear(category) => world.toggle_gear(category),
+            &MenuAction::Pin(pin) => world.set_pin(pin.map(Into::into)),
         }
     }
 

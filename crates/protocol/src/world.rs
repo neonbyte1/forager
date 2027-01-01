@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ClockData, DirtData, DropData, InventoryData, JobData, MAX_GEAR, MAX_ITEMS, MAX_SKILLS,
-    MAX_VAULT, ProgressData, RiddleData, UpkeepData,
+    MAX_VAULT, PinData, ProgressData, RiddleData, UpkeepData,
 };
 
 /// A [`World`] without its players, on the wire. Guests look up what `data.win` says
@@ -32,6 +32,7 @@ pub struct WorldData {
     pub(crate) toolbar: (Vec<String>, Vec<String>),
     /// What a locked hotbar holds.
     pub(crate) locked_bar: Option<Vec<String>>,
+    pub(crate) pin: Option<PinData>,
     /// Ticks a swing takes, walking speed, acceleration and friction.
     pub(crate) stats: [f32; 4],
     pub(crate) skills: Vec<u16>,
@@ -81,6 +82,7 @@ impl WorldData {
                 .collect(),
             toolbar: (world.toolbar().gear.clone(), world.toolbar().items.clone()),
             locked_bar: world.locked_bar().map(<[String]>::to_vec),
+            pin: world.pin().map(PinData::from),
             stats: {
                 let character = world.character();
 
@@ -139,6 +141,7 @@ impl WorldData {
         let (bar_gear, bar_items) = std::mem::take(&mut self.toolbar);
         let stats = self.stats;
         let locked_bar = std::mem::take(&mut self.locked_bar);
+        let pin = self.pin.take();
         let skills = std::mem::take(&mut self.skills);
         let locked = std::mem::take(&mut self.locked);
         let progress = std::mem::take(&mut self.progress);
@@ -176,6 +179,7 @@ impl WorldData {
             items: bar_items,
             selected: 0,
         });
+        world.set_pin(pin.map(Into::into));
         world.set_locked_bar(locked_bar.filter(|bar| bar.len() <= MAX_ITEMS));
 
         for (category, item) in gear {

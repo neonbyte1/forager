@@ -1,8 +1,9 @@
 //! A crafting station's menu (`uiCrafting`): its recipes, the chosen one beside
 //! them, and the fuel of a nuclear machine.
 
+use forager_protocol::MenuAction;
 use forager_sim::registry::ItemType;
-use forager_sim::{NOTHING, Offer, Station, World};
+use forager_sim::{NOTHING, Offer, Pin, Station, World};
 use macroquad::prelude::*;
 
 use crate::audio::ui;
@@ -400,10 +401,16 @@ impl Panel {
         if item.kind != ItemType::Gear {
             self.amounts(gui, strings, area, most);
 
+            let pinned = Some(Pin::Item(item.number));
+            let shown = pinned == world.pin();
             let button = lui::place(area, vec2(END, END), vec2(-55.0, -15.0), SMALL);
-            let label = strings.get("uiPin");
+            let label = strings.get(if shown { "uiUnpin" } else { "uiPin" });
 
-            if lui::button(gui, button, label, 3, 1.0, true) {}
+            if lui::button(gui, button, label, 3, 1.0, true) {
+                orders.push(Order::Menu(MenuAction::Pin(
+                    pinned.filter(|_| !shown).map(Into::into),
+                )));
+            }
         } else {
             self.amount = Some(1);
         }

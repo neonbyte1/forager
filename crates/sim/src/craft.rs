@@ -239,6 +239,8 @@ impl World {
             return false;
         }
 
+        self.unpin_item(item.number);
+
         let remaining = amount.map_or(1, |amount| amount.min(most));
         let cost: Vec<(&str, u32)> = self.cost(item).collect();
 
