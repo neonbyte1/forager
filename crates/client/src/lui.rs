@@ -11,7 +11,10 @@ const DISABLED_SPRITE: &str = "sprTextBoxDisabled";
 pub const DIM: Color = Color::from_rgba(170, 170, 171, 255);
 /// A button's text takes this share of it at most.
 const TEXT_SHARE: f32 = 0.9;
+/// Which side of the parent a node hangs from, as a share of the way across it.
+pub const START: f32 = 0.0;
 pub const MIDDLE: f32 = 0.5;
+pub const END: f32 = 1.0;
 
 /// A node of `size`: its own `side` on the parent's same side, moved by `offset`.
 pub fn place(parent: Rect, side: Vec2, offset: Vec2, size: Vec2) -> Rect {

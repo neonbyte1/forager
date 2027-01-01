@@ -433,15 +433,9 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         if let Some(craft) = &mut screens.craft {
             by = craft.player;
 
-            if let Some(order) = craft.input(world) {
-                orders.push(Order::Craft {
-                    station: order.station,
-                    item: order.item,
-                    amount: Some(order.amount),
-                });
+            if !craft.frame(&mut gui, &shell.strings, world, elapsed, &mut orders) {
+                screens.craft = None;
             }
-
-            craft.draw(world, &font, &mut icons, gui.assets);
         }
 
         if let Some(open) = &screens.boons {
@@ -487,6 +481,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                     // The menu closes with an order, as the original's does.
                     screens.craft = None;
                 }
+                Order::CancelCraft(station) => session.cancel(by, station),
                 Order::Close => screens.menu = None,
             }
         }

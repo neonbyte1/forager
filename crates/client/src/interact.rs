@@ -18,11 +18,8 @@ pub fn use_aimed(session: &mut Session, screens: &mut Screens, index: usize, aim
     };
     let id = object.id;
 
-    if let Some(job) = &object.job {
-        let world = session.world();
-
-        screens.craft =
-            Station::of(&object.name).map(|kind| Panel::open(id, kind, index, &job.last, world));
+    if object.job.is_some() {
+        screens.craft = Station::of(&object.name).map(|kind| Panel::open(id, kind, index));
     } else if index == 0 && session.world().takes_offering(object) {
         screens.offering = Some(SocketPanel::new(id));
     } else if usable(object) {

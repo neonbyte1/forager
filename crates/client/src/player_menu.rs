@@ -49,6 +49,7 @@ pub enum Order {
         item: &'static str,
         amount: Option<u32>,
     },
+    CancelCraft(u32),
     Close,
 }
 

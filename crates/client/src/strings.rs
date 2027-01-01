@@ -92,6 +92,10 @@ impl Strings {
             }
         })
     }
+
+    pub fn structure(&self, number: u8) -> String {
+        self.line(&format!("structureName{number}"))
+    }
 }
 
 /// The first four characters of the number of thousands, millions and so on, with

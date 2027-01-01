@@ -385,6 +385,18 @@ impl Session {
         }
     }
 
+    /// Has the local player `index` stop what a station is doing.
+    pub fn cancel(&mut self, index: usize, station: u32) {
+        match &mut self.role {
+            Role::Owner { server, local, .. } => {
+                if let Some(&id) = local.get(index) {
+                    server.cancel(id, station);
+                }
+            }
+            Role::Guest { link, .. } => link.send(&ClientMessage::Cancel { station }),
+        }
+    }
+
     /// Has the local player `index` put a droid into a structure or take it out.
     pub fn toggle_droid(&mut self, index: usize, structure: u32) {
         match &mut self.role {

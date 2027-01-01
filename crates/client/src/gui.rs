@@ -81,12 +81,22 @@ thread_local! {
     static SCROLLED: Cell<f32> = const { Cell::new(0.0) };
 }
 
+/// A list moved what a pad's cursor is on up by `units`.
+pub fn scrolled(units: f32) {
+    SCROLLED.set(SCROLLED.get() + units);
+}
+
 pub fn take_scrolled() -> f32 {
     SCROLLED.take()
 }
 
 pub fn take_spots() -> Vec<Rect> {
     SPOTS.take()
+}
+
+/// Sends a pad's step `way` from `from` to `to`, where the original does so.
+pub fn route(from: Rect, way: Vec2, to: Rect) {
+    ROUTES.with_borrow_mut(|routes| routes.push((from, way, to)));
 }
 
 pub fn take_routes() -> Vec<Route> {
