@@ -148,8 +148,11 @@ pub struct Assets {
 
 impl Assets {
     pub fn load(path: &Path) -> Result<Self> {
+        // libgm's own `load_file` locks the file exclusively, which fails a second
+        // game or server on this machine that loads it at the same time.
+        let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
         let data =
-            libgm::wad::load_file(path).with_context(|| format!("loading {}", path.display()))?;
+            libgm::wad::load_bytes(bytes).with_context(|| format!("loading {}", path.display()))?;
 
         Ok(Self {
             data,
