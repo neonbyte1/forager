@@ -145,6 +145,7 @@ impl Server {
             &MenuAction::Heard(speaker) => world.heard(id, speaker),
             &MenuAction::Answer { speaker, choice } => world.answer(id, speaker, choice),
             MenuAction::Write { sign, words } => world.write_on_sign(id, *sign, words),
+            MenuAction::MenuClosed => world.menu_closed(id),
             &MenuAction::LockToolbar(lock) => world.lock_toolbar(lock),
             MenuAction::ToggleGear(category) => world.toggle_gear(category),
             &MenuAction::Pin(pin) => world.set_pin(pin.map(Into::into)),

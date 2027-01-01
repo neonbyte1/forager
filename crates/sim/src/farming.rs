@@ -99,6 +99,7 @@ impl World {
             self.feat_add(feat::WATERING, 1.0);
         }
 
+        self.planted(player);
         self.report_inventory();
 
         if let Some(player) = self.players.get_mut(&player) {

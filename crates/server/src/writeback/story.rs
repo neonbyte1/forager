@@ -5,7 +5,7 @@ use forager_sim::{HOP_FROG, Object, Person, World};
 
 use super::{field_mut, replace};
 use crate::slot::story::{
-    FEATS_COMPLETED, FEATS_PROGRESS, FEATS_UNLOCKED, NOBODY, PLAYTIME, QUEST, REQUIREMENT,
+    FEATS_COMPLETED, FEATS_PROGRESS, FEATS_UNLOCKED, HINTS, NOBODY, PLAYTIME, QUEST, REQUIREMENT,
     SCROLL_TIMER, SPOKEN, STATE, person, saga,
 };
 use crate::slot::{GLOBALS, SlotError};
@@ -116,6 +116,24 @@ pub(super) fn globals(
 
     if before.scroll_timer != world.scroll_timer() {
         values.push((SCROLL_TIMER, Value::U16(world.scroll_timer())));
+    }
+
+    if before.hints != world.hints()
+        && let Some(Value::Array { kind, items }) = original.value(fields, HINTS)
+    {
+        let mut now = items.clone();
+
+        for (item, hint) in now.iter_mut().zip(world.hints()) {
+            *item = Value::Bool(u8::from(hint));
+        }
+
+        values.push((
+            HINTS,
+            Value::Array {
+                kind: *kind,
+                items: now,
+            },
+        ));
     }
 
     if before.playtime != world.playtime() {

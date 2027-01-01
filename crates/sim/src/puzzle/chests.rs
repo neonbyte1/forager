@@ -70,6 +70,8 @@ impl World {
         }
 
         if dungeon::takes_key(chest) && !self.unlock() {
+            self.bark_locked(chest.position);
+
             return;
         }
 

@@ -1,5 +1,6 @@
 use anyhow::Result;
 use forager_assets::Assets;
+use forager_protocol::MenuAction;
 use forager_save::config::{Secret, option};
 use forager_sim::{
     Drop, Enemy, GAME_OVER_LEAD, HOP_FROG, MARKET, Object, PICKAXE, SLOT_MACHINE, Sfx, TILE, Tool,
@@ -665,6 +666,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         let mut left_by_end = false;
+        let menu_was_open = screens.menu.is_some();
 
         if let Some(craft) = &mut screens.craft {
             by = craft.player;
@@ -785,6 +787,10 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                     });
                 }
             }
+        }
+
+        if menu_was_open && screens.menu.is_none() {
+            session.menu(0, MenuAction::MenuClosed);
         }
 
         if screens

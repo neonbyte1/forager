@@ -228,6 +228,7 @@ impl World {
         }
 
         self.spend(cost);
+        self.exhaustion(id);
     }
 
     /// Takes energy for what lasts: straight from what there is, whatever it costs

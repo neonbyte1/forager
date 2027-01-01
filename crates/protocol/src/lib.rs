@@ -219,6 +219,8 @@ pub enum MenuAction {
     ToggleGear(String),
     /// Pin a recipe to the screen, or take it off.
     Pin(Option<PinData>),
+    /// The player menu was closed.
+    MenuClosed,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]

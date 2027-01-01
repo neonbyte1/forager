@@ -156,6 +156,7 @@ pub(crate) fn stocked(slot: Slot) -> World {
 
     world.set_feats(saga.feats);
     world.set_scroll_timer(saga.scroll_timer);
+    world.set_hints(saga.hints);
     world.set_playtime(saga.playtime);
 
     for (id, person) in slot.people {

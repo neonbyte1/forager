@@ -318,7 +318,9 @@ impl World {
             self.sound_gain(&drop.item);
             self.feat_picked_up(&drop.item);
         } else {
-            self.has_room(&drop.item);
+            if !self.has_room(&drop.item) {
+                self.bark_full(drop.position);
+            }
 
             return;
         }

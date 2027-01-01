@@ -14,6 +14,7 @@ pub use self::rooms::{BOOKCASE, FAIRY_POND, SIGNPOST_LETTERS, WARDROBE};
 pub(crate) use self::talk::GIANT_CRYSTAL;
 pub use self::talk::{GHOST_SIGHT, HOP_FROG, TRIVIA_LAST_ROUND};
 
+mod barks;
 mod collecting;
 mod feats;
 mod props;
@@ -75,12 +76,15 @@ pub(crate) struct Story {
     scroll_timer: u16,
     /// The bookcases that still have something to say.
     books: BTreeSet<u32>,
+    /// Which of the player's first remarks were made.
+    hints: [bool; 4],
     /// Ticks the game was ever played.
     playtime: u32,
     /// Ticks towards the fairy pond's next fairy.
     pond: u32,
     /// Whether nobody was hurt since a dungeon was entered.
     unscarred: bool,
+    barks: barks::Barks,
 }
 
 impl World {
@@ -191,6 +195,7 @@ impl World {
     pub(crate) fn tell_story(&mut self) {
         self.story.playtime = self.story.playtime.saturating_add(1);
         self.run_rooms();
+        self.run_barks();
         self.run_feats();
         self.run_finish();
     }
