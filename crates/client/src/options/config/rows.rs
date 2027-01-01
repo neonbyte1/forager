@@ -4,8 +4,9 @@ use forager_save::config::{Config, option};
 
 use crate::strings::LANGUAGES;
 
-/// The row after the options: leaving the game.
-pub const EXIT_ROW: usize = option::COUNT;
+/// The rows after the options: rebinding, and leaving the game.
+pub const REMAP_ROW: usize = option::COUNT;
+pub const EXIT_ROW: usize = option::COUNT + 1;
 
 const TOAST_ORDER: [&str; 3] = ["yes", "new only", "no"];
 const RANGE_ORDER: [&str; 3] = ["yes", "build only", "no"];
@@ -86,7 +87,7 @@ pub fn shown(row: usize, pads: usize, controller: bool, in_game: bool) -> bool {
 /// in a game.
 pub fn step(row: usize, down: bool, pads: usize, controller: bool, in_game: bool) -> usize {
     let first = usize::from(in_game);
-    let last = if in_game { EXIT_ROW } else { EXIT_ROW - 1 };
+    let last = if in_game { EXIT_ROW } else { REMAP_ROW };
     let mut next = row;
 
     loop {

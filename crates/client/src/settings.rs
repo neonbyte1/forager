@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use forager_save::config::{Config, Secrets, option};
+use forager_save::config::{Config, Device, Secrets, option};
 
 use crate::audio::Volumes;
 use crate::strings::LANGUAGES;
@@ -129,6 +129,15 @@ impl Settings {
     /// Whether the first player plays with a controller.
     pub fn controller(&self) -> bool {
         self.config.flag(option::INPUT)
+    }
+
+    /// Which bindings the first player's device uses.
+    pub fn device(&self) -> Device {
+        if self.controller() {
+            Device::Gamepad
+        } else {
+            Device::Keyboard
+        }
     }
 
     pub fn flag(&self, place: usize) -> bool {

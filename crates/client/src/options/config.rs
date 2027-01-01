@@ -4,7 +4,8 @@
 use forager_save::config::option;
 use macroquad::prelude::*;
 
-use self::rows::EXIT_ROW;
+use self::rows::{EXIT_ROW, REMAP_ROW};
+use super::rebind::RebindMenu;
 use crate::Shell;
 use crate::audio::ui;
 use crate::gui::{self, Align, Face, Gui, faded};
@@ -38,6 +39,7 @@ const ARROW_HALF: f32 = 25.0;
 const BAR: Rect = Rect::new(40.0, -10.0, 100.0, 20.0);
 const BAR_LOW: Color = Color::from_rgba(192, 192, 192, 255);
 const ARROW_SPRITE: &str = "sprArrowSmall";
+const CONTROLLER_SPRITE: &str = "sprController";
 const FADE_IN: f32 = 0.08;
 const TICKS_PER_SECOND: f32 = 60.0;
 const GROWING_TICKS: f32 = 60.0;
@@ -60,6 +62,7 @@ pub struct ConfigMenu {
     ages: [f32; EXIT_ROW + 1],
     alpha: f32,
     cooldown: f32,
+    rebind: Option<RebindMenu>,
 }
 
 impl ConfigMenu {
@@ -70,7 +73,13 @@ impl ConfigMenu {
             ages: [0.0; EXIT_ROW + 1],
             alpha: 0.0,
             cooldown: COOLDOWN,
+            rebind: None,
         }
+    }
+
+    /// Whether the keys belong to the rebinding.
+    pub const fn rebinding(&self) -> bool {
+        self.rebind.is_some()
     }
 
     /// Draws a frame and takes its input.
@@ -81,6 +90,20 @@ impl ConfigMenu {
 
         for age in &mut self.ages {
             *age += ticks;
+        }
+
+        if let Some(mut rebind) = self.rebind.take() {
+            // Drawn behind, and deaf to the mouse.
+            self.draw(gui, shell, false);
+
+            if rebind.frame(gui, shell, elapsed) {
+                self.rebind = Some(rebind);
+            } else {
+                self.cooldown = COOLDOWN;
+                shell.settings.keep();
+            }
+
+            return Outcome::Open;
         }
 
         let mut outcome = self.draw(gui, shell, true);
@@ -126,7 +149,7 @@ impl ConfigMenu {
         }
 
         for (action, right) in [(action::LEFT, false), (action::RIGHT, true)] {
-            if controls.down(action) && self.row < option::COUNT {
+            if controls.down(action) && self.row < REMAP_ROW {
                 self.press(gui, shell, self.row, right);
                 self.cooldown = COOLDOWN;
 
@@ -165,6 +188,13 @@ impl ConfigMenu {
     /// The rows that are buttons.
     fn choose(&mut self, gui: &mut Gui<'_>, row: usize) -> Outcome {
         match row {
+            REMAP_ROW => {
+                self.rebind = Some(RebindMenu::default());
+                self.touch(row);
+                gui.play(ui::SCROLL);
+
+                Outcome::Open
+            }
             EXIT_ROW if self.in_game => {
                 gui.play(ui::SCROLL);
 
@@ -244,6 +274,22 @@ impl ConfigMenu {
             let grown = elastic(0.5, 1.0, self.ages[row], GROWING_TICKS);
 
             self.row_text(gui, shell, row, vec2(x, y), grown);
+
+            if row == REMAP_ROW {
+                gui.sprite(
+                    CONTROLLER_SPRITE,
+                    0,
+                    vec2(x - 120.0, y - 4.0),
+                    grown / 2.0,
+                    faded(WHITE, alpha),
+                );
+
+                if mouse && gui::hovering(area) && gui::clicked() {
+                    outcome = self.choose(gui, row);
+                }
+
+                continue;
+            }
 
             if row == EXIT_ROW {
                 if mouse && gui::hovering(area) && gui::clicked() {
@@ -336,6 +382,7 @@ impl ConfigMenu {
             option::BOUNCE => (text("configBounce"), yes_no(config.flag(row))),
             option::PAN => (text("configCameraPan"), yes_no(config.flag(row))),
             option::WEATHER => (text("configWeather"), yes_no(config.flag(row))),
+            REMAP_ROW => (String::new(), text("configRemap")),
             _ => (String::new(), text("configExit")),
         };
         let (color, shift) = match row {

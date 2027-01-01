@@ -459,6 +459,33 @@ impl Input {
         }
     }
 
+    /// `InputDetect`: what was just pressed on a keyboard or the first pad. A key
+    /// the original has no code for is reported as 0.
+    pub fn detect(&self, device: Device) -> Option<i32> {
+        match device {
+            Device::Keyboard => codes::mouse_buttons()
+                .find_map(|(code, button)| is_mouse_button_pressed(button).then_some(code))
+                .or_else(|| get_last_key_pressed().map(|key| codes::code_of(key).unwrap_or(0))),
+            Device::Gamepad => {
+                let pad = self.pad(0)?;
+                let stick = codes::sticks().find_map(|(code, axis)| {
+                    let value = value(pad.value(axis), axis);
+
+                    (value.abs() > STICK_THRESHOLD).then_some(if value > 0.0 {
+                        code
+                    } else {
+                        -code
+                    })
+                });
+
+                stick.or_else(|| {
+                    codes::buttons()
+                        .find_map(|(code, button)| pad.is_pressed(button).then_some(code))
+                })
+            }
+        }
+    }
+
     pub fn raw_pad(&self) -> RawPad {
         let sideways = [32785, -32785, 32783, 32784]
             .into_iter()
@@ -468,6 +495,16 @@ impl Input {
             sideways,
             ..self.raw
         }
+    }
+
+    /// Whether a button of the first pad is held.
+    pub fn holding_button(&self, code: i32) -> bool {
+        self.holds(Source::Pad(0), code)
+    }
+
+    /// Whether nothing of the first pad is held, so that the next press is new.
+    pub fn pad_at_rest(&self) -> bool {
+        self.detect(Device::Gamepad).is_none()
     }
 }
 

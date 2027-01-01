@@ -1,6 +1,6 @@
 use forager_save::config::{Config, option};
 
-use super::{EXIT_ROW, press, step};
+use super::{EXIT_ROW, REMAP_ROW, press, step};
 
 fn pressed(row: usize, presses: &[bool]) -> Config {
     let mut config = Config::new("english");
@@ -54,9 +54,9 @@ fn a_controller_skips_the_rows_that_are_not_there() {
     // In a game: no language at the top, exit at the bottom.
     assert_eq!(step(1, false, 1, true, true), EXIT_ROW);
     assert_eq!(step(EXIT_ROW, true, 1, true, true), 1);
-    // In the main menu there is no exit to step to.
-    assert_eq!(step(0, false, 1, true, false), EXIT_ROW - 1);
-    assert_eq!(step(EXIT_ROW - 1, true, 1, true, false), 0);
+    // In the main menu: remapping is the last.
+    assert_eq!(step(0, false, 1, true, false), REMAP_ROW);
+    assert_eq!(step(REMAP_ROW, true, 1, true, false), 0);
     // Vibration is for a controller in use, the input for one that is there.
     assert_eq!(step(option::INPUT, true, 1, false, false), option::FPS);
     assert_eq!(step(option::MUSIC, true, 0, false, false), option::FPS);

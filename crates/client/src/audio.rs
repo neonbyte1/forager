@@ -201,6 +201,11 @@ impl Audio {
         self.mixer().set_pitch(usize::from(sound), pitch);
     }
 
+    /// Ends every voice of a sound.
+    pub fn stop_sound(&mut self, sound: u16) {
+        self.mixer().stop_sound(usize::from(sound));
+    }
+
     /// The gain of a sound, reached after `seconds`.
     pub fn set_gain(&mut self, sound: u16, gain: f32, seconds: f32) {
         self.mixer().set_gain(usize::from(sound), gain, seconds);

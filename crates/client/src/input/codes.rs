@@ -105,12 +105,21 @@ pub fn button(code: i32) -> Option<Button> {
         .find_map(|&(held, button)| (held == code).then_some(button))
 }
 
+pub fn buttons() -> impl Iterator<Item = (i32, Button)> {
+    BUTTONS.into_iter()
+}
+
 /// The axis and direction (-1 or 1) of a stick code, in the original's sense:
 /// down and right are positive.
 pub fn stick(code: i32) -> Option<(Axis, f32)> {
     AXES.iter().find_map(|&(axis_code, axis, _)| {
         (code.abs() == axis_code).then_some((axis, code.signum() as f32))
     })
+}
+
+/// The stick codes with their axes.
+pub fn sticks() -> impl Iterator<Item = (i32, Axis)> {
+    AXES.into_iter().map(|(code, axis, _)| (code, axis))
 }
 
 /// The keys that answer to a code.
@@ -121,10 +130,22 @@ pub fn keys(code: i32) -> impl Iterator<Item = KeyCode> {
         .map(|(_, key)| key)
 }
 
+/// The code of a key, if the original has one.
+pub fn code_of(key: KeyCode) -> Option<i32> {
+    KEYS.into_iter()
+        .chain(MORE_KEYS)
+        .find_map(|(code, held)| (held == key).then_some(code))
+}
+
 pub fn mouse(code: i32) -> Option<MouseButton> {
     MOUSE
         .iter()
         .find_map(|&(held, button)| (held == code).then_some(button))
+}
+
+pub fn mouse_buttons() -> impl Iterator<Item = (i32, MouseButton)> {
+    // The order the original looks in.
+    [MOUSE[0], MOUSE[2], MOUSE[1]].into_iter()
 }
 
 /// The frame of `sprGlyphsKeyboardNew` for a key or mouse code.

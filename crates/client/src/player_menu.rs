@@ -115,6 +115,8 @@ pub struct PlayerMenu {
     pub tab: Tab,
     /// Which local player opened it.
     pub player: usize,
+    /// The options wait for a key, which may be one that turns the tabs.
+    pub rebinding: bool,
     /// Ticks it has been open.
     age: f32,
     alpha: f32,
@@ -130,6 +132,7 @@ impl PlayerMenu {
         Self {
             tab: Tab::Items,
             player,
+            rebinding: false,
             age: 0.0,
             alpha: 0.0,
             dim: 0.0,
@@ -270,6 +273,7 @@ impl PlayerMenu {
             i8::from(controls.pressed(action::AFTER)) - i8::from(controls.pressed(action::BEFORE));
 
         if turn != 0
+            && !self.rebinding
             && let Some(at) = tabs.iter().position(|&(tab, _)| tab == self.tab)
         {
             let next = (at + tabs.len()).saturating_add_signed(turn.into()) % tabs.len();

@@ -753,6 +753,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             && let Some(menu) = &mut screens.menu
         {
             by = menu.player;
+            menu.rebinding = screens.config.as_ref().is_some_and(ConfigMenu::rebinding);
             menu.frame(
                 &mut gui,
                 &shell.strings,

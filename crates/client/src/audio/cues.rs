@@ -19,6 +19,7 @@ pub mod sound {
     pub const BOMB_FUSE: u16 = 146;
     pub const SKILL_LOOP: u16 = 174;
     pub const SKILL_LOOP_RISE: u16 = 175;
+    pub const DELETE_LOOP: u16 = 172;
     pub const THUNDER: u16 = 198;
     pub const VOID_PORTAL_OPEN: u16 = 129;
     pub const VOID_PORTAL_LOOP: u16 = 130;

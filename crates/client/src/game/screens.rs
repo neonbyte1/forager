@@ -104,6 +104,11 @@ impl Screens {
                 .is_some_and(|menu| menu.tab != Tab::Settings)
     }
 
+    /// Whether Esc belongs to the options, which wait for a key.
+    fn rebinding(&self) -> bool {
+        self.config.as_ref().is_some_and(ConfigMenu::rebinding)
+    }
+
     /// Esc or `B`: closes what is in front, else opens the menu of `player`.
     pub fn escape(&mut self, player: usize) {
         // A spirit orb has to be spent, and a signpost keeps what was typed.
@@ -111,7 +116,7 @@ impl Screens {
             matches!(panel.screen, panels::Screen::Orb | panels::Screen::Sign(_))
         });
 
-        if self.showing || forced {
+        if self.showing || self.rebinding() || forced {
             return;
         }
 
