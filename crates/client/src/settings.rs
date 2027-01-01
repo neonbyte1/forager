@@ -122,6 +122,7 @@ impl Settings {
 
         Volumes {
             sound: volume(option::SOUND),
+            music: volume(option::MUSIC),
         }
     }
 

@@ -901,6 +901,12 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         hear(&mut gui, shell);
 
         if let Some(own) = session.players().iter().find(|player| player.local) {
+            soundscape.quiz(
+                &mut shell.audio,
+                session.world(),
+                story.quizzed(session.world()),
+            );
+
             let prompt = session
                 .aimed_at(0, hands.aims[0])
                 .filter(|object| {

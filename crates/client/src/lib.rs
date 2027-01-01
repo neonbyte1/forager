@@ -12,7 +12,7 @@ use macroquad::prelude::*;
 
 pub use crate::launch::{Request, SlotChoice};
 
-use crate::audio::Audio;
+use crate::audio::{Audio, music::track};
 use crate::clipboard::Clipboard;
 use crate::game::Left;
 use crate::gui::Gui;
@@ -203,6 +203,8 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
 
                 shell.speak(&mut gui)?;
 
+                shell.audio.music_of(&track::MENU);
+
                 let mut view = MenuView::default();
                 let chosen = loop {
                     let Some(chosen) = choose(
@@ -234,6 +236,8 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
                 match chosen {
                     Chosen::Play(wanted) => wanted,
                     Chosen::New { mode, game } => {
+                        shell.audio.music(track::NEW_GAME);
+
                         match begin(saves.as_deref(), &progress, new_game(game), &assets) {
                             Ok(choice) => request_of(mode, choice),
                             Err(error) => {
@@ -258,6 +262,7 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
         });
 
         while !loading.is_finished() {
+            shell.audio.update(get_frame_time());
             loading_screen.draw();
             next_frame().await;
         }
@@ -300,6 +305,8 @@ fn hear(gui: &mut Gui<'_>, shell: &mut Shell) {
     for cue in gui.take_sounds() {
         shell.audio.play(&cue, now);
     }
+
+    shell.audio.update(get_frame_time());
 }
 
 /// What the menu led to.

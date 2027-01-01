@@ -13,14 +13,17 @@ pub use self::mixer::VoiceId;
 use self::decode::Recording;
 use self::device::Device;
 use self::mixer::{Mixer, Track};
+use self::music::{Director, Step};
 
 mod cues;
 mod decode;
 mod device;
 pub mod loops;
 mod mixer;
+pub mod music;
 
 const EFFECTS_GROUP: usize = 0;
+const MUSIC_GROUP: usize = 1;
 /// Balanced sounds are heard once in this many windows a second, which is ten of
 /// the original's ticks.
 const WINDOWS_PER_SECOND: f64 = 6.0;
@@ -31,6 +34,7 @@ const SILENT_RATE: u32 = 44_100;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Volumes {
     pub sound: f32,
+    pub music: f32,
 }
 
 pub struct Audio {
@@ -41,6 +45,8 @@ pub struct Audio {
     window: u64,
     /// The balanced sounds heard in this window.
     windowed: Vec<u16>,
+    director: Director,
+    music: Option<(u16, VoiceId)>,
 }
 
 impl Audio {
@@ -60,6 +66,7 @@ impl Audio {
 
         // The game sets the groups' gains to the volumes of its options.
         mixer.set_group(EFFECTS_GROUP, volumes.sound);
+        mixer.set_group(MUSIC_GROUP, volumes.music);
 
         let mixer = Arc::new(Mutex::new(mixer));
         let output = device.and_then(|device| {
@@ -75,6 +82,8 @@ impl Audio {
             volumes,
             window: 0,
             windowed: Vec::new(),
+            director: Director::default(),
+            music: None,
         }
     }
 
@@ -97,6 +106,7 @@ impl Audio {
         let mut mixer = self.mixer();
 
         mixer.set_group(EFFECTS_GROUP, volumes.sound);
+        mixer.set_group(MUSIC_GROUP, volumes.music);
     }
 
     /// Plays a recording once with its own loudness and pitch, as what depends on
@@ -198,6 +208,52 @@ impl Audio {
 
     pub fn stop(&mut self, voice: VoiceId) {
         self.mixer().stop(voice);
+    }
+
+    /// `PlayMusic`.
+    pub fn music(&mut self, track: u16) {
+        let step = self.director.play(track);
+
+        self.follow(step);
+    }
+
+    /// One of several tracks.
+    pub fn music_of(&mut self, tracks: &[u16]) {
+        if let Some(&track) = tracks.get(gen_range(0, tracks.len())) {
+            self.music(track);
+        }
+    }
+
+    /// Fades the music on by `seconds`.
+    pub fn update(&mut self, seconds: f32) {
+        let step = self.director.advance(seconds);
+
+        self.follow(step);
+
+        if let Some((_, voice)) = self.music {
+            // The music's volume again, on top of its group's.
+            let gain = self.volumes.music * self.director.fade();
+
+            self.mixer().set_voice(voice, gain);
+        }
+    }
+
+    fn follow(&mut self, step: Step) {
+        let start = match step {
+            Step::Nothing => return,
+            Step::Start(track) => Some(track),
+            Step::Stop => None,
+        };
+
+        if let Some((_, voice)) = self.music.take() {
+            self.mixer().stop(voice);
+        }
+
+        self.music = start.and_then(|track| {
+            let voice = self.mixer().play(usize::from(track), true, 0.0, 1.0)?;
+
+            Some((track, voice))
+        });
     }
 }
 
