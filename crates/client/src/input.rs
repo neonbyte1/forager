@@ -134,6 +134,8 @@ pub fn menu() -> Controls {
 /// What the first pad does, whether or not it is the one played with.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RawPad {
+    /// Pushed left or right.
+    pub sideways: bool,
     /// `A`, `X` or `Start` was just let down.
     pub confirm: bool,
 }
@@ -454,6 +456,17 @@ impl Input {
             && effect.play().is_ok()
         {
             self.rumble = vec![effect];
+        }
+    }
+
+    pub fn raw_pad(&self) -> RawPad {
+        let sideways = [32785, -32785, 32783, 32784]
+            .into_iter()
+            .any(|code| self.holds(Source::Pad(0), code));
+
+        RawPad {
+            sideways,
+            ..self.raw
         }
     }
 }

@@ -20,6 +20,7 @@ use crate::input::Input;
 use crate::launch::launch;
 use crate::menu::{Action, Menu, Mode, new_game};
 use crate::menu_view::{Loading, MenuView};
+use crate::options::InputSelect;
 use crate::settings::Settings;
 use crate::strings::Strings;
 use forager_sim::Leniency;
@@ -191,6 +192,8 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
         feats: shell.settings.config.total_feats.max(0.0) as u32,
         ..Menu::default()
     };
+    // `objInputSelect` asks at the start, when there is a pad to choose.
+    let mut select = (!direct && shell.input.pads() > 0).then(InputSelect::default);
 
     // Closing the window must not skip saving.
     prevent_quit();
@@ -206,6 +209,25 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
                 shell.speak(&mut gui)?;
 
                 shell.audio.music_of(&track::MENU);
+
+                if let Some(mut asked) = select.take() {
+                    loop {
+                        shell.frame(1, 0, false);
+
+                        let open = asked.frame(&mut gui, &mut shell, get_frame_time());
+
+                        hear(&mut gui, &mut shell);
+                        next_frame().await;
+
+                        if is_quit_requested() {
+                            return Ok(());
+                        }
+
+                        if !open {
+                            break;
+                        }
+                    }
+                }
 
                 let mut view = MenuView::default();
                 let chosen = loop {
