@@ -241,11 +241,7 @@ impl World {
             return;
         };
 
-        self.wear(seal.category, seal.item);
-        self.changes.push(Change::Equipped(
-            seal.category.to_owned(),
-            seal.item.to_owned(),
-        ));
+        self.equip(seal.item);
 
         for (x, y) in SMALL_CHESTS {
             self.spawn(CHEST_SMALL, at + Vec2::new(x, y), 0);

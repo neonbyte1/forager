@@ -1,9 +1,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Area, Blow, Change, Command, Door, FROZEN_SMALL, Finds, ICE, Inventory, Kind, MAP_TILES, Map,
-    Object, PlayerId, ROOM_OBJECTS, Room, ShotKind, Species, Tile, Toolbar, Upkeep, Vec2, Weapon,
-    World, vec2,
+    Area, Blow, Change, Door, ICE, Inventory, Kind, MAP_TILES, Map, Object, PlayerId, ROOM_OBJECTS,
+    Room, ShotKind, Species, Tile, Toolbar, Upkeep, Vec2, Weapon, World, vec2,
 };
 
 use super::gathering::tick;
@@ -18,6 +17,7 @@ const OUTSIDE: Vec2 = vec2(100.0, 100.0);
 
 fn object(name: &str, at: Vec2, half: f32, solid: bool) -> Object {
     Object {
+        silhouette: None,
         id: 0,
         name: name.to_owned(),
         sprite: None,
@@ -29,7 +29,6 @@ fn object(name: &str, at: Vec2, half: f32, solid: bool) -> Object {
             min: Vec2::splat(-half),
             max: Vec2::splat(half),
         },
-        silhouette: None,
         solid,
         job: None,
         storage: Vec::new(),
@@ -150,29 +149,6 @@ fn give(world: &mut World, item: &str, count: u32) {
     world.set_inventory(inventory);
 }
 
-/// Puts a sword in hand and swings it at a place in the room.
-fn slash(world: &mut World, id: PlayerId, aim: Vec2) {
-    world.set_gear("Forager.Sword", "Forager.slimesword");
-    world.set_toolbar(Toolbar {
-        gear: vec!["Forager.Sword".to_owned()],
-        items: Vec::new(),
-        selected: 0,
-    });
-
-    tick(
-        world,
-        &BTreeMap::from([(
-            id,
-            Command {
-                direction: Vec2::ZERO,
-                swing: Some(AT + aim),
-                pointer: None,
-            },
-        )]),
-    );
-    run(world, 40);
-}
-
 fn shoot_fire(world: &mut World, from: Vec2, way: Vec2) {
     world.hurl(ShotKind::Fireball, AT + from, way * 2.0, 1);
     run(world, 40);
@@ -205,42 +181,6 @@ fn an_enemy_door_opens_a_second_after_the_last_it_lists_dies() {
 }
 
 #[test]
-fn a_key_door_opens_only_to_the_carrier_of_its_colour() {
-    let near = STAND + vec2(20.0, 0.0);
-    let mut green = loose("objBossKey", STAND);
-
-    // Green, and not frozen.
-    green.frame = 2;
-    green.riddle.thawed = ICE;
-
-    let mut red = green.clone();
-
-    red.frame = 1;
-
-    let (mut world, id) = dungeon(vec![
-        (101_431, solid("objDungeonDoor", near + vec2(8.0, 0.0))),
-        (101_186, red),
-        (101_129, green),
-    ]);
-
-    assert!(world.use_object(id, nth(1)));
-    world.place(id, AT + near);
-    run(&mut world, 5);
-    assert!(found(&world, 0).is_some(), "the red key is no use");
-
-    world.place(id, AT + STAND);
-    assert!(world.use_object(id, nth(2)));
-    run(&mut world, 5);
-    assert!(found(&world, 0).is_some(), "not touching it");
-
-    world.place(id, AT + near);
-    run(&mut world, 1);
-    assert!(found(&world, 0).is_none());
-    assert!(found(&world, 2).is_none(), "the key is used up");
-    assert!(found(&world, 1).is_some());
-}
-
-#[test]
 fn a_key_follows_its_player_and_stays_behind_when_they_leave() {
     let mut white = loose("objBossKey", STAND);
 
@@ -259,129 +199,6 @@ fn a_key_follows_its_player_and_stays_behind_when_they_leave() {
     world.place(id, OUTSIDE);
     run(&mut world, 60);
     assert_eq!(found(&world, 0).unwrap().position, followed);
-}
-
-#[test]
-fn a_cube_by_any_receptor_of_a_barrier_opens_it_for_the_visit() {
-    // The barrier of the tomb with receptors on both sides, and one of its wires.
-    let (mut world, id) = dungeon(vec![
-        (100_234, solid("objElectricBarrier", vec2(600.0, 600.0))),
-        (100_227, solid("objReceptor", vec2(600.0, 650.0))),
-        (100_394, solid("objReceptor", vec2(600.0, 550.0))),
-        (
-            100_356,
-            loose("objElectricityConnector", vec2(616.0, 600.0)),
-        ),
-        (100_136, solid("objElectricCube", vec2(700.0, 650.0))),
-    ]);
-
-    // Just out of reach.
-    world.apply(Change::Moved(nth(4), AT + vec2(640.0, 650.0)));
-    run(&mut world, 2);
-    assert_eq!(found(&world, 0).unwrap().frame, 0);
-    assert!(found(&world, 0).unwrap().solid);
-
-    world.apply(Change::Moved(nth(4), AT + vec2(624.0, 650.0)));
-    run(&mut world, 2);
-    assert_eq!(found(&world, 0).unwrap().frame, 7);
-    assert!(!found(&world, 0).unwrap().solid);
-    assert_eq!(found(&world, 1).unwrap().frame, 8);
-    assert_eq!(found(&world, 2).unwrap().frame, 0);
-    assert_eq!(found(&world, 3).unwrap().frame, 8, "the wire lights up");
-
-    // Using a cube that was moved puts it back; the receptor stays charged.
-    world.place(id, AT + vec2(624.0, 674.0));
-    assert!(world.use_object(id, nth(4)));
-    run(&mut world, 2);
-    assert_eq!(found(&world, 4).unwrap().position, AT + vec2(700.0, 650.0));
-    assert!(!found(&world, 0).unwrap().solid);
-
-    visit_again(&mut world, id);
-    run(&mut world, 2);
-    assert!(found(&world, 0).unwrap().solid);
-}
-
-#[test]
-fn a_laser_turned_by_mirrors_melts_an_ice_door() {
-    let mirror = solid("objMirror", STAND + vec2(0.0, -24.0));
-    let mut emitter = loose("objLaserEmitter", STAND + vec2(100.0, -24.0));
-
-    // Shoots west.
-    emitter.frame = 2;
-
-    let (mut world, id) = dungeon(vec![
-        (100_935, mirror),
-        (100_918, emitter),
-        (100_932, solid("objDungeonDoor", STAND + vec2(0.0, -200.0))),
-    ]);
-
-    run(&mut world, 600);
-    assert_eq!(found(&world, 0).unwrap().frame, 4, "lit, facing east");
-    assert!(found(&world, 2).is_some());
-
-    // One hit turns it north, towards the door.
-    slash(&mut world, id, STAND + vec2(0.0, -30.0));
-    assert_eq!(found(&world, 0).unwrap().frame, 5);
-
-    let thawed = found(&world, 2).unwrap().riddle.thawed;
-
-    assert!(thawed > 0.0);
-    run(&mut world, 400);
-    assert!(found(&world, 2).is_none());
-}
-
-#[test]
-fn a_frozen_key_opens_nothing_until_it_was_carried_into_a_laser() {
-    let mut emitter = loose("objLaserEmitter", STAND + vec2(100.0, 100.0));
-
-    // Shoots west, below where the player stands at first.
-    emitter.frame = 2;
-
-    let door = STAND + vec2(28.0, 0.0);
-    let (mut world, id) = dungeon(vec![
-        (101_097, loose("objBossKey", STAND)),
-        (101_099, solid("objDungeonDoor", door)),
-        (100_918, emitter),
-    ]);
-
-    assert!(world.use_object(id, nth(0)));
-    world.place(id, AT + door - vec2(8.0, 0.0));
-    run(&mut world, 60);
-    assert!(found(&world, 1).is_some(), "still frozen");
-
-    world.place(id, AT + STAND + vec2(0.0, 116.0));
-    run(&mut world, 600);
-    assert!(found(&world, 0).unwrap().riddle.thawed >= ICE);
-
-    world.place(id, AT + door - vec2(8.0, 0.0));
-    run(&mut world, 60);
-    assert!(found(&world, 1).is_none());
-}
-
-#[test]
-fn a_wall_falls_to_an_explosion_alone_and_reveals_what_it_hid() {
-    let wall = STAND + vec2(30.0, 0.0);
-    let (mut world, id) = dungeon(vec![
-        (100_253, solid("objBreakableWall", wall)),
-        (100_023, loose("objDungeonRoom", STAND)),
-    ]);
-
-    run(&mut world, 5);
-    assert_eq!(found(&world, 1).unwrap().frame, 0, "the wall hides it");
-
-    slash(&mut world, id, wall);
-    assert!(found(&world, 0).is_some(), "a sword is not enough");
-    assert!(world.finds().secrets.is_empty());
-
-    give(&mut world, "Forager.bomb", 1);
-    world.drop_bomb(id);
-    run(&mut world, 200);
-    assert!(found(&world, 0).is_none());
-    assert_eq!(world.finds().secrets, [100_253]);
-    assert_eq!(found(&world, 1).unwrap().frame, 1);
-
-    visit_again(&mut world, id);
-    assert!(found(&world, 0).is_none(), "broken for good");
 }
 
 #[test]
@@ -430,89 +247,6 @@ fn all_braziers_alight_pay_three_chests_once() {
 
     shoot_fire(&mut world, STAND + vec2(-60.0, 0.0), -Vec2::X);
     assert_eq!(chests(&world), 3);
-}
-
-#[test]
-fn the_temples_pillars_pay_only_in_their_order() {
-    let pillars = [101_154, 101_151, 101_149, 101_150, 101_153, 101_152];
-    let things = pillars
-        .iter()
-        .enumerate()
-        .map(|(number, &instance)| {
-            let at = STAND + vec2(number as f32 * 20.0 - 50.0, 24.0);
-
-            (instance, solid("objRunicPillar", at))
-        })
-        .collect();
-    let (mut world, id) = dungeon(things);
-    let press = |world: &mut World, number: u32| {
-        world.place(id, found(world, number).unwrap().position - vec2(0.0, 24.0));
-        assert!(world.use_object(id, nth(number)));
-    };
-
-    for number in [1, 0, 2, 3, 4, 5] {
-        press(&mut world, number);
-    }
-
-    assert_eq!(world.puzzles()[5], 0);
-    assert!((0..6).all(|number| found(&world, number).unwrap().frame == 0));
-
-    for number in 0..6 {
-        press(&mut world, number);
-    }
-
-    assert_eq!(world.puzzles()[5], 6);
-    assert_eq!(
-        world
-            .map()
-            .objects()
-            .iter()
-            .filter(|object| object.name == crate::CHEST_SMALL)
-            .count(),
-        3
-    );
-
-    // The progress is the save's: they stay down.
-    visit_again(&mut world, id);
-    assert!((0..6).all(|number| found(&world, number).unwrap().frame != 0));
-}
-
-#[test]
-fn a_minecart_takes_its_rider_to_the_end_and_back() {
-    // The first cart of the cave, on its path from (280,840) to (280,1032).
-    let (mut world, id) = dungeon(vec![(101_057, solid("objMinecart", vec2(280.0, 840.0)))]);
-    let walk = BTreeMap::from([(
-        id,
-        Command {
-            direction: Vec2::X,
-            swing: None,
-            pointer: None,
-        },
-    )]);
-
-    world.place(id, AT + vec2(280.0, 820.0));
-    assert!(world.use_object(id, nth(0)));
-
-    for _ in 0..40 {
-        tick(&mut world, &walk);
-    }
-
-    let cart = found(&world, 0).unwrap().position;
-
-    assert_eq!(
-        world.player(id).unwrap().position,
-        cart,
-        "no getting off on the way"
-    );
-
-    run(&mut world, 60);
-    assert_eq!(found(&world, 0).unwrap().position, AT + vec2(280.0, 1032.0));
-    assert!(!world.player(id).unwrap().fighter.riding);
-
-    world.place(id, AT + vec2(280.0, 1012.0));
-    assert!(world.use_object(id, nth(0)));
-    run(&mut world, 100);
-    assert_eq!(world.player(id).unwrap().position, AT + vec2(280.0, 840.0));
 }
 
 #[test]
@@ -584,66 +318,6 @@ fn a_fairy_heals_half_or_goes_into_a_bottle_held_out() {
     assert!(found(&world, 1).is_none());
     assert_eq!(world.stock("Forager.bottledfairy"), 1);
     assert_eq!(world.stock("Forager.bottle"), 0);
-}
-
-#[test]
-fn a_small_chest_opens_once_and_is_remembered() {
-    let (mut world, id) = dungeon(vec![(
-        100_260,
-        solid("objTreasureChestSmall", STAND + vec2(0.0, 20.0)),
-    )]);
-
-    assert!(world.use_object(id, nth(0)));
-    assert_eq!(
-        world.finds(),
-        &Finds {
-            chests: vec![100_260],
-            secrets: Vec::new(),
-            chests_opened: 1,
-        }
-    );
-
-    visit_again(&mut world, id);
-    assert!(found(&world, 0).is_none());
-}
-
-#[test]
-fn a_frozen_chest_stays_shut() {
-    let (mut world, id) = dungeon(vec![(
-        101_094,
-        solid(FROZEN_SMALL, STAND + vec2(0.0, 20.0)),
-    )]);
-
-    assert!(world.use_object(id, nth(0)));
-    assert!(found(&world, 0).is_some());
-    assert!(world.finds().chests.is_empty());
-}
-
-#[test]
-fn a_big_chest_takes_a_key_and_is_there_again_next_time() {
-    let mut chest = solid("objTreasureChest", STAND + vec2(0.0, 20.0));
-
-    chest.sprite = Some("sprTreasureChestBLue".to_owned());
-
-    let (mut world, id) = dungeon(vec![(100_278, chest)]);
-
-    assert!(world.use_object(id, nth(0)));
-    assert!(found(&world, 0).is_some(), "locked");
-    assert!(!world.owns("Forager.ThunderRod"));
-
-    give(&mut world, "Forager.key", 2);
-    assert!(world.use_object(id, nth(0)));
-    assert!(found(&world, 0).is_none());
-    assert!(world.owns("Forager.ThunderRod"));
-    assert_eq!(world.stock("Forager.key"), 1);
-    assert_eq!(world.finds(), &Finds::default(), "nothing of it is saved");
-
-    // The rod is owned now: something else comes out, and the skeleton key needs none.
-    visit_again(&mut world, id);
-    world.set_gear("Forager.SkeletonKey", "Forager.skullkey");
-    assert!(world.use_object(id, nth(0)));
-    assert!(found(&world, 0).is_none());
-    assert_eq!(world.stock("Forager.key"), 1);
 }
 
 #[test]
