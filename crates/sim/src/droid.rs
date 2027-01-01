@@ -1,38 +1,55 @@
-//! Droids: the free ones work around their owner, the others tend a structure. How
-//! fast they fly is guessed; what they do, how far and how hard is the original's.
+//! Droids: the free ones work around their owner, the others tend a structure. What
+//! they do, how far, how fast and how hard is that of Forager 4.1.9.
 
 use crate::combat::{Blow, Species, Weapon};
-use crate::gather::{Drop, breakable};
+use crate::gather::{Drop, breakable, damage};
 use crate::map::{Object, ROOM_OBJECTS};
+use crate::puzzle::CHEST_SMALL;
 use crate::registry::{self, ItemType};
-use crate::stats::skill;
-use crate::{PlayerId, REACH, TILE, Vec2, World, loot, vec2};
+use crate::stats::{Character, skill};
+use crate::{PlayerId, TICKS_PER_SECOND, Vec2, World, loot, vec2};
 
 /// How far from their owner droids look for work.
 const RANGE: f32 = 192.0;
-/// Further than this from their owner they are put back at once.
-const LOST: f32 = RANGE * 2.0;
-/// A droid closes this share of the distance each tick, but at least `SPEED_FLOOR`.
+/// A fetching droid flies this fast, and faster the farther it has to go.
+const FETCH_SPEED: f32 = 1.0;
+/// The share of the distance to its goal a droid adds to its speed.
 const APPROACH: f32 = 1.0 / 40.0;
-const SPEED_FLOOR: f32 = 1.0;
-const LASER_RANGE: f32 = 64.0;
-/// This close to a drop a droid picks it up.
-const TOUCH: f32 = 8.0;
+/// What a droid adds to its owner's damage.
 const DAMAGE: f32 = 2.0;
 const SKILLED_DAMAGE: f32 = 4.0;
 /// Seconds between two shots, rolled once per droid.
 const SHOT_SECONDS: (u32, u32) = (2, 5);
-const TICKS_PER_SECOND: u32 = 60;
-/// Ticks a laser stays visible.
-const FLASH: u16 = 8;
-/// The look of a newly built droid.
-pub(crate) const NEW_SKIN: u16 = 0;
+/// Shortest wait of a new droid before its first shot, in ticks.
+const FIRST_SHOT: u32 = 60;
+/// Ticks a droid holds still while its laser comes up, and that the laser is seen.
+const ATTACK_TICKS: u16 = 10;
+const LASER_TICKS: u16 = 20;
+/// Where a following droid hovers: at least this far off, and no farther than
+/// `SPREAD`, which grows with their number.
+const NEAREST: f32 = 16.0;
+const SPREAD: f32 = 32.0;
+const SPREAD_PER_DROID: f32 = 1.5 / 100.0;
+/// The looks of the game's droid table.
+const SKINS: u32 = 108;
+const SKIN_TRIES: u32 = 60;
+/// Structures that take a droid though they make nothing.
+const TENDED: [&str; 7] = [
+    "objShrine",
+    "objBank",
+    "objQuarry",
+    "objFishTrap",
+    "objBallista",
+    "objMiningRod",
+    "objOffshoreDrill",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Target {
     Object(u32),
     Enemy(u32),
     Drop(u32),
+    Chest(u32),
 }
 
 /// A droid that follows its owner.
@@ -43,11 +60,16 @@ pub struct Droid {
     pub position: Vec2,
     /// Where it is shooting.
     pub laser: Option<Vec2>,
-    target: Option<Target>,
+    /// What it flies to fetch.
+    fetching: Option<Target>,
+    /// Ticks it still holds still to shoot.
+    attacking: u16,
     flash: u16,
     wait: u16,
     /// Ticks between shots; zero until rolled.
     period: u16,
+    /// Where it hovers, from its owner; `x` is mirrored with the way they face.
+    perch: Vec2,
 }
 
 impl Droid {
@@ -56,31 +78,23 @@ impl Droid {
             skin,
             position,
             laser: None,
-            target: None,
+            fetching: None,
+            attacking: 0,
             flash: 0,
             wait: 0,
             period: 0,
+            perch: Vec2::ZERO,
         }
     }
 
-    fn fly_to(&mut self, goal: Vec2, stop: f32) {
-        let away = goal - self.position;
-        let distance = away.length();
-
-        if distance > stop {
-            let step = (distance * APPROACH).max(SPEED_FLOOR).min(distance - stop);
-
-            self.position += away / distance * step;
-        }
+    const fn idle(&self) -> bool {
+        self.fetching.is_none() && self.attacking == 0
     }
 }
 
-/// Where a droid with nothing to do hovers, by its number.
-fn perch(owner: Vec2, number: usize) -> Vec2 {
-    let side = if number.is_multiple_of(2) { -1.0 } else { 1.0 };
-    let row = (number / 2) as f32;
-
-    owner + vec2(side * (TILE + row * TILE * 0.5), -TILE)
+/// `from` moved towards `to` by at most `step`.
+fn approach(from: f32, to: f32, step: f32) -> f32 {
+    crate::player::approach(from, to, step)
 }
 
 impl World {
@@ -105,14 +119,11 @@ impl World {
         self.assigned = assigned;
     }
 
-    /// Puts a free droid into the structure the player stands at, or takes back the
-    /// one that is in it.
+    /// Puts the first free droid into the structure the player stands at, or takes
+    /// back the one that is in it.
     pub fn toggle_droid(&mut self, player: PlayerId, structure: u32) -> bool {
-        let Some(at) = self.players.get(&player).map(|player| player.position) else {
-            return false;
-        };
         let Some(object) = self.map.objects().iter().find(|object| {
-            object.id == structure && tends(object) && object.area().distance(at) <= REACH
+            object.id == structure && tends(object) && self.within_reach(player, object)
         }) else {
             return false;
         };
@@ -122,9 +133,11 @@ impl World {
             self.assigned = self.assigned.saturating_sub(1);
             self.maintain(structure, |upkeep| upkeep.droid = None);
         } else {
-            let Some(droid) = self.droids.pop() else {
+            if self.droids.is_empty() {
                 return false;
-            };
+            }
+
+            let droid = self.droids.remove(0);
 
             self.assigned = self.assigned.saturating_add(1);
             self.maintain(structure, |upkeep| upkeep.droid = Some(droid.skin));
@@ -133,20 +146,57 @@ impl World {
         true
     }
 
-    /// Adds a freshly built droid next to its owner.
-    pub(crate) fn build_droid(&mut self, station: Vec2) {
-        let at = self.owner().unwrap_or(station);
+    /// Adds a freshly picked up droid at its owner, with a look no free one has.
+    pub(crate) fn build_droid(&mut self, at: Vec2) {
+        let mut skin = 0;
 
-        self.droids.push(Droid::new(NEW_SKIN, at));
+        for _ in 0..=SKIN_TRIES {
+            skin = self.rng.range(0, SKINS - 1) as u16;
+
+            if self.droids.iter().all(|droid| droid.skin != skin) {
+                break;
+            }
+        }
+
+        let at = self.owner().map_or(at, |(position, _)| position);
+
+        self.droids.push(Droid::new(skin, at));
     }
 
-    /// Whose droids they are: the player who has been here longest.
-    fn owner(&self) -> Option<Vec2> {
-        self.players.values().next().map(|player| player.position)
+    /// Whose droids they are: the player who has been here longest, and the way
+    /// they face.
+    fn owner(&self) -> Option<(Vec2, f32)> {
+        self.players.values().next().map(|player| {
+            let facing = if player.facing_left { -1.0 } else { 1.0 };
+
+            (player.position, facing)
+        })
+    }
+
+    /// One side of a droid's hovering place.
+    fn hover(&mut self, spread: f32) -> f32 {
+        let far = self.rng.range(NEAREST as u32, spread as u32) as f32;
+
+        if self.rng.percent(50) { far } else { -far }
+    }
+
+    /// Rolls what a new droid keeps for good.
+    fn settle_in(&mut self, droid: &mut Droid) {
+        let seconds_in_ticks = |seconds: u32| seconds * TICKS_PER_SECOND as u32;
+        let period = self.rng.range(
+            seconds_in_ticks(SHOT_SECONDS.0),
+            seconds_in_ticks(SHOT_SECONDS.1),
+        );
+        let count = self.owned_droids().max(1) as f32;
+        let spread = SPREAD * (count * SPREAD_PER_DROID).max(1.0);
+
+        droid.period = period as u16;
+        droid.wait = self.rng.range(FIRST_SHOT, (period / 2).max(FIRST_SHOT)) as u16;
+        droid.perch = vec2(self.hover(spread), self.hover(spread));
     }
 
     pub(crate) fn work_droids(&mut self) {
-        let Some(owner) = self.owner() else {
+        let Some((owner, facing)) = self.owner() else {
             return;
         };
 
@@ -157,22 +207,37 @@ impl World {
         let mut droids = std::mem::take(&mut self.droids);
 
         for droid in &mut droids {
-            if droid.position.distance(owner) > LOST {
-                droid.position = owner;
-                droid.target = None;
+            if droid.period == 0 {
+                self.settle_in(droid);
             }
 
-            droid.target = droid
-                .target
-                .filter(|&target| self.still_there(target, owner));
+            droid.wait = droid.wait.saturating_sub(1);
+            droid.attacking = droid.attacking.saturating_sub(1);
+            droid.flash = droid.flash.saturating_sub(1);
+
+            if droid.flash == 0 {
+                droid.laser = None;
+            }
+
+            droid.fetching = droid.fetching.filter(|&target| self.still_there(target));
         }
 
-        if droids.iter().any(|droid| droid.target.is_none()) {
-            self.assign(&mut droids, owner);
+        if droids.iter().any(Droid::idle) {
+            self.assign(&mut droids);
         }
 
-        for (number, droid) in droids.iter_mut().enumerate() {
-            self.work(droid, perch(owner, number));
+        for droid in &mut droids {
+            match droid.fetching {
+                Some(target) => self.fetch(droid, target),
+                None if droid.attacking > 0 => {}
+                None => {
+                    let goal = owner - vec2(facing * droid.perch.x, droid.perch.y);
+                    let step = droid.position.distance(goal) * APPROACH;
+
+                    droid.position.x = approach(droid.position.x, goal.x, step);
+                    droid.position.y = approach(droid.position.y, goal.y, step);
+                }
+            }
         }
 
         // Anything built in the meantime stays behind the others.
@@ -180,9 +245,15 @@ impl World {
         self.droids = droids;
     }
 
-    fn still_there(&self, target: Target, owner: Vec2) -> bool {
-        let position = match target {
-            Target::Object(id) => self
+    /// Whether the owner is near enough for droids to work on it.
+    fn near(&self, object: &Object) -> bool {
+        self.owner()
+            .is_some_and(|(owner, _)| object.area().gap(self.body.at(owner)) < RANGE)
+    }
+
+    fn position_of(&self, target: Target) -> Option<Vec2> {
+        match target {
+            Target::Object(id) | Target::Chest(id) => self
                 .map
                 .objects()
                 .iter()
@@ -198,156 +269,200 @@ impl World {
                 .iter()
                 .find(|drop| drop.id == id)
                 .map(|drop| drop.position),
-        };
-
-        position.is_some_and(|position| position.distance(owner) <= RANGE)
+        }
     }
 
-    /// Hands out work to idle droids: things to break first, then things to fetch,
-    /// in no particular order, one droid each.
-    fn assign(&mut self, droids: &mut [Droid], owner: Vec2) {
-        let taken: Vec<Target> = droids.iter().filter_map(|droid| droid.target).collect();
-        let near = |position: Vec2| position.distance(owner) <= RANGE;
-        // Nothing indoors is worked on.
-        let mut breaking: Vec<Target> = self
+    fn still_there(&self, target: Target) -> bool {
+        self.position_of(target).is_some()
+    }
+
+    /// Hands out work to idle droids: things to break, then drops to fetch, then
+    /// traps, small chests and animals with produce, each kind in no particular
+    /// order.
+    fn assign(&mut self, droids: &mut [Droid]) {
+        let mut wanted = droids.iter().filter(|droid| droid.idle()).count();
+        let overworld = |object: &&Object| object.id < ROOM_OBJECTS && self.near(object);
+        let natural = self
             .map
             .objects()
             .iter()
+            .filter(overworld)
+            .filter(|object| object.kind == crate::map::Kind::Resource && breakable(object))
+            .map(|object| Target::Object(object.id));
+        let plants = self
+            .map
+            .objects()
+            .iter()
+            .filter(overworld)
             .filter(|object| {
-                object.id < ROOM_OBJECTS
-                    && near(object.position)
+                object.kind == crate::map::Kind::Plant
                     && breakable(object)
                     && loot::ripe(&object.name, object.frame)
             })
-            .map(|object| Target::Object(object.id))
-            .chain(
-                self.enemies()
-                    .iter()
-                    .filter(|enemy| {
-                        enemy.instance.is_none()
-                            && enemy.species != Species::Spikes
-                            && near(enemy.position)
-                    })
-                    .map(|enemy| Target::Enemy(enemy.id)),
-            )
-            .filter(|target| !taken.contains(target))
-            .collect();
-        let mut fetching: Vec<Target> = self
+            .map(|object| Target::Object(object.id));
+        let enemies = self.owner().into_iter().flat_map(|(owner, _)| {
+            let body = self.body.at(owner);
+
+            self.enemies()
+                .iter()
+                .filter(move |enemy| {
+                    enemy.instance.is_none()
+                        && enemy.species != Species::Spikes
+                        && enemy.area().gap(body) < RANGE
+                })
+                .map(|enemy| Target::Enemy(enemy.id))
+        });
+        let mut attack: Vec<Target> = natural.chain(plants).chain(enemies).take(wanted).collect();
+
+        wanted -= attack.len();
+
+        let mut drops: Vec<Target> = self
             .drops
             .iter()
-            .filter(|drop| near(drop.position) && self.fetchable(drop))
+            .filter(|drop| self.fetchable(drop))
             .map(|drop| Target::Drop(drop.id))
-            .filter(|target| !taken.contains(target))
+            .take(wanted)
             .collect();
 
-        for droid in droids.iter_mut().filter(|droid| droid.target.is_none()) {
-            let work = if breaking.is_empty() {
-                &mut fetching
-            } else {
-                &mut breaking
+        wanted -= drops.len();
+
+        let mut chests: Vec<Target> = self
+            .map
+            .objects()
+            .iter()
+            .filter(overworld)
+            .filter(|object| {
+                object.name == CHEST_SMALL
+                    && !droids
+                        .iter()
+                        .any(|droid| droid.fetching == Some(Target::Chest(object.id)))
+            })
+            .map(|object| Target::Chest(object.id))
+            .take(wanted)
+            .collect();
+
+        self.shuffle(&mut attack);
+
+        let mut next = 0;
+
+        for target in attack {
+            let Some(place) = droids[next..]
+                .iter()
+                .position(|droid| droid.idle() && droid.wait == 0)
+            else {
+                break;
             };
 
-            if work.is_empty() {
-                break;
-            }
+            next += place + 1;
+            self.attack(&mut droids[next - 1], target);
+        }
 
-            let index = self.rng.range(0, work.len() as u32 - 1) as usize;
+        self.shuffle(&mut drops);
+        self.shuffle(&mut chests);
 
-            droid.target = Some(work.swap_remove(index));
+        let errands = drops.into_iter().chain(chests);
+
+        for (droid, target) in droids.iter_mut().filter(|droid| droid.idle()).zip(errands) {
+            droid.fetching = Some(target);
+        }
+    }
+
+    fn shuffle(&mut self, targets: &mut [Target]) {
+        for index in (1..targets.len()).rev() {
+            let other = self.rng.range(0, index as u32) as usize;
+
+            targets.swap(index, other);
         }
     }
 
     /// Whether there is room for it. Gear is for the players to put on.
     fn fetchable(&self, drop: &Drop) -> bool {
-        registry::item_of(&drop.item).is_none_or(|item| item.kind != ItemType::Gear)
+        let gear = registry::item_of(&drop.item).is_some_and(|item| item.kind == ItemType::Gear);
+
+        !gear
             && self.settled(drop.id)
             && self.has_room(&drop.item)
+            && self
+                .owner()
+                .is_some_and(|(owner, _)| self.body.at(owner).distance(drop.position) <= RANGE)
     }
 
-    fn work(&mut self, droid: &mut Droid, perch: Vec2) {
-        droid.flash = droid.flash.saturating_sub(1);
-        droid.wait = droid.wait.saturating_sub(1);
+    fn fetch(&mut self, droid: &mut Droid, target: Target) {
+        let Some(goal) = self.position_of(target) else {
+            droid.fetching = None;
 
-        if droid.flash == 0 {
-            droid.laser = None;
+            return;
+        };
+        let away = goal - droid.position;
+        let distance = away.length();
+        let speed = FETCH_SPEED + distance * APPROACH;
+
+        if distance > speed {
+            droid.position += away / distance * speed;
+
+            return;
         }
 
-        match droid.target {
-            None => droid.fly_to(perch, 0.0),
-            Some(Target::Drop(id)) => {
-                let Some(drop) = self.drops.iter().find(|drop| drop.id == id).cloned() else {
-                    return;
-                };
+        droid.position = goal;
+        droid.fetching = None;
 
-                droid.fly_to(drop.position, 0.0);
+        match target {
+            Target::Drop(id) => self.collect(id),
+            Target::Chest(id) => {
+                let chest = self.map.objects().iter().find(|object| object.id == id);
 
-                if droid.position.distance(drop.position) <= TOUCH {
-                    self.collect(id);
-                    droid.target = None;
+                if let Some(chest) = chest.cloned() {
+                    self.open_chest(&chest);
                 }
             }
-            Some(Target::Object(id)) => self.shoot(droid, id),
-            Some(Target::Enemy(id)) => self.shoot_enemy(droid, id),
+            Target::Object(_) | Target::Enemy(_) => {}
         }
     }
 
-    fn shoot(&mut self, droid: &mut Droid, id: u32) {
-        let Some(index) = self.map.objects().iter().position(|object| object.id == id) else {
-            return;
-        };
-        let object = &self.map.objects()[index];
-        let at = (object.area().min + object.area().max) * 0.5;
-
-        if let Some(force) = self.aim_droid(droid, at) {
-            self.damage_object(index, force, false);
-        }
-    }
-
-    fn shoot_enemy(&mut self, droid: &mut Droid, id: u32) {
-        let Some(index) = self.enemies().iter().position(|enemy| enemy.id == id) else {
-            return;
-        };
-        let at = self.enemies()[index].centre();
-
-        if let Some(force) = self.aim_droid(droid, at) {
-            let blow = Blow {
-                weapon: Weapon::Other,
-                by: None,
-            };
-
-            self.damage_enemy(index, force, blow);
-        }
-    }
-
-    /// Flies into range and, once ready, fires. Returns the damage of a shot fired.
-    fn aim_droid(&mut self, droid: &mut Droid, at: Vec2) -> Option<f32> {
-        droid.fly_to(at, LASER_RANGE * 0.5);
-
-        if droid.wait > 0 || droid.position.distance(at) > LASER_RANGE {
-            return None;
-        }
-
-        if droid.period == 0 {
-            let seconds = self.rng.range(SHOT_SECONDS.0, SHOT_SECONDS.1);
-
-            droid.period = (seconds * TICKS_PER_SECOND) as u16;
-        }
-
-        let force = if self.character.has(skill::DROID_POWER) {
+    /// Shoots from where the droid is: the blow its owner would deal, and its own.
+    fn attack(&mut self, droid: &mut Droid, target: Target) {
+        let own = if self.character.has(skill::DROID_POWER) {
             SKILLED_DAMAGE
         } else {
             DAMAGE
         };
+        let force = self.power(damage(self.tool(), &Character::default())) + own;
+
+        match target {
+            Target::Object(id) => {
+                let Some(index) = self.map.objects().iter().position(|object| object.id == id)
+                else {
+                    return;
+                };
+                let object = &self.map.objects()[index];
+                let (area, position) = (object.area(), object.position);
+
+                droid.laser = Some((area.min + area.max) * 0.5);
+                self.toss_greedy_coin(position);
+                self.damage_object(index, force, false);
+            }
+            Target::Enemy(id) => {
+                let Some(index) = self.enemies().iter().position(|enemy| enemy.id == id) else {
+                    return;
+                };
+                let blow = Blow {
+                    weapon: Weapon::Other,
+                    by: None,
+                };
+
+                droid.laser = Some(self.enemies()[index].centre());
+                self.damage_enemy(index, force, blow);
+            }
+            Target::Drop(_) | Target::Chest(_) => return,
+        }
 
         droid.wait = droid.period;
-        droid.flash = FLASH;
-        droid.laser = Some(at);
-
-        Some(force)
+        droid.attacking = ATTACK_TICKS;
+        droid.flash = LASER_TICKS;
     }
 }
 
-/// Whether a droid can be put into it: what takes time at its own pace.
+/// Whether a droid can be put into it.
 pub fn tends(object: &Object) -> bool {
-    object.job.is_some() || object.name == crate::boon::SHRINE
+    object.job.is_some() || TENDED.contains(&object.name.as_str())
 }

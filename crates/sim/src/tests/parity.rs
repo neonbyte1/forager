@@ -267,6 +267,24 @@ fn lighthouses_in_range_each_add_half_again() {
 }
 
 #[test]
+fn a_droid_shoots_from_afar_with_its_owners_blow_and_its_own() {
+    let far = PLAYER_AT + vec2(180.0, 0.0);
+    let (mut world, _) = world(vec![Object {
+        health: 100.0,
+        ..tree(0, far)
+    }]);
+
+    world.set_droids(vec![Droid::new(0, PLAYER_AT)], 0);
+
+    // The first shot comes within two and a half seconds.
+    idle(&mut world, 150);
+
+    // One of the pickaxe and two of the droid.
+    assert_eq!(world.map().objects()[0].health, 97.0);
+    assert!(world.droids()[0].position.distance(far) > 100.0);
+}
+
+#[test]
 fn a_droid_fetches_what_lies_near_and_a_picked_up_droid_starts() {
     let (mut world, _) = world(Vec::new());
 
@@ -283,6 +301,16 @@ fn a_droid_fetches_what_lies_near_and_a_picked_up_droid_starts() {
     assert_eq!(world.stock("Forager.wood"), 1);
     assert_eq!(world.owned_droids(), 2);
     assert_ne!(world.droids()[1].skin, 3);
+}
+
+#[test]
+fn the_first_free_droid_takes_the_station() {
+    let (mut world, id) = world(vec![structure(0, "objForge", 2, TREE_AT)]);
+
+    world.set_droids(vec![Droid::new(5, PLAYER_AT), Droid::new(6, PLAYER_AT)], 0);
+    assert!(world.toggle_droid(id, 0));
+
+    assert_eq!(world.map().objects()[0].upkeep.droid, Some(5));
 }
 
 #[test]
