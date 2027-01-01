@@ -2,6 +2,7 @@
 //!
 //! The overworld is 7×7 lands of 12×12 tiles. Saves store tiles column by column.
 
+use crate::mask::{Outline, Shape};
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::{IVec2, Vec2};
@@ -194,6 +195,8 @@ pub struct Object {
     pub kind: Kind,
     /// Relative to the position; the space the object takes up.
     pub extent: Area,
+    /// Set where only some of that space collides.
+    pub silhouette: Outline,
     /// Whether players cannot walk through it.
     pub solid: bool,
     /// What a furnace or forge is doing.
@@ -218,6 +221,11 @@ impl Object {
     /// Where the object is, in world pixels.
     pub fn area(&self) -> Area {
         self.extent.at(self.position)
+    }
+
+    /// What of the area collides.
+    pub fn shape(&self) -> Shape<'_> {
+        Shape::of(self.silhouette.as_deref(), self.area(), self.frame)
     }
 }
 
@@ -333,7 +341,7 @@ impl Map {
         let (before, after) = (body.at(from), body.at(to));
 
         self.objects.iter().any(|object| {
-            object.solid && object.area().overlaps(after) && !object.area().overlaps(before)
+            object.solid && object.shape().overlaps(after) && !object.shape().overlaps(before)
         })
     }
 

@@ -26,6 +26,7 @@ fn foe(id: u32, species: Species, position: Vec2) -> Object {
         health: species.stats().health,
         kind: Kind::Other,
         extent: EXTENT,
+        silhouette: None,
         solid: false,
         job: None,
         storage: Vec::new(),
@@ -46,6 +47,7 @@ fn wall(id: u32, position: Vec2, half: Vec2) -> Object {
             min: -half,
             max: half,
         },
+        silhouette: None,
         solid: true,
         ..foe(id, Species::Spikes, position)
     }

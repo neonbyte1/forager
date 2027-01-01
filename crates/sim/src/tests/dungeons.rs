@@ -29,6 +29,7 @@ fn object(name: &str, at: Vec2, half: f32, solid: bool) -> Object {
             min: Vec2::splat(-half),
             max: Vec2::splat(half),
         },
+        silhouette: None,
         solid,
         job: None,
         storage: Vec::new(),

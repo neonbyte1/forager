@@ -82,7 +82,7 @@ impl World {
             && self.map.dirt_at(at).is_none()
             && !self.map.objects().iter().any(|object| {
                 (object.solid || object.kind == Kind::Plant || object.name == SPIKES)
-                    && object.area().contains(middle)
+                    && object.shape().contains(middle)
             })
     }
 

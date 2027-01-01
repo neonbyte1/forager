@@ -21,6 +21,7 @@ fn overworld() -> Map {
         health: 0.0,
         kind: Kind::Other,
         extent: Area::default(),
+        silhouette: None,
         solid: false,
         name: "objTree".to_owned(),
         sprite: None,

@@ -59,6 +59,7 @@ pub(crate) fn route(map: &Map, body: Area, from: Vec2, to: Vec2) -> Vec<Vec2> {
 
                 if centre.cmpgt(min).all()
                     && centre.cmplt(max).all()
+                    && (object.silhouette.is_none() || object.shape().overlaps(body.at(centre)))
                     && let Some(number) = index(at)
                 {
                     blocked[number] = true;

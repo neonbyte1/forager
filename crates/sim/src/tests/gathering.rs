@@ -31,6 +31,7 @@ pub(super) fn tree(id: u32, position: Vec2) -> Object {
             min: vec2(-5.0, -5.0),
             max: vec2(5.0, 5.0),
         },
+        silhouette: None,
         solid: true,
         job: None,
         storage: Vec::new(),

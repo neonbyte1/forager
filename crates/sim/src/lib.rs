@@ -28,6 +28,7 @@ pub use crate::map::{
     Area, Biome, Dirt, Door, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object, ROOM_OBJECTS,
     Riddle, Room, TILE, Tile, Upkeep, cell,
 };
+pub use crate::mask::{ENEMY_SPRITES, Mask, Outline, Shape, Silhouette};
 pub use crate::player::{Player, Swing};
 pub use crate::puzzle::{
     BRAZIER, CHEST, CHEST_SMALL, CUBE, EYE, ICE, LANTERN_DOWN, MONOLITH, MUSHROOM, PROGRESS,
@@ -49,6 +50,7 @@ mod gather;
 mod gear;
 mod loot;
 mod map;
+mod mask;
 mod player;
 mod procs;
 mod puzzle;
