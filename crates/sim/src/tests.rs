@@ -98,4 +98,5 @@ mod dungeons;
 mod gathering;
 mod gear;
 mod living;
+mod modes;
 mod puzzles;

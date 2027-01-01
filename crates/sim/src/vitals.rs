@@ -2,6 +2,7 @@
 //! are those of Forager 4.1.9.
 
 use crate::gather::Change;
+use crate::gear;
 use crate::stats::skill;
 use crate::{PlayerId, TICKS_PER_SECOND, World};
 
@@ -41,7 +42,9 @@ const ALIASES: [(usize, usize); 3] = [
     (buff::SCHOLAR, buff::WISE),
 ];
 const STARTING_HEARTS: u8 = 3;
-const STARTING_ENERGY: f32 = 60.0;
+const STARTING_ENERGY: f32 = 72.0;
+/// Experience is gained up to this level.
+const TOP_LEVEL: u32 = 65;
 /// Experience the first level takes; each further one takes this much more.
 const FIRST_LEVEL: f32 = 80.0;
 const LEVEL_GROWTH: f32 = 1.15;
@@ -55,33 +58,15 @@ const GLASSES_FACTOR: f32 = 1.2;
 const WISE_FACTOR: f32 = 1.8;
 const GLASSES: &str = "Forager.Glasses";
 const BOOK: &str = "Forager.Book";
-/// What each book adds to experience, in percent.
-const BOOKS: [(&str, u8); 8] = [
-    ("Forager.moldybook", 15),
-    ("Forager.slimytome", 30),
-    ("Forager.necronomicon", 45),
-    ("Forager.glacialscriptures", 60),
-    ("Forager.hellfireglyphs", 75),
-    ("Forager.voidguide", 90),
-    ("Forager.magnumopus", 105),
-    ("Forager.nuclearcodex", 120),
-];
+/// What each tier of a book adds to experience.
+const BOOK_STEP: f32 = 0.15;
 const DODGE_SKILL: u32 = 15;
 const DODGE_SHIELD: u32 = 15;
 const DODGE_DRAGONHEART: u32 = 20;
 const BOOTS: &str = "Forager.Boots";
 const SHIELD: &str = "Forager.Shield";
-/// What each pair of boots adds to the chance to dodge, in percent.
-const DODGE_BOOTS: [(&str, u32); 8] = [
-    ("Forager.slimeboots", 5),
-    ("Forager.goldenboots", 10),
-    ("Forager.skullboots", 15),
-    ("Forager.crystalboots", 20),
-    ("Forager.demonboots", 25),
-    ("Forager.voidboots", 30),
-    ("Forager.cosmicboots", 35),
-    ("Forager.nuclearboots", 40),
-];
+/// What each tier of boots adds to the chance to dodge, in percent.
+const DODGE_PER_BOOTS: u32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vitals {
@@ -195,12 +180,7 @@ impl World {
             percent += DODGE_SKILL;
         }
 
-        if let Some(item) = self.worn(BOOTS) {
-            percent += DODGE_BOOTS
-                .iter()
-                .find(|&&(boots, _)| boots == item)
-                .map_or(0, |&(_, bonus)| bonus);
-        }
+        percent += DODGE_PER_BOOTS * u32::from(self.worn(BOOTS).map_or(0, gear::tier));
 
         if self.worn(SHIELD).is_some() {
             percent += DODGE_SHIELD;
@@ -255,15 +235,14 @@ impl World {
     }
 
     /// Adds experience, with what books, skills, glasses and buffs add to it, and
-    /// levels up as often as that reaches.
+    /// levels up as often as that reaches, up to the top level.
     pub fn gain_experience(&mut self, amount: f32) {
-        let book = self.worn(BOOK).map_or(0, |item| {
-            BOOKS
-                .iter()
-                .find(|&&(book, _)| book == item)
-                .map_or(0, |&(_, percent)| percent)
-        });
-        let mut gained = amount * (1.0 + f32::from(book) / 100.0);
+        if self.vitals.level >= TOP_LEVEL {
+            return;
+        }
+
+        let book = self.worn(BOOK).map_or(0, gear::tier);
+        let mut gained = amount * (1.0 + BOOK_STEP * f32::from(book));
 
         if self.character.has(skill::EXPERIENCE) {
             gained *= EXPERIENCE_SKILL_FACTOR;
@@ -283,9 +262,12 @@ impl World {
         let mut refilled = false;
         let vitals = &mut self.vitals;
 
-        vitals.experience += gained;
+        vitals.experience += gained.round_ties_even();
 
-        while vitals.next_level >= 1.0 && vitals.experience >= vitals.next_level {
+        while vitals.level < TOP_LEVEL
+            && vitals.next_level >= 1.0
+            && vitals.experience >= vitals.next_level
+        {
             vitals.experience -= vitals.next_level;
             vitals.next_level = (vitals.next_level * LEVEL_GROWTH).ceil();
             vitals.level = vitals.level.saturating_add(1);
@@ -309,14 +291,21 @@ impl World {
 
     /// Starts a buff, or starts it over: times do not add up.
     pub(crate) fn grant(&mut self, id: usize, seconds: u16) {
-        let mut ticks = u32::from(seconds) * TICKS_PER_SECOND as u32;
-
-        if self.character.has(skill::SPELLBIND) {
-            ticks += ticks / 2;
-        }
+        let ticks = self.buff_ticks(seconds);
 
         if let Some(left) = self.vitals.buffs.get_mut(id) {
             *left = u16::try_from(ticks).unwrap_or(u16::MAX);
+        }
+    }
+
+    /// How long something that lasts `seconds` does, with the spellbind skill.
+    pub(crate) fn buff_ticks(&self, seconds: u16) -> u32 {
+        let ticks = u32::from(seconds) * TICKS_PER_SECOND as u32;
+
+        if self.character.has(skill::SPELLBIND) {
+            ticks + ticks / 2
+        } else {
+            ticks
         }
     }
 

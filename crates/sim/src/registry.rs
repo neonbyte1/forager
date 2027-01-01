@@ -205,18 +205,49 @@ const fn skill(
 
 /// Items the rules name one by one.
 pub(crate) mod id {
+    pub(crate) const WOOD: u16 = 0;
+    pub(crate) const STONE: u16 = 1;
+    pub(crate) const IRON_ORE: u16 = 2;
+    pub(crate) const GOLD_ORE: u16 = 3;
     pub(crate) const COIN: u16 = 111;
     pub(crate) const COAL: u16 = 4;
     pub(crate) const COAL_ALTERNATIVE: u16 = 5;
+    pub(crate) const FLOWER: u16 = 6;
+    pub(crate) const FIBER: u16 = 7;
+    pub(crate) const POOP: u16 = 8;
+    pub(crate) const BONE: u16 = 9;
+    pub(crate) const NIGHTSHADE: u16 = 13;
+    pub(crate) const LAVENDER: u16 = 15;
+    pub(crate) const CRYSTAL: u16 = 16;
+    pub(crate) const CINDERBLOOM: u16 = 18;
+    pub(crate) const THREAD: u16 = 20;
+    pub(crate) const SAND: u16 = 22;
+    pub(crate) const PAPER: u16 = 26;
+    pub(crate) const LEATHER: u16 = 27;
     pub(crate) const STEEL: u16 = 28;
     pub(crate) const STEEL_ALTERNATIVE: u16 = 29;
     pub(crate) const RUBY: u16 = 31;
     pub(crate) const EMERALD: u16 = 32;
     pub(crate) const TOPAZ: u16 = 33;
     pub(crate) const AMETHYST: u16 = 34;
+    pub(crate) const WHEAT: u16 = 36;
+    pub(crate) const PLASTIC: u16 = 38;
     pub(crate) const TRANSMUTATION: u16 = 43;
+    pub(crate) const FOSSIL: u16 = 46;
+    pub(crate) const SPHYNX: u16 = 47;
+    pub(crate) const KAPALA: u16 = 48;
+    pub(crate) const FROZEN_RELIC: u16 = 49;
     pub(crate) const BOTTLED_WATER: u16 = 53;
+    pub(crate) const BERRY: u16 = 54;
+    pub(crate) const CITRUS: u16 = 55;
+    pub(crate) const BEET: u16 = 56;
+    pub(crate) const EGG: u16 = 60;
     pub(crate) const BOTTLED_FAIRY: u16 = 63;
+    pub(crate) const CACTUS_FRUIT: u16 = 64;
+    pub(crate) const HOT_PEPPER: u16 = 65;
+    pub(crate) const PUMPKIN: u16 = 66;
+    pub(crate) const DINO_EGG: u16 = 78;
+    pub(crate) const ARROW: u16 = 84;
     pub(crate) const BOTTLE: u16 = 112;
     pub(crate) const DROID: u16 = 113;
     pub(crate) const BASIC_PICKAXE: u16 = 114;
@@ -224,9 +255,13 @@ pub(crate) mod id {
     pub(crate) const BASIC_WALLET: u16 = 154;
     pub(crate) const LANDFILL: u16 = 186;
     pub(crate) const NUCLEAR_MACHINERY: u16 = 315;
+    pub(crate) const OBSIDIAN: u16 = 210;
+    pub(crate) const STAR_FRAGMENT: u16 = 211;
     pub(crate) const ATOMIC_BOMB: u16 = 316;
 
     pub(crate) const GEMS: [u16; 4] = [RUBY, EMERALD, TOPAZ, AMETHYST];
+    /// The artifacts of the five biomes, which lie in the ground.
+    pub(crate) const DUG_ARTIFACTS: [u16; 5] = [46, 47, 48, 49, DINO_EGG];
 }
 
 static BY_KEY: LazyLock<HashMap<&str, &Item>> =

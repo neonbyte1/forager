@@ -79,7 +79,14 @@ pub struct Character {
     pub skills: BTreeSet<u16>,
     /// Lands bought.
     pub lands: u32,
+    /// The kind of game: classic, a single island or hard among them.
+    pub mode: u8,
 }
+
+/// The kinds of game, as `GameMode` numbers them.
+const CLASSIC: u8 = 0;
+const SINGLE_ISLAND: u8 = 1;
+const HARD: u8 = 3;
 
 impl Default for Character {
     fn default() -> Self {
@@ -92,6 +99,7 @@ impl Default for Character {
             locked: BTreeSet::new(),
             skills: BTreeSet::new(),
             lands: 1,
+            mode: CLASSIC,
         }
     }
 }
@@ -99,5 +107,17 @@ impl Default for Character {
 impl Character {
     pub fn has(&self, skill: u16) -> bool {
         self.skills.contains(&skill)
+    }
+
+    pub const fn is_classic(&self) -> bool {
+        self.mode == CLASSIC
+    }
+
+    pub const fn is_single_island(&self) -> bool {
+        self.mode == SINGLE_ISLAND
+    }
+
+    pub const fn is_hard(&self) -> bool {
+        self.mode == HARD
     }
 }

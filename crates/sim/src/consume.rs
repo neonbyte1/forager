@@ -2,11 +2,11 @@
 //! those of Forager 4.1.9.
 
 use crate::map::Area;
+use crate::registry::{self, Subtype};
 use crate::stats::{Character, skill};
 use crate::vitals::{Vitals, buff};
 use crate::{PlayerId, TILE, Vec2, World, vec2};
 
-/// What a potion's buff lasts.
 const POTION_SECONDS: u16 = 300;
 /// Experience a potion gives with the spellbind skill.
 const POTION_EXPERIENCE: f32 = 10.0;
@@ -19,7 +19,7 @@ const BOTTLED: [&str; 2] = ["Forager.bottledmilk", "Forager.bottledfairy"];
 /// Potions and the buff each starts.
 const POTIONS: [(&str, usize); 8] = [
     ("Forager.thunderstrike", buff::THUNDERBOUND),
-    ("Forager.ana'sdelight", buff::GLITTERY),
+    ("Forager.anasdelight", buff::GLITTERY),
     ("Forager.liquidluck", buff::LUCKY),
     ("Forager.wisdomdraught", buff::WISE),
     ("Forager.mandragora", buff::VENOMOUS),
@@ -31,67 +31,6 @@ const POTIONS: [(&str, usize); 8] = [
 /// A fairy gives back half of all hearts, rounded up.
 const FAIRY: &str = "Forager.bottledfairy";
 
-/// Something that fills hearts or energy.
-struct Food {
-    item: &'static str,
-    heal: u8,
-    energy: u8,
-    /// Food the gluttony skill gives experience for.
-    meal: bool,
-}
-
-const fn meal(item: &'static str, heal: u8, energy: u8) -> Food {
-    Food {
-        item,
-        heal,
-        energy,
-        meal: true,
-    }
-}
-
-const FOODS: [Food; 31] = [
-    meal("Forager.berry", 0, 5),
-    meal("Forager.citrus", 0, 5),
-    meal("Forager.seaweed", 0, 5),
-    meal("Forager.sugar", 1, 30),
-    meal("Forager.mayo", 1, 30),
-    meal("Forager.bottledmilk", 1, 30),
-    meal("Forager.beet", 0, 10),
-    meal("Forager.egg", 0, 10),
-    meal("Forager.meat", 0, 10),
-    meal("Forager.cactusfruit", 0, 10),
-    meal("Forager.fish", 0, 10),
-    meal("Forager.cheese", 2, 75),
-    meal("Forager.hotpepper", 0, 15),
-    meal("Forager.bread", 1, 35),
-    meal("Forager.pumpkin", 0, 20),
-    meal("Forager.pizza", 3, 110),
-    meal("Forager.cookedfish", 1, 20),
-    meal("Forager.cookedmeat", 1, 20),
-    meal("Forager.sushi", 1, 20),
-    meal("Forager.cookies", 2, 65),
-    meal("Forager.soup", 3, 105),
-    meal("Forager.icecream", 3, 105),
-    meal("Forager.sandwich", 4, 140),
-    meal("Forager.fruitsalad", 1, 40),
-    meal("Forager.meatskewer", 2, 50),
-    meal("Forager.dinoegg", 5, 250),
-    meal("Forager.skeletonfish", 5, 250),
-    meal("Forager.frozensquid", 5, 250),
-    meal("Forager.lavaeel", 5, 250),
-    Food {
-        item: "Forager.healingpotion",
-        heal: 4,
-        energy: 230,
-        meal: false,
-    },
-    Food {
-        item: FAIRY,
-        heal: 0,
-        energy: 90,
-        meal: false,
-    },
-];
 /// Minerals and the energy they give somebody who can digest them.
 const MINERALS: [(&str, u8); 13] = [
     ("Forager.stone", 5),
@@ -139,10 +78,15 @@ enum Effect {
 }
 
 fn effect(item: &str) -> Option<Effect> {
-    let food = FOODS
-        .iter()
-        .find(|food| food.item == item)
-        .map(|food| Effect::Eat(food.heal, food.energy, food.meal));
+    // Food is whatever the game's list says fills something; gluttony only counts
+    // what is no potion.
+    let food = registry::item_of(item)
+        .filter(|food| food.heal > 0 || food.energy > 0)
+        .map(|food| {
+            let meal = food.subtype == Subtype::Plain && item != FAIRY;
+
+            Effect::Eat(food.heal, food.energy, meal)
+        });
 
     food.or_else(|| {
         POTIONS
@@ -248,7 +192,7 @@ impl World {
     fn eat(&mut self, id: PlayerId, heal: u8, energy: u8, meal: bool) {
         self.heal(id, heal);
 
-        let gluttony = self.character.has(skill::GLUTTONY);
+        let gluttony = meal && self.character.has(skill::GLUTTONY);
         let mut energy = f32::from(energy);
 
         if gluttony {
@@ -267,7 +211,7 @@ impl World {
             vitals.energy_gain = (from + energy).min(vitals.max_energy);
         }
 
-        if gluttony && meal {
+        if gluttony {
             self.gain_experience((energy / GLUTTONY_EXPERIENCE).ceil());
         }
     }

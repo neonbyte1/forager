@@ -5,6 +5,7 @@ use glam::{IVec2, Vec2};
 
 use crate::gather::{Change, DIG_SPOT};
 use crate::map::{Biome, Dirt, Kind, LAND_TILES, MAP_TILES, TILE, cell};
+use crate::registry::{self, id};
 use crate::stats::skill;
 use crate::vitals::buff;
 use crate::{World, loot};
@@ -22,26 +23,25 @@ const ROBOTIC: u8 = 5;
 /// Energy a dig takes.
 const SHOVEL_ENERGY: f32 = 0.35;
 const SPIKES: &str = "objSpikes";
-const SAND: &str = "Forager.sand";
-const COAL: &str = "Forager.coal";
-const ORES: [&str; 2] = ["Forager.ironore", "Forager.goldore"];
-const RARE: [&str; 13] = [
-    "Forager.ruby",
-    "Forager.amethyst",
-    "Forager.emerald",
-    "Forager.topaz",
-    "Forager.leather",
-    "Forager.bone",
-    "Forager.arrow",
-    "Forager.poop",
-    "Forager.paper",
-    "Forager.plastic",
-    "Forager.crystal",
-    "Forager.egg",
-    "Forager.thread",
+const ORES: [u16; 2] = [id::IRON_ORE, id::GOLD_ORE];
+const RARE: [u16; 13] = [
+    id::RUBY,
+    id::AMETHYST,
+    id::EMERALD,
+    id::TOPAZ,
+    id::LEATHER,
+    id::BONE,
+    id::ARROW,
+    id::POOP,
+    id::PAPER,
+    id::PLASTIC,
+    id::CRYSTAL,
+    id::EGG,
+    id::THREAD,
 ];
+/// Percent chance of sand, and what a sifting shovel and the desert each add.
 const SAND_PERCENT: u32 = 10;
-const DESERT_SAND_PERCENT: u32 = 20;
+const SAND_BONUS: u32 = 10;
 const COAL_PERCENT: u32 = 15;
 const FIND_PERCENT: u32 = 5;
 
@@ -90,7 +90,7 @@ impl World {
     pub(crate) fn dig(&mut self, from: Vec2, aim: Vec2, tier: u8) {
         let corner = cell(aim);
 
-        if centre(corner).distance(from) > dig_reach(tier) {
+        if self::centre(corner).distance(from) > dig_reach(tier) {
             return;
         }
 
@@ -114,23 +114,20 @@ impl World {
 
         self.tire(SHOVEL_ENERGY);
 
-        let position = centre(corner);
-        let mut finds = Vec::new();
+        let position = self::centre(corner);
 
         if tier >= SIFTING {
-            finds.push(SAND);
+            self.drop_item(registry::key(id::SAND).to_owned(), 1, position);
         }
 
-        if tier >= PROSPECTING {
-            finds.extend(self.rng.pick(&ORES));
+        if tier >= PROSPECTING
+            && let Some(ore) = self.rng.pick(&ORES)
+        {
+            self.drop_item(registry::key(ore).to_owned(), 1, position);
         }
 
         if tier >= ROBOTIC {
-            finds.extend(self.rng.pick(&RARE));
-        }
-
-        for item in finds {
-            self.drop_item(item.to_owned(), 1, position);
+            self.unearth(position);
         }
     }
 
@@ -144,19 +141,20 @@ impl World {
         self.map.set_dirt(at, dirt);
         self.changes.push(Change::Dug(at, dirt));
 
-        let sand = if biome(position) == Biome::Desert {
-            DESERT_SAND_PERCENT
+        let sifted = if tier >= SIFTING { SAND_BONUS } else { 0 };
+        let desert = if biome(position) == Biome::Desert {
+            SAND_BONUS
         } else {
-            SAND_PERCENT
+            0
         };
         let mut finds = Vec::new();
 
-        if self.rng.percent(sand) {
-            finds.push(SAND);
+        if self.rng.percent(SAND_PERCENT + sifted + desert) {
+            finds.push(id::SAND);
         }
 
         if self.character.has(skill::DIG_COAL) && self.rng.percent(COAL_PERCENT) {
-            finds.push(COAL);
+            finds.push(id::COAL);
         }
 
         if tier >= PROSPECTING && self.rng.percent(FIND_PERCENT) {
@@ -168,10 +166,23 @@ impl World {
         }
 
         for item in finds {
-            self.drop_item(item.to_owned(), 1, position);
+            self.drop_item(registry::key(item).to_owned(), 1, position);
         }
 
         self.open_spots(at);
+    }
+
+    /// What a dig spot holds.
+    fn unearth(&mut self, position: Vec2) {
+        let luck = loot::Luck {
+            multiplier: self.drop_multiplier(position),
+            lucky: self.has_buff(buff::LUCKY),
+        };
+        let loot = loot::dig(biome(position), &self.character, luck, &mut self.rng);
+
+        for (item, count) in loot {
+            self.drop_item(item.to_owned(), count, position);
+        }
     }
 
     /// Takes the dig spots of a tile out of the world. Those of the puzzle give
@@ -187,15 +198,7 @@ impl World {
 
         for (id, position, hidden) in spots {
             if !hidden {
-                let luck = loot::Luck {
-                    multiplier: self.drop_multiplier(position),
-                    lucky: self.has_buff(buff::LUCKY),
-                };
-                let loot = loot::dig(biome(position), &self.character, luck, &mut self.rng);
-
-                for (item, count) in loot {
-                    self.drop_item(item.to_owned(), count, position);
-                }
+                self.unearth(position);
             }
 
             self.map.remove(id);

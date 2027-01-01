@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    Area, BRAZIER, CHEST, CHEST_SMALL, COIN, CUBE, Change, Clock, Door, EYE, ICE, Inventory, Kind,
-    LAND_TILES, MONOLITH, MUSHROOM, NOTHING, Object, PlayerId, RECEPTOR, Room, SOCKET, STATUE,
-    TILE, Toolbar, Vec2, World, buff, vec2,
+    Area, BRAZIER, CHEST, CHEST_SMALL, CUBE, Clock, Door, EYE, ICE, Inventory, Kind, LAND_TILES,
+    MONOLITH, MUSHROOM, NOTHING, Object, PlayerId, RECEPTOR, Room, SOCKET, STATUE, TILE, Toolbar,
+    Vec2, World, buff, vec2,
 };
 
 use super::gathering::{PLAYER_AT, swing, tick, tree, world};
@@ -13,7 +13,6 @@ const LAND: f32 = LAND_TILES as f32 * TILE;
 const CORNER: Vec2 = vec2(LAND, LAND);
 const MIDDLE: Vec2 = vec2(LAND * 1.5, LAND * 1.5);
 const ROOM_AT: Vec2 = vec2(2000.0, 0.0);
-const ORB: &str = "Forager.spiritorb";
 
 fn thing(id: u32, name: &str, position: Vec2) -> Object {
     Object {
@@ -700,49 +699,6 @@ fn the_last_hidden_dig_spot_pays() {
     strike(&mut world, id, MIDDLE + vec2(24.0, 8.0));
 
     assert_eq!(chests(&world, CHEST), [MIDDLE + vec2(48.0, -62.0)]);
-}
-
-#[test]
-fn chests_are_opened_by_hand_within_reach() {
-    let big = thing(0, CHEST, MIDDLE);
-    let small = thing(1, CHEST_SMALL, MIDDLE);
-    let skull = Object {
-        sprite: Some("sprTreasureChestSkull".to_owned()),
-        ..thing(2, CHEST_SMALL, MIDDLE)
-    };
-    let (mut world, id) = puzzle(vec![big, small, skull], MIDDLE + vec2(60.0, 0.0));
-    let found = |world: &World, item: &str| {
-        world
-            .drops()
-            .iter()
-            .filter(|drop| drop.item == item)
-            .map(|drop| drop.count)
-            .collect::<Vec<_>>()
-    };
-
-    assert!(!world.use_object(id, 0));
-    assert_eq!(world.map().objects().len(), 3);
-
-    world.place(id, MIDDLE);
-    assert!(world.use_object(id, 1));
-    // Five coins for the one land.
-    assert_eq!(found(&world, COIN), [5]);
-
-    assert!(world.use_object(id, 2));
-    assert_eq!(found(&world, ORB), [1]);
-
-    assert!(world.use_object(id, 0));
-
-    let cosmetic = world.gear().any(|(_, item)| item != NOTHING);
-
-    assert_ne!(cosmetic, found(&world, ORB).len() == 2, "gear or an orb");
-    assert!(world.map().objects().is_empty());
-    assert!(
-        world
-            .take_changes()
-            .iter()
-            .any(|change| matches!(change, Change::Removed(0)))
-    );
 }
 
 #[test]

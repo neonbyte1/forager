@@ -42,13 +42,15 @@ impl World {
         self.changes.push(Change::Removed(chest.id));
 
         if chest.name != CHEST {
-            let (item, count) = if chest.sprite.as_deref() == Some(SKULL_SPRITE) {
-                (SPIRIT_ORB, 1)
+            let found = if chest.sprite.as_deref() == Some(SKULL_SPRITE) {
+                vec![(SPIRIT_ORB, 1)]
             } else {
-                loot::small_chest(self.character.lands)
+                loot::small_chest(self.character.lands, &mut self.rng)
             };
 
-            self.drop_item(item.to_owned(), count, chest.position);
+            for (item, count) in found {
+                self.drop_item(item.to_owned(), count, chest.position);
+            }
 
             return;
         }
