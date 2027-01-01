@@ -1,6 +1,7 @@
 //! The shovel: which tiles it turns over and what turns up. Reach, area and odds are
 //! those of Forager 4.1.9.
 
+use crate::story::feat;
 use glam::{IVec2, Vec2};
 
 use crate::Sfx;
@@ -11,6 +12,8 @@ use crate::stats::skill;
 use crate::vitals::buff;
 use crate::{Object, PlayerId, World, loot};
 
+/// What each thing dug up is worth to the feat for digging.
+const DIG_WORTH: f64 = 2.0;
 /// How far each shovel reaches, by tier.
 const REACH: [f32; 5] = [40.0, 80.0, 100.0, 120.0, 140.0];
 /// From this tier on dirt is watered.
@@ -154,12 +157,14 @@ impl World {
 
         if tier >= SIFTING {
             self.drop_item(registry::key(id::SAND).to_owned(), 1, position);
+            self.feat_add(feat::DIGGING, DIG_WORTH);
         }
 
         if tier >= PROSPECTING
             && let Some(ore) = self.rng.pick(&ORES)
         {
             self.drop_item(registry::key(ore).to_owned(), 1, position);
+            self.feat_add(feat::DIGGING, DIG_WORTH);
         }
 
         if tier >= ROBOTIC {
@@ -203,6 +208,7 @@ impl World {
 
         for item in finds {
             self.drop_item(registry::key(item).to_owned(), 1, position);
+            self.feat_add(feat::DIGGING, DIG_WORTH);
         }
 
         self.open_spots(at);
@@ -216,7 +222,16 @@ impl World {
         };
         let loot = loot::dig(biome(position), &self.character, luck, &mut self.rng);
 
+        self.feat_add(feat::DIGGING, DIG_WORTH);
+
         for (item, count) in loot {
+            let artifact = registry::item_of(item)
+                .is_some_and(|item| id::DUG_ARTIFACTS.contains(&item.number));
+
+            if artifact {
+                self.feat_done(feat::ARCHAEOLOGY);
+            }
+
             self.drop_item(item.to_owned(), count, position);
         }
     }

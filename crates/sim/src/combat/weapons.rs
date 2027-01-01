@@ -3,6 +3,7 @@
 
 use crate::Sfx;
 use crate::mask::Shape;
+use crate::story::feat;
 use std::collections::BTreeMap;
 
 use glam::Vec2;
@@ -15,6 +16,9 @@ use crate::stats::skill;
 use crate::vitals::buff;
 use crate::{Command, PlayerId, TILE, World, gather, registry, vec2};
 
+/// Things one slash has to hit for its feat.
+const BOMBS_FOR_FEAT: usize = 3;
+const SWORDMASTER_HITS: usize = 3;
 const ARROW: &str = "Forager.arrow";
 pub(crate) const BOMB: &str = "Forager.bomb";
 pub(crate) const EMP: &str = "Forager.empgrenade";
@@ -293,12 +297,16 @@ impl World {
             cuts: cuts_growth,
         });
 
+        let mut hit = 0;
+
         for index in 0..self.arena.scene.enemies.len() {
             let enemy = &self.arena.scene.enemies[index];
 
             if !blade.cuts(enemy.shape()) {
                 continue;
             }
+
+            hit += 1;
 
             if freezes && enemy.species != Species::Spikes && self.rng.percent(PERK_PERCENT) {
                 self.sounds.push(Sfx::Freeze);
@@ -339,6 +347,10 @@ impl World {
             for sfx in rung {
                 self.sound(sfx);
             }
+        }
+
+        if hit + struck.len() >= SWORDMASTER_HITS {
+            self.feat_done(feat::SWORDMASTER);
         }
 
         for object in struck {
@@ -455,6 +467,10 @@ impl World {
         let tile = (position / TILE).floor() * TILE + Vec2::splat(TILE * 0.5);
 
         self.place_bomb(tile, emp);
+
+        if self.arena.scene.bombs.len() >= BOMBS_FOR_FEAT {
+            self.feat_done(feat::BOMBS);
+        }
 
         self.report_inventory();
     }
@@ -597,6 +613,7 @@ impl World {
             let turned = Vec2::from_angle(degrees.to_radians()).rotate(way);
 
             self.sounds.push(Sfx::Arrow);
+            self.feat_add(feat::ARROWS, 1.0);
             self.arena
                 .scene
                 .shots

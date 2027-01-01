@@ -1,5 +1,6 @@
 //! The gear tab, as `objPlayerMenu` and `DrawGearLine` lay it out.
 
+use forager_sim::FEATS;
 use forager_sim::{World, damage, registry};
 use macroquad::prelude::*;
 
@@ -348,10 +349,20 @@ impl Gear {
         };
 
         bar(gui, left - 25.0, 0, f32::from(learned) / SKILLS);
+        bar(
+            gui,
+            right - 125.0,
+            2,
+            f32::from(world.feats().completed()) / FEATS as f32,
+        );
 
-        {
-            let (x, text) = (left + 60.0, format!("{learned}/64"));
-
+        for (x, text) in [
+            (left + 60.0, format!("{learned}/64")),
+            (
+                right - 35.0,
+                format!("{}/{FEATS}", world.feats().completed()),
+            ),
+        ] {
             gui.text(
                 Face::Plain,
                 &text,

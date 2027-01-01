@@ -4,6 +4,7 @@
 use crate::Sfx;
 use crate::map::Kind;
 use crate::mask::Shape;
+use crate::story::feat;
 use glam::Vec2;
 
 use super::{Blow, Impact, Species, Weapon, ai, victims};
@@ -676,6 +677,12 @@ impl World {
         let mut hit = None;
 
         if let Some(index) = self.enemy_near(shot) {
+            let target = &self.arena.scene.enemies[index];
+
+            if target.health >= target.max_health && target.health <= damage {
+                self.feat_done(feat::SHARPSHOOTER);
+            }
+
             let enemy = &mut self.arena.scene.enemies[index];
 
             if shot.tier >= tier_of(CRYSTAL_BOW) {

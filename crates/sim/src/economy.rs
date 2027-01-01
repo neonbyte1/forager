@@ -1,6 +1,7 @@
 //! Markets, banks, slot machines and what is moved in and out of vaults, as in
 //! Forager 4.1.9.
 
+use crate::story::feat;
 use glam::{Vec2, vec2};
 
 use crate::Sfx;
@@ -17,6 +18,8 @@ pub const SLOT_MACHINE: &str = "objSlotMachine";
 /// Ticks from one restock to the next, and how much faster the supply skill and the
 /// merchant's medallion count it down.
 pub const RESTOCK_TICKS: f64 = 600.0 * TICKS_PER_SECOND as f64;
+const JACKPOT: u8 = 2;
+const BANKED_COINS: f64 = 1_000_000.0;
 const SUPPLY_RUSH: f64 = 0.5;
 const MEDALLION_RUSH: f64 = 0.3;
 const MEDALLION: u16 = 301;
@@ -308,6 +311,10 @@ impl World {
             }
 
             self.bank_coins += 1;
+            self.feat_set(
+                feat::BANKER,
+                (self.bank_coins as f64 / BANKED_COINS * 100.0).min(100.0),
+            );
             self.maintain(id, |upkeep| {
                 upkeep.work = 0;
                 upkeep.stored += 1;
@@ -449,6 +456,10 @@ impl World {
         let (item, times) = game.prize;
 
         self.save_wanted = true;
+
+        if times >= JACKPOT {
+            self.feat_done(feat::WINNER);
+        }
 
         if times > 0
             && let Some(item) = registry::item_number(item)

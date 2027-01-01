@@ -1,6 +1,7 @@
 //! Lands: what they cost, what they are laid out as and how their ground is drawn.
 //! Rules are those of Forager 4.1.9; the layouts come from the game's `data.txt`.
 
+use crate::story::feat;
 use glam::{IVec2, Vec2};
 
 use crate::Sfx;
@@ -11,6 +12,9 @@ use crate::stats::skill;
 use crate::vitals::buff;
 use crate::{Area, PlayerId, World, vec2};
 
+/// Blocks `data.txt` holds: the starting land, ten for each biome and, last, the
+/// single island.
+const LAND_WORTH: f64 = 2.05;
 const BLOCKS: usize = 54;
 const BLOCK_END: &str = "#";
 const STARTING_BLOCK: usize = 0;
@@ -322,6 +326,11 @@ impl World {
         self.report_inventory();
         self.sound(Sfx::BuyLand);
         self.unheard(|world| world.spawn_land(column, row, offer.biome));
+        self.feat_set(
+            feat::EXPLORER,
+            f64::from(self.progress.lands.count_ones()) * LAND_WORTH,
+        );
+        self.feat_waterproof();
         self.request_save();
 
         true

@@ -143,6 +143,8 @@ impl World {
             return false;
         }
 
+        self.feat_broken(index);
+
         let multiplier = self.drop_multiplier(self.map.objects()[index].position);
         let lucky = self.has_buff(buff::LUCKY);
         let object = &self.map.objects()[index];

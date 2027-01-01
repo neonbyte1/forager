@@ -83,6 +83,10 @@ impl World {
         }
 
         self.count_chest();
+        self.feat_opened(
+            chest.name == CHEST,
+            chest.sprite.as_deref() == Some(SKULL_SPRITE),
+        );
         self.sound(if chest.name == CHEST {
             Sfx::ChestOpen
         } else {

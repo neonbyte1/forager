@@ -1,6 +1,7 @@
 //! The fishing rod and fish traps. Waits, odds and yields are those of Forager
 //! 4.1.9.
 
+use crate::story::feat;
 use glam::{Vec2, vec2};
 
 use crate::Sfx;
@@ -9,6 +10,9 @@ use crate::registry::{self, id};
 use crate::stats::skill;
 use crate::{PlayerId, TICKS_PER_SECOND, World};
 
+/// The fish and finds that count towards the feat for catching.
+const CATCHES: [u16; 4] = [67, 79, 80, 81];
+const CATCH_WORTH: f64 = 2.0;
 const FISH_TRAP: &str = "objFishTrap";
 const RAW_FISH: u16 = 67;
 const ORDINARY: [u16; 4] = [RAW_FISH, RAW_FISH, 68, id::SAND];
@@ -269,6 +273,10 @@ impl World {
         let hungry = self.vitals.energy < self.vitals.max_energy * HUNGRY;
         let item = if hungry { RAW_FISH } else { item };
         let count = self.yield_at(1.0, at);
+
+        if CATCHES.contains(&item) {
+            self.feat_add(feat::FISHING, CATCH_WORTH);
+        }
 
         self.scatter(registry::key(item), count, at, None, collect);
     }

@@ -329,6 +329,10 @@ impl World {
         self.pause(id);
         self.sound(Sfx::Built);
 
+        if number != BRIDGE {
+            self.feat_built();
+        }
+
         if self.character.has(skill::BUILDING) && number != BRIDGE {
             let experience =
                 self.rng.range(BUILD_EXPERIENCE.0, BUILD_EXPERIENCE.1) + self.vitals.level;
@@ -385,6 +389,8 @@ impl World {
         if self.erect(structure, at, &[]).is_none() {
             return false;
         }
+
+        self.feat_built();
 
         if structure.number != SPRINKLER_NUMBER {
             self.rescale(structure.number, |scaling| (scaling * SCALING).max(1.0));
@@ -644,6 +650,7 @@ impl World {
         );
         self.shape_ground(None);
         self.report_tiles(&before);
+        self.feat_waterproof();
 
         true
     }

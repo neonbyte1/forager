@@ -4,17 +4,20 @@
 
 pub use crate::fight::FightData;
 pub use crate::progress::ProgressData;
+pub use crate::story::FeatsData;
 pub use crate::world::WorldData;
 
 use forager_sim::{
-    Area, BUFFS, Change, Clock, Dirt, Droid, Drop, FLOOR_KINDS, IVec2, Inventory, Job, MAP_TILES,
-    Object, Pin, PlayerId, Riddle, Sfx, Storage, Tile, Upkeep, Vec2, Vitals, World, vec2,
+    Area, BUFFS, Change, Clock, Dirt, Droid, Drop, FEATS, FLOOR_KINDS, IVec2, Inventory, Job,
+    MAP_TILES, Object, Pin, PlayerId, Riddle, Sfx, Storage, Tile, Upkeep, Vec2, Vitals, World,
+    vec2,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 mod fight;
 mod progress;
+mod story;
 mod world;
 
 /// Raised whenever a message changes. Stays the first field of [`ClientMessage::Hello`],
@@ -292,6 +295,8 @@ pub enum WireChange {
     Stock(u32, Vec<(u16, u32, u32)>),
     Locks(u32, Vec<Option<String>>),
     Prompt(u32, u32),
+    Feat(u8),
+    Feats(Box<FeatsData>),
 }
 
 /// The shared character on the wire.
@@ -740,6 +745,8 @@ impl From<&Change> for WireChange {
             Change::Stock(id, stock) => Self::Stock(*id, stock.clone()),
             Change::Locks(id, locks) => Self::Locks(*id, locks.clone()),
             Change::Prompt(player, sign) => Self::Prompt(player.number(), *sign),
+            Change::Feat(id) => Self::Feat(*id),
+            Change::Feats(feats) => Self::Feats(Box::new(feats.as_ref().into())),
         }
     }
 }
@@ -814,6 +821,8 @@ impl WireChange {
                 Change::Locks(id, (locks.len() <= MAX_VAULT).then_some(locks)?)
             }
             Self::Prompt(player, sign) => Change::Prompt(PlayerId::from_number(player), sign),
+            Self::Feat(id) => Change::Feat((usize::from(id) < FEATS).then_some(id)?),
+            Self::Feats(feats) => Change::Feats(Box::new(feats.into_feats()?)),
             Self::Unlocked(locked) => {
                 Change::Unlocked((locked.len() <= MAX_ITEMS).then_some(locked)?)
             }

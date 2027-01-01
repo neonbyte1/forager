@@ -514,6 +514,8 @@ impl World {
         self.changes
             .push(Change::Equipped(category.key.to_owned(), item.to_owned()));
 
+        self.feat_equipped(item);
+
         if category.key == BACKPACK {
             self.changes.push(Change::Inventory(self.inventory.clone()));
         }

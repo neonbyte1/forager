@@ -1,6 +1,8 @@
 //! What a death brings: loot, experience and the perks of whoever did it. Amounts
 //! are those of Forager 4.1.9.
 
+use crate::CHEST;
+use crate::story::feat;
 use glam::Vec2;
 
 use super::bestiary::Species;
@@ -87,6 +89,7 @@ impl World {
     }
 
     fn bury(&mut self, enemy: &Enemy, blow: Blow) {
+        self.feat_slain(enemy);
         self.sound_death(enemy.species);
         self.arena.slain.extend(enemy.instance);
         self.scatter_loot(enemy, blow);
@@ -132,6 +135,34 @@ impl World {
         // In the Void bosses leave their drops but no chests.
         if enemy.species.is_overlord() {
             self.overlord_chests(enemy.position);
+        }
+    }
+
+    fn feat_slain(&mut self, enemy: &Enemy) {
+        self.feat_add(feat::KILLS, 1.0);
+
+        match enemy.species {
+            Species::DemonBoss | Species::ThunderBoss | Species::WizrobBoss if self.unscarred() => {
+                self.feat_done(feat::UNSCARRED);
+            }
+            Species::SlimeKing => self.feat_done(feat::SLIME_KING),
+            Species::SkeletonKing => self.feat_done(feat::SKELETON_KING),
+            Species::DarkBeet => self.feat_done(feat::DARK_BEET),
+            Species::ToxicGuardian => self.feat_done(feat::GUARDIAN),
+            _ => {}
+        }
+
+        let last = !self
+            .arena
+            .scene
+            .enemies
+            .iter()
+            .any(|other| other.drops_chest);
+
+        if enemy.drops_chest && last && self.outdoors(enemy.position) {
+            self.spawn(CHEST, enemy.position, 0);
+            self.sound(Sfx::Secret);
+            self.feat_done(feat::CHALLENGE);
         }
     }
 

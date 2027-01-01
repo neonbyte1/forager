@@ -112,6 +112,7 @@ pub(crate) const OBJECT_LISTS: [&str; 3] = ["Instances", "Herbs", "Entities"];
 pub use self::automation::Economy;
 pub(crate) use self::automation::{economy, keeps, ticks, upkeep, whole};
 pub(crate) use self::ground::{dirt_cell, dirt_position};
+pub use self::story::Saga;
 
 use self::ground::dig_marks;
 use self::records::{building, dig_spot};
@@ -165,6 +166,8 @@ pub struct Slot {
     pub sprouts: Vec<u32>,
     /// Ticks until the markets restock, the coins banks ever made and the pet.
     pub economy: Economy,
+    /// Feats, cosmetics, the museum and the other things of the story.
+    pub saga: Saga,
     /// The enemies the last of which leaves a chest.
     pub bearers: Vec<u32>,
     /// The deaths each saved boss of a sigil has seen, by its id.
@@ -218,7 +221,7 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
     let mut objects = Vec::new();
     let mut buildings = Vec::new();
     let mut sprouts = Vec::new();
-    let bearers = Vec::new();
+    let mut bearers = Vec::new();
     let mut bosses = Vec::new();
     let deaths = death_count(game, globals);
 
@@ -234,6 +237,13 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
 
             if grows(overworld, record, &object) {
                 sprouts.push(object.id);
+            }
+
+            if matches!(
+                overworld.value(record, story::DROPS_CHEST),
+                Some(Value::Bool(1..))
+            ) {
+                bearers.push(object.id);
             }
 
             if let Some(&Value::U16(came)) = overworld.value(record, "Deaths") {
@@ -291,6 +301,7 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
     let economy = economy(game, globals);
 
     Ok(Slot {
+        saga: story::saga(game, globals),
         bearers,
         bosses,
         economy,
@@ -908,5 +919,6 @@ fn object(save: &SaveFile, record: &[Field]) -> Option<Object> {
 mod automation;
 mod ground;
 mod records;
+pub(crate) mod story;
 #[cfg(test)]
 mod tests;

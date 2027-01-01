@@ -728,6 +728,8 @@ impl World {
             _ => item.key,
         };
 
+        self.feat_crafted(item.number, made.position);
+
         let collect = self.character.has(skill::AUTOMATION);
         let stack_at = made.position + OUTPUT;
 

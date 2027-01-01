@@ -151,6 +151,8 @@ impl World {
     /// for them, else into the inventory, else into any vault with a slot left.
     /// `false` if there is no room.
     pub(crate) fn stow(&mut self, item: &str, count: u32) -> bool {
+        self.feat_gained(item);
+
         if item == COIN {
             self.inventory.coins += f64::from(count) * self.coin_multiplier();
             self.changes.push(Change::Inventory(self.inventory.clone()));
@@ -314,6 +316,7 @@ impl World {
             // The item-get screen brings its own jingle.
         } else if self.stow(&drop.item, drop.count) {
             self.sound_gain(&drop.item);
+            self.feat_picked_up(&drop.item);
         } else {
             self.has_room(&drop.item);
 

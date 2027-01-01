@@ -6,6 +6,7 @@ use forager_sim::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::story::StoryData;
 use crate::{
     ClockData, DirtData, DropData, InventoryData, JobData, MAX_GEAR, MAX_ITEMS, MAX_SKILLS,
     MAX_VAULT, Offered, PinData, ProgressData, RiddleData, UpkeepData,
@@ -42,6 +43,7 @@ pub struct WorldData {
     /// Ticks until the markets restock, and which animal the pet is.
     pub(crate) restock: f64,
     pub(crate) pet_type: u8,
+    pub(crate) story: Box<StoryData>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
@@ -103,6 +105,7 @@ impl WorldData {
             clock: world.clock().into(),
             restock: world.market_restock(),
             pet_type: world.pet_type(),
+            story: Box::new(StoryData::of(world)),
             size: map.overworld_size().into(),
             tiles: map
                 .tiles()
@@ -153,6 +156,10 @@ impl WorldData {
         let inventory = std::mem::replace(&mut self.inventory, (&Inventory::default()).into());
         let (puzzles, clock) = (self.puzzles, self.clock.into_clock()?);
         let (restock, pet_type) = (self.restock, self.pet_type);
+        let story = std::mem::replace(
+            &mut self.story,
+            Box::new(StoryData::of(&World::new(Map::open(Vec2::ONE)))),
+        );
         let stocks: Vec<(u32, Offered)> = self
             .objects
             .iter_mut()
@@ -201,6 +208,7 @@ impl WorldData {
         }
 
         world.set_progress(progress.into_progress()?);
+        story.tell(&mut world)?;
 
         for (id, stock) in stocks {
             if stock.len() > MAX_VAULT {

@@ -8,6 +8,7 @@ use crate::map::{Object, ROOM_OBJECTS};
 use crate::puzzle::CHEST_SMALL;
 use crate::registry::{self, ItemType};
 use crate::stats::{Character, skill};
+use crate::story::feat;
 use crate::{PlayerId, TICKS_PER_SECOND, Vec2, World, loot, vec2};
 
 /// How far from their owner droids look for work.
@@ -166,6 +167,7 @@ impl World {
         let at = self.owner().map_or(at, |(position, _)| position);
 
         self.droids.push(Droid::new(skin, at));
+        self.feat_done(feat::DROID);
     }
 
     /// Whose droids they are: the player who has been here longest, and the way

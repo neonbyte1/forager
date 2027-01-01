@@ -53,6 +53,7 @@ pub use crate::sleep::BED;
 pub use crate::sound::Sfx;
 pub use crate::spawn::spawnable;
 pub use crate::stats::Character;
+pub use crate::story::{FEATS, Feats};
 pub use crate::vitals::{BUFFS, Vitals, buff};
 
 mod altar;
@@ -98,6 +99,7 @@ mod sleep;
 mod sound;
 mod spawn;
 mod stats;
+mod story;
 mod strike;
 mod vitals;
 
@@ -230,6 +232,7 @@ pub struct World {
     bank_coins: u64,
     /// Which animal the pet is; zero for none.
     pet_type: u8,
+    story: story::Story,
 
     /// Ticks each structure a thunder rod shone on still works the harder.
     charged: BTreeMap<u32, u8>,
@@ -274,6 +277,7 @@ impl World {
             market_restock: economy::RESTOCK_TICKS,
             bank_coins: 0,
             pet_type: 0,
+            story: story::Story::default(),
             charged: BTreeMap::new(),
             next_object,
             vitals: Vitals::default(),
@@ -506,7 +510,9 @@ impl World {
 
         let Some(found) = self.map.objects().iter().find(|found| {
             found.id == object
-                && if found.structure.is_some() {
+                && if found.door.is_some() && !self.at_entrance(id, found) {
+                    false
+                } else if found.structure.is_some() {
                     self.within_reach(id, found)
                 } else {
                     found.area().distance(from) <= REACH
@@ -570,7 +576,11 @@ impl World {
 
                 self.outside.insert(id, from);
 
-                let (entry, area) = (room.entry, room.area);
+                let (entry, area, dungeon) = (room.entry, room.area, !room.zones.is_empty());
+
+                if dungeon {
+                    self.start_unscarred();
+                }
 
                 self.reset_room(area);
 
@@ -841,6 +851,7 @@ impl World {
         self.run_machines();
         self.run_atomic();
         self.run_trains();
+        self.tell_story();
     }
 }
 

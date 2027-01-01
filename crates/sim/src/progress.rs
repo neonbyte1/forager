@@ -1,6 +1,7 @@
 //! What the players have bought and learned together: lands, skills, what may be
 //! built and what it costs by now. Rules are those of Forager 4.1.9.
 
+use crate::story::feat;
 use std::collections::BTreeSet;
 
 use crate::craft::Storage;
@@ -10,6 +11,8 @@ use crate::registry;
 use crate::stats::skill;
 use crate::{World, build};
 
+/// What each learned skill is worth to its feat.
+const SKILL_WORTH: f64 = 1.5625;
 /// A skill nobody next to which was learned yet.
 pub const SKILL_HIDDEN: i8 = -1;
 /// A skill that a point can be spent on.
@@ -117,6 +120,10 @@ impl World {
         self.vitals.points -= cost;
         self.progress.skills[usize::from(number)] = SKILL_LEARNED;
         self.progress.learned = self.progress.learned.saturating_add(1);
+        self.feat_set(
+            feat::BIG_SPENDER,
+            f64::from(self.progress.learned) * SKILL_WORTH,
+        );
         self.character.skills.insert(u16::from(number));
         self.unlock_by(number);
 

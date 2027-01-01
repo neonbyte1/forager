@@ -13,6 +13,7 @@ use crate::hud::CHALK;
 use crate::input::{self, action};
 use crate::lui;
 use crate::player_menu::Order;
+use crate::story::FeatList;
 use crate::strings::Strings;
 
 const SLOT_SPRITE: &str = "sprInventorySlot";
@@ -71,6 +72,7 @@ pub enum Screen {
     /// Forced: an orb that is used has to be spent.
     Orb,
     Fuel(u32),
+    Feats(FeatList),
 }
 
 pub struct Panel {
@@ -330,6 +332,7 @@ impl Panel {
                 true
             }
             Screen::Orb => orb_screen(gui, strings, world, orders),
+            Screen::Feats(list) => list.screen(gui, strings, world),
             Screen::Fuel(station) => {
                 let Some(cells) = world
                     .map()

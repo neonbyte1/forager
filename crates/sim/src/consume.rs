@@ -5,9 +5,13 @@ use crate::combat::Species;
 use crate::map::Area;
 use crate::registry::{self, Subtype};
 use crate::stats::{Character, skill};
+use crate::story::feat;
 use crate::vitals::{Vitals, buff};
 use crate::{PlayerId, Sfx, TILE, Vec2, World, vec2};
 
+/// What a potion's buff lasts.
+/// Eating one of these earns the feat for an unusual diet.
+const UNUSUAL_FOOD: [u16; 5] = [31, 32, 33, 34, 213];
 const POTION_SECONDS: u16 = 300;
 /// Experience a potion gives with the spellbind skill.
 const POTION_EXPERIENCE: f32 = 10.0;
@@ -193,6 +197,12 @@ impl World {
             Some(Effect::Read(_)) => self.sound(Sfx::Scroll),
             Some(Effect::Summon(_)) => self.sound(Sfx::Sigil),
             None => {}
+        }
+
+        if self.character.has(skill::EDIBLE_MINERALS)
+            && registry::item_of(item).is_some_and(|item| UNUSUAL_FOOD.contains(&item.number))
+        {
+            self.feat_done(feat::EDIBLE);
         }
 
         match effect(item) {

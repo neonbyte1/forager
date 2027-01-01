@@ -1,6 +1,7 @@
 //! What can be hurt besides enemies and players: animals, and the structures
 //! skeletons and the slime king tear down. Amounts are those of Forager 4.1.9.
 
+use crate::story::feat;
 use glam::Vec2;
 
 use crate::gather::{Change, pointed};
@@ -65,6 +66,7 @@ impl World {
         let (name, at, experience) = (object.name.clone(), object.position, object.xp);
 
         if name == "objMagicDeer" {
+            self.feat_done(feat::GREEDY);
             self.sound(Sfx::DeerDiesSheep);
         }
 

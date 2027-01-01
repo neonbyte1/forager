@@ -1,6 +1,7 @@
 //! Animals, critters and the pet: how they wander, what they give and how they are
 //! caught. Speeds, waits and yields are those of Forager 4.1.9.
 
+use crate::story::feat;
 use glam::{Vec2, vec2};
 
 use crate::Sfx;
@@ -777,6 +778,7 @@ impl World {
 
         if caught {
             self.remove_object(id);
+            self.feat_add(feat::CRITTERS, 1.0);
         }
 
         Some(item)

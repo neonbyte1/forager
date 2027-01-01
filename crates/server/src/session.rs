@@ -228,7 +228,7 @@ impl Hosting {
         let moved = changes.contains(&Change::Zone);
         let told = changes
             .iter()
-            .filter(|_| !moved)
+            .filter(|change| !moved || matches!(change, Change::Feat(_)))
             .map(WireChange::from)
             .collect::<Vec<_>>();
         let zone = moved.then(|| ServerMessage::Zone(Box::new(WorldData::of(server.world()))));

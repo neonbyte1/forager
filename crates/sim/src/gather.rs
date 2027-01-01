@@ -8,6 +8,7 @@ use crate::map::{Area, Dirt, Kind, Object, Riddle, Tile, Upkeep};
 use crate::progress::Progress;
 use crate::registry;
 use crate::stats::{Character, skill};
+use crate::story::Feats;
 
 /// The secret in the ground.
 pub const DIG_SPOT: &str = "objDigSpot";
@@ -158,6 +159,10 @@ pub enum Change {
     Locks(u32, Vec<Option<String>>),
     /// A player is to write on this blank signpost.
     Prompt(PlayerId, u32),
+    /// A feat was unlocked.
+    Feat(u8),
+    /// The counters of the feats moved.
+    Feats(Box<Feats>),
 }
 
 /// Whether [`World::use_object`](crate::World::use_object) does something with it.
@@ -165,6 +170,7 @@ pub fn usable(object: &Object) -> bool {
     object.door.is_some()
         || crate::World::handles(object)
         || crate::puzzle::is_switch(&object.name)
+        || crate::story::interactive(&object.name)
         || [
             crate::boon::OBELISK,
             crate::boon::SHRINE,

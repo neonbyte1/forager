@@ -1,6 +1,7 @@
 //! Seeds, watering, sprinklers and the dirt that goes away again, as in Forager
 //! 4.1.9.
 
+use crate::story::feat;
 use glam::{IVec2, Vec2};
 
 use crate::Sfx;
@@ -92,6 +93,11 @@ impl World {
         }
 
         self.sound(Sfx::Plant);
+        self.feat_add(feat::PLANTING, 1.0);
+
+        if self.map.dirt_at(at).is_some_and(|dirt| dirt.irrigated) {
+            self.feat_add(feat::WATERING, 1.0);
+        }
 
         self.report_inventory();
 
@@ -148,6 +154,16 @@ impl World {
 
         self.watered(at, dirt);
         self.dirt_timers.remove(&at.into());
+
+        let herb = self
+            .map
+            .objects()
+            .iter()
+            .any(|object| object.kind == Kind::Plant && cell(object.position) == at);
+
+        if herb {
+            self.feat_add(feat::WATERING, 1.0);
+        }
 
         self.sound(Sfx::Water);
 

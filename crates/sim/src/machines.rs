@@ -423,6 +423,7 @@ impl World {
         self.sound(Sfx::NuclearUpgrade);
         self.transform(target, becomes, sprite);
         self.maintain(target, |upkeep| upkeep.nuclear = true);
+        self.feat_nuclear();
 
         true
     }

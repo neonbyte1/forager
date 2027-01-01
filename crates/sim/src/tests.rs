@@ -107,3 +107,4 @@ mod puzzles;
 mod rest;
 mod rules;
 mod sounds;
+mod story;

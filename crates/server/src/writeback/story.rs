@@ -1,0 +1,96 @@
+//! Writes the story back: people and traders into their records, and what is global.
+
+use forager_save::{Field, SaveFile, Value};
+use forager_sim::World;
+
+use super::replace;
+use crate::slot::story::{FEATS_COMPLETED, FEATS_PROGRESS, FEATS_UNLOCKED, PLAYTIME, saga};
+use crate::slot::{GLOBALS, SlotError};
+
+/// Feats, cosmetics, bundles and the rest of the story's globals, where they differ.
+pub(super) fn globals(
+    original: &SaveFile,
+    out: &mut SaveFile,
+    world: &World,
+) -> Result<(), SlotError> {
+    let fields = original
+        .chunk(GLOBALS)
+        .ok_or(SlotError::Missing("GLOB chunk"))?
+        .fields();
+    let before = saga(original, fields);
+    let feats = world.feats();
+    let mut values: Vec<(&'static str, Value)> = Vec::new();
+
+    if before.feats.unlocked != feats.unlocked {
+        let unlocked = (0_u16..)
+            .zip(feats.unlocked)
+            .filter_map(|(number, unlocked)| unlocked.then_some(number));
+
+        if let Some(value) = bits(original, fields, FEATS_UNLOCKED, unlocked) {
+            values.push((FEATS_UNLOCKED, value));
+        }
+
+        values.push((FEATS_COMPLETED, Value::U8(feats.completed())));
+    }
+
+    if let Some(Value::Array { kind, items }) = original.value(fields, FEATS_PROGRESS) {
+        let now: Vec<Value> = items
+            .iter()
+            .zip(feats.progress)
+            .map(|(item, progress)| match *item {
+                Value::F32(_) => Value::F32(progress as f32),
+                _ => item.clone(),
+            })
+            .collect();
+
+        if now != *items {
+            values.push((
+                FEATS_PROGRESS,
+                Value::Array {
+                    kind: *kind,
+                    items: now,
+                },
+            ));
+        }
+    }
+
+    if before.playtime != world.playtime() {
+        values.push((PLAYTIME, Value::U32(world.playtime())));
+    }
+
+    for (name, value) in values {
+        // A save without the field stays without it.
+        if original
+            .value(fields, name)
+            .is_some_and(|before| before.kind() == value.kind() && *before != value)
+        {
+            replace(original, out, GLOBALS, name, value)?;
+        }
+    }
+
+    Ok(())
+}
+
+/// The flags `set`, as long as the list the save has.
+fn bits(
+    original: &SaveFile,
+    fields: &[Field],
+    name: &str,
+    set: impl IntoIterator<Item = u16>,
+) -> Option<Value> {
+    let Some(Value::Bits { len, bytes }) = original.value(fields, name) else {
+        return None;
+    };
+    let mut now = vec![0; bytes.len()];
+
+    for number in set.into_iter().filter(|number| number < len) {
+        if let Some(byte) = now.get_mut(usize::from(number / 8)) {
+            *byte |= 1 << (number % 8);
+        }
+    }
+
+    Some(Value::Bits {
+        len: *len,
+        bytes: now,
+    })
+}

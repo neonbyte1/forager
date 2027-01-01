@@ -7,7 +7,10 @@ use glam::{Vec2, vec2};
 use super::plan::{Plan, plan};
 use super::{FIRE_BRAZIERS, Piece, Thing};
 use crate::map::Area;
+use crate::story::feat;
 use crate::{ICE, Impact, World};
+
+const SECRET_WORTH: f64 = 34.0;
 
 /// A shot this near to a box has hit it.
 const SHOT_SLACK: f32 = 3.0;
@@ -63,6 +66,8 @@ impl World {
             if let Ok(instance) = i32::try_from(wall.instance) {
                 self.dungeon.finds.secrets.retain(|&left| left != instance);
             }
+
+            self.feat_add(feat::SECRETS, SECRET_WORTH);
 
             self.sound(Sfx::Secret);
             self.remove_object(wall.id);
@@ -168,7 +173,11 @@ impl World {
             .filter(|object| object.frame != 0 && lanterns.contains(&object.id))
             .count();
 
-        if lit > 0 {}
+        if lit > 0 {
+            let share = lit as f64 / lanterns.len() as f64 * 100.0;
+
+            self.feat_set(feat::SKULL_LANTERNS, share);
+        }
     }
 
     /// An ice door that a laser reaches melts away.

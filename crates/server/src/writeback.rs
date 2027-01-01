@@ -10,6 +10,7 @@ use forager_sim::{
 };
 
 use self::progress::{bombs, deaths, droids, found, ritual};
+use crate::slot::story::DROPS_CHEST;
 use crate::slot::{
     CHARACTER, DIG_SPOTS, DOWN, GEAR, GLOBALS, LIGHT, MELT, NO_DROID, OBJECT_LISTS, PUSHED,
     PUZZLES, RUN_FINISHED, RUN_TIMER, SELECTED, SOCKETS, SlotError, TIMER, ZONE_DATA, clock, items,
@@ -21,6 +22,7 @@ mod lands;
 mod options;
 mod progress;
 mod records;
+mod story;
 
 /// Where the game keeps what moves.
 const ENEMY_LIST: &str = "Entities";
@@ -74,6 +76,7 @@ pub(crate) fn written_back(
     deaths(&original.game, &mut out.game, world)?;
     found(&original.game, &mut out.game, world)?;
     droids(&original.game, &mut out.game, world)?;
+    story::globals(&original.game, &mut out.game, world)?;
 
     Ok(out)
 }
@@ -529,6 +532,14 @@ fn foe(original: &SaveFile, record: &mut [Field], enemy: &Enemy) -> bool {
         && let Some(value) = field_mut(original, record, "HP")
     {
         *value = Value::F32(enemy.health);
+        changed = true;
+    }
+
+    if let Some(&Value::Bool(bearer)) = original.value(record, DROPS_CHEST)
+        && (bearer > 0) != enemy.drops_chest
+        && let Some(value) = field_mut(original, record, DROPS_CHEST)
+    {
+        *value = Value::Bool(u8::from(enemy.drops_chest));
         changed = true;
     }
 

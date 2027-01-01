@@ -63,6 +63,7 @@ mod skill_grid;
 mod socket_panel;
 mod sprite;
 mod status;
+mod story;
 mod strings;
 
 const WINDOW_TITLE: &str = "forager-rs";

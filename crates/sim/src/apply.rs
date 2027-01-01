@@ -1,6 +1,7 @@
 //! Items used on what is pointed at, and what using things that stand about does.
 //! Amounts are those of Forager 4.1.9.
 
+use crate::story::feat;
 use glam::{Vec2, vec2};
 
 use crate::gather::{Change, pointed};
@@ -252,6 +253,7 @@ impl World {
         match number {
             BOTTLED_RAINBOW => {
                 self.maintain(target, |upkeep| upkeep.rainbow = RAINBOW_TICKS);
+                self.feat_done(feat::RAINBOW);
             }
             REMOVER => {
                 self.maintain(target, |upkeep| {

@@ -10,6 +10,7 @@ use macroquad::prelude::*;
 use self::controls::Hands;
 use self::overlays::{draw_death, draw_fps, draw_jobs};
 use self::screens::{Screens, sight};
+use self::story::end_screen;
 use crate::audio::ui;
 use crate::camera::{self, Camera};
 use crate::combat::Combat;
@@ -37,12 +38,14 @@ use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
 use crate::skill_grid::SkillGrid;
 use crate::status::Status;
+use crate::story::{FeatList, StoryUi};
 use crate::{Shell, hear};
 
 pub mod screens;
 
 mod controls;
 mod overlays;
+mod story;
 
 const SPIRIT_ORB: &str = "Forager.spiritorb";
 /// Seconds from a press on the game over screen until it leaves.
@@ -98,6 +101,13 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
     };
     let mut hands = Hands::default();
     let mut popups = Popups::default();
+    let mut story = StoryUi::default();
+    let finished = session.world().clock().finished();
+
+    session.remember_feats(
+        shell.settings.config.total_feats.clamp(0.0, 255.0) as u8,
+        shell.settings.secrets.on(Secret::IAmNotAMonster),
+    );
 
     let mut ranges = Ranges::default();
     // The land sign pointed at, which the camera leans to.
@@ -223,6 +233,16 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         let now = get_time();
+        let told = session.take_told();
+
+        story.hear(told);
+
+        let total = f64::from(session.world().feats().total());
+
+        if total > shell.settings.config.total_feats {
+            shell.settings.config.total_feats = total;
+            shell.settings.keep();
+        }
 
         let numbers = shell.settings.secrets.on(Secret::DamageNumbers);
 
@@ -591,7 +611,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             );
         }
 
-        let left_by_end = false;
+        let mut left_by_end = false;
 
         if let Some(craft) = &mut screens.craft {
             by = craft.player;
@@ -620,6 +640,16 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             if !open.frame(&mut gui, &shell.strings, world, elapsed, &mut orders) {
                 screens.panel = None;
             }
+        }
+
+        let spoken = story.talk();
+
+        story.toasts(&mut gui, &shell.strings, elapsed);
+
+        if !finished && world.clock().finished() {
+            let done = end_screen(&mut gui, &shell.strings, world);
+
+            left_by_end = done;
         }
 
         if let Some(line) = session.status() {
@@ -651,6 +681,10 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         if left_by_end {
             break Left::ToMenu;
+        }
+
+        for (index, action) in spoken {
+            session.menu(index, action);
         }
 
         for order in orders {
@@ -692,6 +726,10 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                 Order::Close => screens.menu = None,
                 Order::Feats => {
                     screens.menu = None;
+                    screens.panel = Some(panels::Panel {
+                        screen: panels::Screen::Feats(FeatList::default()),
+                        player: by,
+                    });
                 }
             }
         }

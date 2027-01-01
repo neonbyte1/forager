@@ -1,7 +1,11 @@
 //! Hearts of each player: being hurt, rolling out of the way, dying and coming back.
 
+use crate::story::feat;
 use crate::{PlayerId, Sfx, Vec2, World};
 
+/// Ticks nothing can hurt a player after a blow.
+const DODGE_WORTH: f64 = 10.0;
+const DEATH_WORTH: f64 = 10.0;
 const SAFE_TICKS: u16 = 120;
 const ROLL_SAFE_TICKS: u16 = 18;
 const ROLL_REST_TICKS: u16 = 48;
@@ -100,6 +104,12 @@ impl World {
         let hp = fighter.hp;
 
         if dodgeable && dodge > 0 && self.rng.between(0.0, 100.0) <= dodge as f32 {
+            self.feat_add(feat::DODGES, DODGE_WORTH);
+
+            if hearts >= hp {
+                self.feat_done(feat::CLOSE_CALL);
+            }
+
             self.sound(Sfx::Dodge);
 
             return false;
@@ -109,6 +119,7 @@ impl World {
             player.fighter.safe = SAFE_TICKS;
         }
 
+        self.scar();
         self.sound(Sfx::Hurt);
 
         let left = hp.saturating_sub(hearts);
@@ -164,6 +175,7 @@ impl World {
         }
 
         self.arena.deaths = self.arena.deaths.saturating_add(1);
+        self.feat_add(feat::DEATHS, DEATH_WORTH);
 
         // A lone player's game is over for as long as `objGameOver` stays.
         let out = if self.players.len() == 1 {

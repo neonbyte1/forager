@@ -104,6 +104,7 @@ pub struct Character {
 
 /// The kinds of game, as `GameMode` numbers them.
 const CLASSIC: u8 = 0;
+const SPEED_RUN: u8 = 2;
 const SINGLE_ISLAND: u8 = 1;
 const HARD: u8 = 3;
 
@@ -130,6 +131,10 @@ impl Character {
 
     pub const fn is_classic(&self) -> bool {
         self.mode == CLASSIC
+    }
+
+    pub const fn is_speed_run(&self) -> bool {
+        self.mode == SPEED_RUN
     }
 
     pub const fn is_single_island(&self) -> bool {

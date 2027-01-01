@@ -1,6 +1,7 @@
 //! The blood altar, which trades a heart for one of two boons, and the slime portal.
 //! Amounts are those of Forager 4.1.9.
 
+use crate::story::feat;
 use glam::Vec2;
 
 use crate::Sfx;
@@ -122,6 +123,7 @@ impl World {
 
         self.maintain(altar, |upkeep| upkeep.offer = None);
         self.sound(Sfx::BloodSacrifice);
+        self.feat_done(feat::OCCULT);
         self.bestow(boon, at);
         self.request_save();
 

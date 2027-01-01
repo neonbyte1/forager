@@ -58,6 +58,11 @@ pub enum Hit {
     Solved,
 }
 
+/// Something that happened that one of this machine's players is to be shown.
+pub enum Told {
+    Feat(u8),
+}
+
 /// A player as it should be drawn.
 pub struct Shown {
     pub position: Vec2,
@@ -112,6 +117,7 @@ pub struct Session {
     role: Role,
     /// Objects hit since they were last asked for.
     hits: Vec<Hit>,
+    told: Vec<Told>,
     /// A box or trivia holds the only player, which stops the world.
     frozen: bool,
     /// What is to be heard and was not asked for yet.
@@ -164,6 +170,7 @@ impl Session {
         Ok(Self {
             role,
             hits: Vec::new(),
+            told: Vec::new(),
             frozen: false,
             sounds: Vec::new(),
             store,
@@ -213,6 +220,17 @@ impl Session {
 
     pub fn take_hits(&mut self) -> Vec<Hit> {
         std::mem::take(&mut self.hits)
+    }
+
+    pub fn take_told(&mut self) -> Vec<Told> {
+        std::mem::take(&mut self.told)
+    }
+
+    /// Takes over what the config and secret settings know of feats.
+    pub fn remember_feats(&mut self, most_ever: u8, not_a_monster: bool) {
+        if let Role::Owner { server, .. } = &mut self.role {
+            server.world_mut().remember_feats(most_ever, not_a_monster);
+        }
     }
 
     pub fn take_sounds(&mut self) -> Vec<Sfx> {
@@ -565,6 +583,7 @@ impl Session {
                 let sounds = server.take_sounds();
 
                 self.hits.extend(changes.iter().filter_map(hit));
+                self.told.extend(changes.iter().filter_map(told));
 
                 if let Some(hosting) = hosting {
                     hosting.send_changes(server, &changes);
@@ -633,6 +652,7 @@ impl Session {
                         ServerMessage::Changes(changes) => {
                             for change in changes.into_iter().filter_map(WireChange::into_change) {
                                 self.hits.extend(hit(&change));
+                                self.told.extend(told(&change));
                                 prediction.apply(change);
                             }
 
@@ -796,6 +816,14 @@ fn owner(world: World, spawns: &[Vec2], hosting: Option<Hosting>) -> Role {
 /// and starts exactly there, or saving would move them every time.
 fn local_spawns(start: Vec2) -> [Vec2; 2] {
     [start, start + SECOND_PLAYER_OFFSET]
+}
+
+/// What a change has to show the local player `index` finds.
+fn told(change: &Change) -> Option<Told> {
+    match change {
+        &Change::Feat(id) => Some(Told::Feat(id)),
+        _ => None,
+    }
 }
 
 /// The object a change says was hit.
