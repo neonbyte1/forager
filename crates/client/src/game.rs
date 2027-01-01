@@ -25,6 +25,7 @@ use crate::interact::VAULT;
 use crate::living;
 use crate::machines::Machines;
 use crate::marks::{Looks, Marks};
+use crate::player_menu::Order;
 use crate::scenery::Scenery;
 use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
@@ -102,11 +103,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             screens.owner(),
             screens.wants_cursor(),
         );
-
-        if hands.act(&mut session, &mut screens) {
-            break Left::ToMenu;
-        }
-
+        hands.act(&mut session, &mut screens);
         hands.watch_mouse();
 
         let mouse = (hands.mouse_aims && !screens.pointing()).then(|| lens.in_world(gui::mouse()));
@@ -175,7 +172,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         combat.mourn(session.world().enemies(), &mut effects, now);
         hud.update(
             session.world(),
-            screens.craft.is_some(),
+            screens.menu.is_some(),
             shell.settings.config.text(option::TOAST),
             elapsed,
         );
@@ -381,12 +378,20 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         draw_jobs(&mut gui, &shell.strings, map, shaken);
 
+        let mut orders = Vec::new();
+        // Who the orders of this frame come from.
+        let mut by = 0;
+
         let own = players.iter().find(|player| player.local);
         let hp = own.map_or(world.vitals().hp, |own| own.hp);
+        let preview = screens
+            .menu
+            .as_ref()
+            .and_then(|menu| menu.energy_preview(world));
 
         shell.settings.flag(option::FLASH);
 
-        hud.draw(&mut gui, &shell.strings, world, hp, None);
+        hud.draw(&mut gui, &shell.strings, world, hp, preview);
 
         if let Some(second) = players.iter().filter(|player| player.local).nth(1) {
             draw_hearts(
@@ -411,13 +416,31 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             draw_death(&mut gui, &shell.strings, world, fall);
         }
 
+        if let Some(menu) = &mut screens.menu {
+            by = menu.player;
+            menu.frame(
+                &mut gui,
+                &shell.strings,
+                world,
+                indoors,
+                elapsed,
+                &mut orders,
+            );
+        }
+
         let left_by_end = false;
 
-        // What the crafting panel asked for, and whose it was.
-        let mut ordered = None;
-
         if let Some(craft) = &mut screens.craft {
-            ordered = craft.input(world).map(|order| (craft.player, order));
+            by = craft.player;
+
+            if let Some(order) = craft.input(world) {
+                orders.push(Order::Craft {
+                    station: order.station,
+                    item: order.item,
+                    amount: Some(order.amount),
+                });
+            }
+
             craft.draw(world, &font, &mut icons, gui.assets);
         }
 
@@ -452,10 +475,20 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             break Left::ToMenu;
         }
 
-        if let Some((by, order)) = ordered {
-            session.order(by, order.station, order.item, Some(order.amount));
-            // The menu closes with an order, as the original's does.
-            screens.craft = None;
+        for order in orders {
+            match order {
+                Order::Menu(action) => session.menu(by, action),
+                Order::Craft {
+                    station,
+                    item,
+                    amount,
+                } => {
+                    session.order(by, station, item, amount);
+                    // The menu closes with an order, as the original's does.
+                    screens.craft = None;
+                }
+                Order::Close => screens.menu = None,
+            }
         }
 
         next_frame().await;

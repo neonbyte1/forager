@@ -7,8 +7,8 @@ use anyhow::{Result, anyhow, bail};
 use forager_assets::Assets;
 use forager_net::{Identity, Link, Reach};
 use forager_protocol::{
-    ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange, WorldData,
-    heard,
+    ClientMessage, GameId, MenuAction, PlayerState, Refusal, ServerMessage, VERSION, WireChange,
+    WorldData, heard,
 };
 use forager_server::{
     Hosting, MAX_GUESTS, Server, Slot, Store, add_rooms, drop_box, enemy_silhouettes, frame_counts,
@@ -406,6 +406,18 @@ impl Session {
                 }
             }
             Role::Guest { link, .. } => link.send(&ClientMessage::ChooseBoon { shrine, boon }),
+        }
+    }
+
+    /// Does what a menu of the local player `index` asks for.
+    pub fn menu(&mut self, index: usize, action: MenuAction) {
+        match &mut self.role {
+            Role::Owner { server, local, .. } => {
+                if let Some(&id) = local.get(index) {
+                    server.menu(id, &action);
+                }
+            }
+            Role::Guest { link, .. } => link.send(&ClientMessage::Menu(action)),
         }
     }
 

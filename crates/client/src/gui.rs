@@ -11,6 +11,8 @@ use crate::input::Route;
 
 pub use self::text::{Align, Face};
 
+use crate::input::{self};
+
 use self::text::Fonts;
 use crate::sprite::texture;
 
@@ -51,6 +53,7 @@ pub fn size() -> Vec2 {
 pub struct Pointer {
     pub at: Vec2,
     pub pressed: bool,
+    pub down: bool,
     /// What it is on.
     pub focus: Option<Rect>,
 }
@@ -101,6 +104,13 @@ pub fn clicked() -> bool {
         || is_mouse_button_pressed(MouseButton::Left),
         |held| held.pressed,
     )
+}
+
+/// Whether the button is held.
+pub fn holding() -> bool {
+    POINTER
+        .get()
+        .map_or_else(|| is_mouse_button_down(MouseButton::Left), |held| held.down)
 }
 
 /// Whether the pointer is on `area`, which a pad's cursor can thereby reach.
@@ -272,6 +282,13 @@ impl<'a> Gui<'a> {
         }
     }
 
+    /// The picture of what does `action` for whoever has the open screen.
+    pub fn prompt(&mut self, action: usize, at: Vec2, scale: f32, tint: Color) {
+        let (sprite, frame) = input::prompt(action);
+
+        self.sprite(sprite, frame, at, scale, tint);
+    }
+
     /// The frame around what a pad's cursor is on.
     pub fn focus_frame(&mut self) {
         if let Some(area) = pointer().and_then(|held| held.focus) {
@@ -363,5 +380,22 @@ impl<'a> Gui<'a> {
 
     pub fn width(&self, face: Face, text: &str, scale: f32) -> f32 {
         self.fonts.width(face, text) * scale
+    }
+
+    /// The text with lines broken so that each fits `width` units.
+    pub fn wrap(&self, face: Face, text: &str, scale: f32, width: f32) -> String {
+        self.fonts.wrap(face, text, width / scale)
+    }
+
+    /// Text centred on `at`, shrunk until it is no wider than `width`.
+    pub fn fitted(&self, face: Face, text: &str, at: Vec2, scale: f32, width: f32, color: Color) {
+        let mut scale = scale;
+
+        // The same steps as the original's layout takes.
+        while self.width(face, text, scale) > width && scale > 0.05 {
+            scale *= 0.9;
+        }
+
+        self.text(face, text, at, scale, Align::Centre, color);
     }
 }

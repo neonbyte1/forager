@@ -54,6 +54,24 @@ const MORE_KEYS: [(i32, KeyCode); 5] = [
     (-163, KeyCode::RightControl),
 ];
 
+/// `global.v5da`: what can be bound, in the order of the keyboard glyphs' frames.
+#[rustfmt::skip]
+pub const BINDABLE_KEYS: [i32; 89] = [
+    48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 121, 122, 123, 65, 164, 40, 37, 39, 38, 106,
+    66, 8, 219, 221, 67, 20, 17, 68, 46, 69, 35, 13, 13, 27, 70, 112, 113, 114, 115, 116,
+    117, 118, 119, 120, 121, 122, 123, 71, 72, 36, 73, 45, 74, 75, 76, 77, 188, 190, 187, 78,
+    144, 79, 80, 34, 33, 187, 107, 81, 191, 222, 82, 83, 186, 16, 220, 32, 84, 9, 192, 85,
+    86, 87, 91, 88, 89, 90, 1, 3, 2,
+];
+/// `global.vdb`: the same for a pad, after nothing.
+pub const BINDABLE_PAD: [i32; 17] = [
+    0, 32781, 32784, 32782, 32783, 32779, 32780, 32769, 32770, 32771, 32772, 32773, 32774, 32775,
+    32776, 32777, 32778,
+];
+/// What a glyph of no key shows.
+const NO_KEY_FRAME: usize = 89;
+const NO_BUTTON_FRAME: usize = 17;
+
 const BUTTONS: [(i32, Button); 16] = [
     (32769, Button::South),
     (32770, Button::East),
@@ -107,4 +125,24 @@ pub fn mouse(code: i32) -> Option<MouseButton> {
     MOUSE
         .iter()
         .find_map(|&(held, button)| (held == code).then_some(button))
+}
+
+/// The frame of `sprGlyphsKeyboardNew` for a key or mouse code.
+pub fn key_frame(code: i32) -> usize {
+    BINDABLE_KEYS
+        .iter()
+        .position(|&held| held == code)
+        .unwrap_or(NO_KEY_FRAME)
+}
+
+/// The frame of the pad glyph sprites for a button or stick code.
+pub fn pad_frame(code: i32) -> usize {
+    if let Some(&(_, _, frames)) = AXES.iter().find(|&&(axis, ..)| axis == code.abs()) {
+        return frames[usize::from(code > 0)];
+    }
+
+    BINDABLE_PAD
+        .iter()
+        .position(|&held| held == code && code != 0)
+        .unwrap_or(NO_BUTTON_FRAME)
 }

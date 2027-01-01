@@ -80,6 +80,18 @@ impl Strings {
             self.line(&format!("itemName{}", item.number))
         })
     }
+
+    pub fn item_description(&self, item: &str) -> &str {
+        registry::item_of(item).map_or("", |item| {
+            let gear = self.get(&format!("gearDesc{}", item.number));
+
+            if gear.is_empty() {
+                self.get(&format!("itemDescription{}", item.number))
+            } else {
+                gear
+            }
+        })
+    }
 }
 
 /// The first four characters of the number of thousands, millions and so on, with

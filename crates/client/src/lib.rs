@@ -46,6 +46,7 @@ mod machines;
 mod marks;
 mod menu;
 mod menu_view;
+mod player_menu;
 mod scenery;
 mod session;
 mod settings;

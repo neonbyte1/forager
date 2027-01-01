@@ -27,6 +27,7 @@ const STICK_THRESHOLD: f32 = 0.25;
 const REPEAT_TICKS: f32 = 10.0;
 const TICKS_PER_SECOND: f32 = 60.0;
 const PLAYERS: usize = 2;
+const KEY_GLYPHS: &str = "sprGlyphsKeyboardNew";
 const DIRECTIONS: [(usize, Vec2); 4] = [
     (action::UP, Vec2::new(0.0, -1.0)),
     (action::RIGHT, Vec2::new(1.0, 0.0)),
@@ -87,6 +88,19 @@ struct Frame {
     owner: usize,
     /// The bindings and glyphs of the owner's device.
     prompts: Option<(Bindings, &'static str)>,
+}
+
+/// The sprite and frame showing what does `action` for whoever has the open screen.
+pub fn prompt(action: usize) -> (&'static str, usize) {
+    FRAME.with_borrow(|frame| {
+        let pad = frame.players[frame.owner].pad;
+
+        match &frame.prompts {
+            Some((bindings, sprite)) if pad => (*sprite, codes::pad_frame(bindings[action][0])),
+            Some((bindings, _)) => (KEY_GLYPHS, codes::key_frame(bindings[action][0])),
+            None => (KEY_GLYPHS, codes::key_frame(0)),
+        }
+    })
 }
 
 /// `Glyph`: the sprite of the option's make of pad.
@@ -378,6 +392,7 @@ impl Input {
         gui::set_pointer(Some(Pointer {
             at: self.cursor,
             pressed: owner.pressed(action::INTERACT),
+            down: owner.down(action::INTERACT),
             focus: spots
                 .iter()
                 .copied()

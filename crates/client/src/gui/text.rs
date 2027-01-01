@@ -251,6 +251,39 @@ impl Fonts {
             .fold(0.0, f32::max)
     }
 
+    pub fn wrap(&self, face: Face, text: &str, width: f32) -> String {
+        let space = match self.bitmap(face, text) {
+            Some(bitmap) => bitmap.advance(' '),
+            None => self.face(face).space,
+        };
+        let mut wrapped = String::with_capacity(text.len());
+
+        for (number, paragraph) in text.split('\n').enumerate() {
+            if number > 0 {
+                wrapped.push('\n');
+            }
+
+            let mut used = 0.0;
+
+            for word in paragraph.split(' ') {
+                let length = self.line_width(face, word);
+
+                if used > 0.0 && used + space + length > width {
+                    wrapped.push('\n');
+                    used = 0.0;
+                } else if used > 0.0 {
+                    wrapped.push(' ');
+                    used += space;
+                }
+
+                wrapped.push_str(word);
+                used += length;
+            }
+        }
+
+        wrapped
+    }
+
     /// `at` is the middle of the text's height; `align` says what of its width.
     /// `turn` turns a sprite font's letters about `at`, in radians clockwise.
     pub fn draw(

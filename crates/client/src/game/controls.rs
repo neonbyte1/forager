@@ -103,10 +103,8 @@ fn hotbar(session: &mut Session) {
 }
 
 impl Hands {
-    /// What happens at once: screens, using things, droids, the hotbar and rolls.
-    /// `true` if the game is to be left.
-    pub fn act(&mut self, session: &mut Session, screens: &mut Screens) -> bool {
-        let mut leaves = false;
+    /// What happens at once: menus, using things, droids, the hotbar and rolls.
+    pub fn act(&mut self, session: &mut Session, screens: &mut Screens) {
         let local = session.local_players();
         let shown = session.players();
         let drawing = |index: usize| {
@@ -122,9 +120,15 @@ impl Hands {
             let drawn = drawing(index);
             let right = index == 0 && !controls.pad && is_mouse_button_pressed(MouseButton::Right);
 
-            // Only the first player leaves the game.
-            if controls.pressed(action::MENU) && screens.escape() && index == 0 {
-                leaves = true;
+            if controls.pressed(action::MENU) {
+                // The second player's key opens and shuts their own menu.
+                let own = screens.menu.as_ref().is_some_and(|menu| menu.player == 1);
+
+                if index == 1 && own {
+                    screens.menu = None;
+                } else if index == 0 || screens.menu.is_none() {
+                    screens.escape(index);
+                }
             }
 
             // The right button and `B` let go of a drawn bow.
@@ -158,7 +162,7 @@ impl Hands {
         }
 
         if screens.pointing() || screens.showing {
-            return leaves;
+            return;
         }
 
         hotbar(session);
@@ -179,8 +183,6 @@ impl Hands {
                 session.roll(index, flicked);
             }
         }
-
-        leaves
     }
 
     /// The commands of the local players. `mouse` is where the first player points,

@@ -1,0 +1,228 @@
+//! The player menu of Forager 4.1.9 and its tabs: gear, items, build, buying land
+//! and the way to the settings.
+
+use forager_protocol::MenuAction;
+use forager_sim::World;
+use macroquad::prelude::*;
+
+use crate::gui::{self, Align, Face, Gui, faded};
+use crate::hud::{CHALK, elastic, wave};
+use crate::input::{self, action};
+use crate::lui;
+use crate::strings::Strings;
+
+mod items;
+
+const WINDOW_SPRITE: &str = "sprMenuTabWindow";
+const ICONS_SPRITE: &str = "sprMenuTabIcons";
+const ARROW_SPRITE: &str = "sprArrow";
+/// `global.Scale`.
+const SCALE: f32 = 2.0;
+const TAB_STEP: f32 = 46.0 * SCALE;
+/// Ticks the tabs take to grow as the menu opens.
+const OPENING: f32 = 45.0;
+const TICKS_PER_SECOND: f32 = 60.0;
+const FADING: f32 = 0.1;
+const DIMMING: f32 = 0.05;
+const NOT_CHOSEN: Color = Color::from_rgba(128, 128, 128, 128);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Items,
+}
+
+impl Tab {
+    /// The picture of the tab and its name's key.
+    const fn look(self) -> (usize, &'static str) {
+        match self {
+            Self::Items => (1, "uiItems"),
+        }
+    }
+}
+
+/// What a menu asks of the game.
+pub enum Order {
+    Menu(MenuAction),
+    /// Craft at a station.
+    Craft {
+        station: u32,
+        item: &'static str,
+        amount: Option<u32>,
+    },
+    Close,
+}
+
+/// The tabs there are and where each stands.
+fn layout(indoors: bool) -> Vec<(Tab, f32)> {
+    let size = gui::size();
+    let first = size.x * 0.5 - TAB_STEP * 2.0;
+    let place = |slot: f32| first + TAB_STEP * slot;
+
+    let shift = if indoors { 95.0 } else { 45.0 };
+
+    (0..)
+        .zip([Tab::Items])
+        .map(|(slot, tab)| (tab, place(slot as f32) + shift))
+        .collect()
+}
+
+pub struct PlayerMenu {
+    pub tab: Tab,
+    /// Which local player opened it.
+    pub player: usize,
+    /// Ticks it has been open.
+    age: f32,
+    alpha: f32,
+    dim: f32,
+    pub items: items::Items,
+}
+
+impl PlayerMenu {
+    /// Opens on the items, as the original does.
+    pub fn open(player: usize) -> Self {
+        Self {
+            tab: Tab::Items,
+            player,
+            age: 0.0,
+            alpha: 0.0,
+            dim: 0.0,
+            items: items::Items::default(),
+        }
+    }
+
+    /// Esc: closes what is open in front, else the menu. `true` if nothing is left.
+    pub fn back(&mut self) -> bool {
+        !match self.tab {
+            Tab::Items => self.items.back(),
+        }
+    }
+
+    /// The energy of the item looked at, which the energy bar previews.
+    pub fn energy_preview(&self, world: &World) -> Option<f32> {
+        (self.tab == Tab::Items)
+            .then(|| self.items.energy(world))
+            .flatten()
+    }
+
+    /// Draws the menu and takes its input.
+    pub fn frame(
+        &mut self,
+        gui: &mut Gui<'_>,
+        strings: &Strings,
+        world: &World,
+        indoors: bool,
+        elapsed: f32,
+        orders: &mut Vec<Order>,
+    ) {
+        let ticks = elapsed * TICKS_PER_SECOND;
+        let dimmed = !matches!(self.tab, Tab::Items);
+
+        self.age += ticks;
+        self.alpha = (self.alpha + FADING * ticks).min(1.0);
+        self.dim = if dimmed {
+            (self.dim + DIMMING * ticks).min(self.alpha / 1.5)
+        } else {
+            (self.dim - DIMMING * ticks).max(0.0)
+        };
+
+        gui.rect(lui::screen(), faded(BLACK, self.dim));
+
+        let tabs = layout(indoors);
+
+        if !tabs.iter().any(|&(tab, _)| tab == self.tab) {
+            self.tab = Tab::Items;
+        }
+
+        // The original draws what a tab holds over the tabs.
+        self.tabs(gui, strings, &tabs);
+
+        match self.tab {
+            Tab::Items => self.items.frame(gui, strings, world, elapsed, orders),
+        }
+    }
+
+    fn tabs(&mut self, gui: &mut Gui<'_>, strings: &Strings, tabs: &[(Tab, f32)]) {
+        let size = gui::size();
+        let now = get_time();
+        let grown = elastic(SCALE * 0.5, SCALE, self.age, OPENING);
+        let tint = faded(WHITE, self.alpha);
+        let y = 30.0 * SCALE * self.alpha;
+        let frame = match tabs.len() {
+            5 => 0,
+            4 => 1,
+            _ => 2,
+        };
+
+        gui.sprite(WINDOW_SPRITE, frame, vec2(size.x * 0.5, y), grown, tint);
+
+        let swing = wave(0.0, SCALE * 4.0, 1.0, now);
+        let narrowed = if tabs.len() == 3 { 100.0 } else { 0.0 };
+
+        for (side, turns) in [(1.0, action::AFTER), (-1.0, action::BEFORE)] {
+            let across = |reach: f32| size.x * 0.5 + side * (SCALE * reach - narrowed + swing);
+
+            gui.prompt(turns, vec2(across(140.0), y), SCALE / 4.0, tint);
+            gui.sprite_ext(
+                ARROW_SPRITE,
+                0,
+                vec2(across(150.0), 40.0 * SCALE * self.alpha),
+                vec2(side, 1.0) * SCALE * 0.5,
+                0.0,
+                tint,
+            );
+        }
+
+        for &(tab, x) in tabs {
+            let (picture, key) = tab.look();
+            let chosen = tab == self.tab;
+            let area = Rect::new(x - 32.0, y - 32.0, 64.0, 64.0);
+            let hover = gui::hovering(area);
+            let scale =
+                grown + if hover { 0.4 } else { 0.0 } - if chosen { 0.0 } else { SCALE / 4.0 };
+            let tint = if chosen {
+                tint
+            } else {
+                faded(NOT_CHOSEN, self.alpha)
+            };
+
+            gui.sprite(ICONS_SPRITE, picture, vec2(x, y), scale, tint);
+
+            if chosen || hover {
+                let alpha = if chosen { 1.0 } else { 0.75 };
+                let size = grown * 0.65 + if hover { 0.2 } else { 0.0 };
+
+                gui.text(
+                    Face::Plain,
+                    &strings.get(key).replace('\n', " "),
+                    vec2(x + SCALE * 6.0, y + 24.0 * SCALE),
+                    size,
+                    Align::Centre,
+                    faded(CHALK, self.alpha * alpha),
+                );
+            }
+
+            if hover && gui::clicked() {
+                self.choose(tab);
+            }
+        }
+
+        let controls = input::menu();
+        let turn =
+            i8::from(controls.pressed(action::AFTER)) - i8::from(controls.pressed(action::BEFORE));
+
+        if turn != 0
+            && let Some(at) = tabs.iter().position(|&(tab, _)| tab == self.tab)
+        {
+            let next = (at + tabs.len()).saturating_add_signed(turn.into()) % tabs.len();
+
+            self.choose(tabs[next].0);
+        }
+    }
+
+    fn choose(&mut self, tab: Tab) {
+        if tab != self.tab {
+            self.tab = tab;
+            self.items = items::Items::default();
+        }
+    }
+}
