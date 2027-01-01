@@ -1,7 +1,106 @@
 //! People, feats, cosmetics and the museum, on the wire.
 
-use forager_sim::{FEATS, Feats, World};
+use forager_sim::{FEATS, Feats, Line, Person, PlayerId, Speech, World};
 use serde::{Deserialize, Serialize};
+
+/// Far above the longest name of a quest or state.
+const MAX_NAME: usize = 64;
+/// Far above the longest line of a box.
+const MAX_LINE: usize = 256;
+/// Far above the lines of any speech.
+const MAX_LINES: usize = 16;
+/// Far above the number of people and bookcases in a world.
+pub(crate) const MAX_PEOPLE: usize = 1024;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PersonData {
+    quest: Option<String>,
+    state: Option<String>,
+    spoken: bool,
+    requirement: Option<(u16, u32)>,
+    round: u8,
+    listener: Option<u32>,
+}
+
+impl From<&Person> for PersonData {
+    fn from(person: &Person) -> Self {
+        Self {
+            quest: person.quest.clone(),
+            state: person.state.clone(),
+            spoken: person.spoken,
+            requirement: person.requirement,
+            round: person.round,
+            listener: person.listener.map(PlayerId::number),
+        }
+    }
+}
+
+impl PersonData {
+    /// `None` if a name is longer than any the game has.
+    pub fn into_person(self) -> Option<Person> {
+        let short = |name: &Option<String>| name.as_ref().is_none_or(|name| name.len() <= MAX_NAME);
+
+        (short(&self.quest) && short(&self.state)).then(|| Person {
+            quest: self.quest,
+            state: self.state,
+            spoken: self.spoken,
+            requirement: self.requirement,
+            round: self.round,
+            listener: self.listener.map(PlayerId::from_number),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SpeechData {
+    to: u32,
+    speaker: Option<u32>,
+    /// Keys of the game's texts, or the words themselves if the flag says so.
+    lines: Vec<(bool, String)>,
+    question: Option<u8>,
+}
+
+impl From<&Speech> for SpeechData {
+    fn from(speech: &Speech) -> Self {
+        Self {
+            to: speech.to.number(),
+            speaker: speech.speaker,
+            lines: speech
+                .lines
+                .iter()
+                .map(|line| match line {
+                    Line::Key(key) => (false, key.clone()),
+                    Line::Text(text) => (true, text.clone()),
+                })
+                .collect(),
+            question: speech.question,
+        }
+    }
+}
+
+impl SpeechData {
+    pub fn into_speech(self) -> Option<Speech> {
+        let sound = self.lines.len() <= MAX_LINES
+            && self.lines.iter().all(|(_, line)| line.len() <= MAX_LINE);
+
+        sound.then(|| Speech {
+            to: PlayerId::from_number(self.to),
+            speaker: self.speaker,
+            lines: self
+                .lines
+                .into_iter()
+                .map(|(words, line)| {
+                    if words {
+                        Line::Text(line)
+                    } else {
+                        Line::Key(line)
+                    }
+                })
+                .collect(),
+            question: self.question,
+        })
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FeatsData {
@@ -40,18 +139,31 @@ impl FeatsData {
 /// All of it, for a guest who joins.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct StoryData {
+    people: Vec<(u32, PersonData)>,
     feats: FeatsData,
 }
 
 impl StoryData {
     pub(crate) fn of(world: &World) -> Self {
         Self {
+            people: world
+                .people()
+                .map(|(id, person)| (id, person.into()))
+                .collect(),
             feats: world.feats().into(),
         }
     }
 
     /// `None` if the values make no sense.
     pub(crate) fn tell(self, world: &mut World) -> Option<()> {
+        if self.people.len() > MAX_PEOPLE {
+            return None;
+        }
+
+        for (id, person) in self.people {
+            world.set_person(id, person.into_person()?);
+        }
+
         world.set_feats(self.feats.into_feats()?);
 
         Some(())

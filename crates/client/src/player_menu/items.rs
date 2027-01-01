@@ -212,10 +212,15 @@ impl Items {
             self.dragged = Some((place, mouse));
         }
 
-        if let Some((from, _)) = self.dragged {
+        if let Some((from, at)) = self.dragged {
+            let moved = at.distance(mouse) > CELL * 0.25;
             let held = slots.get(from).and_then(Option::as_ref);
 
             if gui::holding() {
+                if moved && let Some((item, _)) = held {
+                    gui.item(item, mouse, SCALE, faded(WHITE, 0.75));
+                }
+
                 return;
             }
 

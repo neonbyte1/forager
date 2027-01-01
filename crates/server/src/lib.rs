@@ -142,6 +142,8 @@ impl Server {
                 world.play_slots(id, machine);
             }
             MenuAction::StopReel => world.stop_reel(id),
+            &MenuAction::Heard(speaker) => world.heard(id, speaker),
+            &MenuAction::Answer { speaker, choice } => world.answer(id, speaker, choice),
             &MenuAction::LockToolbar(lock) => world.lock_toolbar(lock),
             MenuAction::ToggleGear(category) => world.toggle_gear(category),
             &MenuAction::Pin(pin) => world.set_pin(pin.map(Into::into)),

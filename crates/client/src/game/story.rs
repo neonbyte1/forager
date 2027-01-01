@@ -1,14 +1,74 @@
 //! What the game's frame does for the story: people, fading things and the end of
 //! a timed run.
 
-use forager_sim::World;
+use forager_assets::Assets;
+use forager_sim::{Line, Object, PlayerId, Speech, World};
 use macroquad::prelude::*;
 
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::CHALK;
 use crate::input::{self, action};
 use crate::lui;
+use crate::scenery::Scenery;
+use crate::session::Told;
+use crate::story::StoryUi;
 use crate::strings::Strings;
+
+const DANCE_SPRITE: &str = "sprHopFrogDance";
+const PEOPLE_FRAMES_PER_SECOND: f64 = 15.0;
+
+/// `dialoguePlayer9`, said at a machine one cannot pay.
+pub fn poor(player: usize) -> Told {
+    Told::Speech(
+        player,
+        Speech {
+            to: PlayerId::from_number(0),
+            speaker: None,
+            lines: vec![Line::Key("dialoguePlayer9".to_owned())],
+            question: None,
+        },
+    )
+}
+
+/// People, whoever they face, and whatever fades. `true` if that was it.
+pub fn draw_person(
+    scenery: &mut Scenery,
+    assets: &mut Assets,
+    (object, alpha, dancing): (&Object, f32, bool),
+    story: &StoryUi,
+    (shift, view, scale, now): (Vec2, Rect, f32, f64),
+) -> bool {
+    let person = World::npc_of(object).is_some();
+
+    let mut shown = object.clone();
+
+    if dancing {
+        shown.sprite = Some(DANCE_SPRITE.to_owned());
+    }
+
+    if shown.sprite.is_some() {
+        scenery.require(assets, &shown);
+    }
+
+    let Some(animation) = scenery.animation(&shown) else {
+        return false;
+    };
+    let frame = if person {
+        (now * PEOPLE_FRAMES_PER_SECOND) as usize
+    } else {
+        shown.frame.into()
+    };
+
+    animation.draw(
+        frame,
+        shown.position + shift - view.point(),
+        scale,
+        story.looks.turned(object.id),
+        faded(WHITE, alpha),
+    );
+
+    true
+}
 
 /// `objLeaderboardDisplay`: the run of a timed mode is over. Without Steam there
 /// is no list to show. `true` once left.

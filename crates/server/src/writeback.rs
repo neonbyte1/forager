@@ -380,6 +380,7 @@ fn objects(
             changed |= automation::position(original, &mut record, object);
             changed |= automation::upkeep(original, &mut record, object);
             changed |= automation::market(original, &mut record, object, world);
+            changed |= story::record(original, &mut record, object, world);
             changed |= station(original, &mut record, object)?;
             changed |= structure(original, &mut record, object);
             changed |= switch(original, &mut record, object);

@@ -1,11 +1,71 @@
 //! Writes the story back: people and traders into their records, and what is global.
 
 use forager_save::{Field, SaveFile, Value};
-use forager_sim::World;
+use forager_sim::{HOP_FROG, Object, Person, World};
 
-use super::replace;
-use crate::slot::story::{FEATS_COMPLETED, FEATS_PROGRESS, FEATS_UNLOCKED, PLAYTIME, saga};
+use super::{field_mut, replace};
+use crate::slot::story::{
+    FEATS_COMPLETED, FEATS_PROGRESS, FEATS_UNLOCKED, NOBODY, PLAYTIME, QUEST, REQUIREMENT, SPOKEN,
+    STATE, person, saga,
+};
 use crate::slot::{GLOBALS, SlotError};
+
+/// How a person's fields are written.
+pub(super) fn fields(name: &str, person: &Person) -> [(&'static str, Value); 4] {
+    let text = |value: &Option<String>| {
+        Value::Text(value.as_deref().unwrap_or(NOBODY).as_bytes().to_vec())
+    };
+    let quest = if name == HOP_FROG {
+        Value::U8(person.round)
+    } else {
+        text(&person.quest)
+    };
+    let requirement = person.requirement.map_or_else(Vec::new, |(item, count)| {
+        vec![Value::U32(item.into()), Value::U32(count)]
+    });
+
+    [
+        (QUEST, quest),
+        (SPOKEN, Value::Bool(u8::from(person.spoken))),
+        (STATE, text(&person.state)),
+        (
+            REQUIREMENT,
+            Value::Array {
+                kind: Value::U32(0).kind(),
+                items: requirement,
+            },
+        ),
+    ]
+}
+
+/// Updates what a person's or trader's record says, if the world has it otherwise.
+pub(super) fn record(
+    original: &SaveFile,
+    record: &mut [Field],
+    object: &Object,
+    world: &World,
+) -> bool {
+    let mut changed = false;
+
+    if let Some(before) = person(original, record, &object.name)
+        && let Some(mut now) = world.person(object)
+    {
+        now.listener = None;
+
+        if before != now {
+            for (name, value) in fields(&object.name, &now) {
+                if let Some(target) = field_mut(original, record, name)
+                    && *target != value
+                {
+                    *target = value;
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    changed
+}
 
 /// Feats, cosmetics, bundles and the rest of the story's globals, where they differ.
 pub(super) fn globals(

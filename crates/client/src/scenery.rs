@@ -242,6 +242,16 @@ impl Scenery {
         );
     }
 
+    /// Loads the sprite of an object that took one the map did not have at first.
+    pub fn require(&mut self, assets: &mut Assets, object: &Object) {
+        if let Some(name) = &object.sprite
+            && !self.sprites.contains_key(name)
+            && let Ok(animation) = Animation::load(assets, name)
+        {
+            self.sprites.insert(name.clone(), animation);
+        }
+    }
+
     /// A loaded sprite by its name.
     pub fn sprite(&self, name: &str) -> Option<&Animation> {
         self.sprites.get(name)

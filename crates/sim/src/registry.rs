@@ -11,6 +11,7 @@ pub use self::spawns::{Cap, Cond, Spawn, Term};
 mod content;
 mod gear;
 mod items;
+mod npcs;
 mod skills;
 mod spawns;
 mod structures;
@@ -286,6 +287,25 @@ pub fn skills() -> &'static [Skill] {
 
 pub fn spawns() -> &'static [Spawn] {
     &spawns::SPAWNS
+}
+
+/// Everyone who has something to say.
+pub fn npcs() -> &'static [Npc] {
+    npcs::NPCS
+}
+
+pub fn npc(object: &str) -> Option<&'static Npc> {
+    npcs::NPCS.iter().find(|npc| npc.object == object)
+}
+
+/// The keys' numbers `HopFrog` opens his trivia with.
+pub fn trivia_opening() -> &'static [u16] {
+    npcs::TRIVIA_OPENING
+}
+
+/// Each round's question and his response to any answer.
+pub fn trivia_rounds() -> &'static [(u16, &'static [u16])] {
+    npcs::TRIVIA_ROUNDS
 }
 
 /// The item a save spells this way.

@@ -15,7 +15,8 @@ use forager_server::{
     furnish, player_body, player_middle, prototypes, world_of,
 };
 use forager_sim::{
-    Change, Command, Door, FighterState, Leniency, Object, Player, PlayerId, Sfx, Vec2, World, vec2,
+    Change, Command, Door, FighterState, Leniency, Object, Player, PlayerId, Sfx, Speech, Vec2,
+    World, vec2,
 };
 
 /// How far from the first local player the second appears.
@@ -60,6 +61,8 @@ pub enum Hit {
 
 /// Something that happened that one of this machine's players is to be shown.
 pub enum Told {
+    /// A dialogue box for the local player of this index.
+    Speech(usize, Speech),
     Feat(u8),
 }
 
@@ -224,6 +227,11 @@ impl Session {
 
     pub fn take_told(&mut self) -> Vec<Told> {
         std::mem::take(&mut self.told)
+    }
+
+    /// Stops the world while a lone player is held by what they are told.
+    pub fn set_frozen(&mut self, frozen: bool) {
+        self.frozen = frozen;
     }
 
     /// Takes over what the config and secret settings know of feats.
@@ -583,7 +591,9 @@ impl Session {
                 let sounds = server.take_sounds();
 
                 self.hits.extend(changes.iter().filter_map(hit));
-                self.told.extend(changes.iter().filter_map(told));
+                self.told.extend(changes.iter().filter_map(|change| {
+                    told(change, |player| local.iter().position(|&id| id == player))
+                }));
 
                 if let Some(hosting) = hosting {
                     hosting.send_changes(server, &changes);
@@ -652,7 +662,9 @@ impl Session {
                         ServerMessage::Changes(changes) => {
                             for change in changes.into_iter().filter_map(WireChange::into_change) {
                                 self.hits.extend(hit(&change));
-                                self.told.extend(told(&change));
+                                self.told.extend(told(&change, |player| {
+                                    (player.number() == *number).then_some(0)
+                                }));
                                 prediction.apply(change);
                             }
 
@@ -819,8 +831,9 @@ fn local_spawns(start: Vec2) -> [Vec2; 2] {
 }
 
 /// What a change has to show the local player `index` finds.
-fn told(change: &Change) -> Option<Told> {
+fn told(change: &Change, index: impl Fn(PlayerId) -> Option<usize>) -> Option<Told> {
     match change {
+        Change::Speech(speech) => Some(Told::Speech(index(speech.to)?, speech.clone())),
         &Change::Feat(id) => Some(Told::Feat(id)),
         _ => None,
     }

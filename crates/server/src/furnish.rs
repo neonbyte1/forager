@@ -157,6 +157,10 @@ pub(crate) fn stocked(slot: Slot) -> World {
     world.set_feats(saga.feats);
     world.set_playtime(saga.playtime);
 
+    for (id, person) in slot.people {
+        world.set_person(id, person);
+    }
+
     for (id, endured) in slot.bosses {
         world.set_boss_deaths(id, endured);
     }

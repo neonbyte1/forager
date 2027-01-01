@@ -2,9 +2,9 @@
 //! the story.
 
 use forager_save::{Field, SaveFile, Value};
-use forager_sim::Feats;
+use forager_sim::{Feats, HOP_FROG, Person, TRIVIA_LAST_ROUND, registry};
 
-use super::whole;
+use super::{string, whole};
 
 pub(crate) const FEATS_UNLOCKED: &str = "FeatsUnlocked";
 pub(crate) const FEATS_PROGRESS: &str = "FeatsProgress";
@@ -12,7 +12,13 @@ pub(crate) const FEATS_COMPLETED: &str = "FeatsCompleted";
 pub(crate) const SCROLL_TIMER: &str = "ScrollTimer";
 pub(crate) const HINTS: &str = "Hints";
 pub(crate) const PLAYTIME: &str = "Playtime";
+pub(crate) const QUEST: &str = "Quest";
+pub(crate) const STATE: &str = "State";
+pub(crate) const SPOKEN: &str = "HasSpoken";
+pub(crate) const REQUIREMENT: &str = "ItemRequirement";
 pub(crate) const DROPS_CHEST: &str = "DropsChest";
+/// What the save writes for no quest or state.
+pub(crate) const NOBODY: &str = "<noone>";
 
 /// The story's part of a save's globals.
 #[derive(Clone, Debug, Default)]
@@ -28,6 +34,10 @@ fn list<'a>(save: &SaveFile, fields: &'a [Field], name: &str) -> &'a [Value] {
         Some(Value::Array { items, .. }) => items,
         _ => &[],
     }
+}
+
+fn truth(save: &SaveFile, fields: &[Field], name: &str) -> bool {
+    matches!(save.value(fields, name), Some(Value::Bool(1..)))
 }
 
 fn set(save: &SaveFile, fields: &[Field], name: &str) -> Vec<u16> {
@@ -75,6 +85,43 @@ pub(crate) fn saga(game: &SaveFile, globals: &[Field]) -> Saga {
     }
 
     saga
+}
+
+/// What a person's record says, `None` for what is no person's.
+pub(crate) fn person(save: &SaveFile, record: &[Field], name: &str) -> Option<Person> {
+    registry::npc(name)?;
+
+    let text = |field| {
+        save.value(record, field)
+            .and_then(string)
+            .filter(|text| text != NOBODY)
+    };
+    let mut person = Person {
+        state: text(STATE),
+        spoken: truth(save, record, SPOKEN),
+        ..Person::default()
+    };
+
+    if name == HOP_FROG {
+        let round = save
+            .value(record, QUEST)
+            .and_then(whole)
+            .and_then(|round| u8::try_from(round).ok())
+            .unwrap_or(0);
+
+        // A game left during the trivia starts it over.
+        person.round = if round >= TRIVIA_LAST_ROUND { round } else { 0 };
+    } else {
+        person.quest = text(QUEST);
+    }
+
+    if let [item, count] = list(save, record, REQUIREMENT)
+        && let (Some(item), Some(count)) = (whole(item), whole(count))
+    {
+        person.requirement = u16::try_from(item).ok().zip(u32::try_from(count).ok());
+    }
+
+    Some(person)
 }
 
 #[cfg(test)]

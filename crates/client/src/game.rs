@@ -2,15 +2,15 @@ use anyhow::Result;
 use forager_assets::Assets;
 use forager_save::config::{Secret, option};
 use forager_sim::{
-    Drop, Enemy, GAME_OVER_LEAD, MARKET, Object, PICKAXE, SLOT_MACHINE, Sfx, TILE, Tool, dig_size,
-    offered, usable,
+    Drop, Enemy, GAME_OVER_LEAD, HOP_FROG, MARKET, Object, PICKAXE, SLOT_MACHINE, Sfx, TILE, Tool,
+    dig_size, offered, usable,
 };
 use macroquad::prelude::*;
 
 use self::controls::Hands;
 use self::overlays::{draw_death, draw_fps, draw_jobs};
 use self::screens::{Screens, sight};
-use self::story::end_screen;
+use self::story::{draw_person, end_screen, poor};
 use crate::audio::ui;
 use crate::camera::{self, Camera};
 use crate::combat::Combat;
@@ -47,6 +47,9 @@ mod controls;
 mod overlays;
 mod story;
 
+const TALKING_ZOOM: f32 = 0.15;
+const CLOSEST_TALK: f32 = 0.75;
+const FARTHEST_TALK: f32 = 1.0;
 const SPIRIT_ORB: &str = "Forager.spiritorb";
 /// Seconds from a press on the game over screen until it leaves.
 const GAME_OVER_SKIP: f32 = 0.5;
@@ -126,6 +129,8 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         screens.showing = popups.showing();
+        screens.talking = [story.talking(0), story.talking(1)];
+        session.set_frozen(story.holding());
         shell.frame(
             session.local_players(),
             screens.owner(),
@@ -233,9 +238,13 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         let now = get_time();
-        let told = session.take_told();
+        let mut told = session.take_told();
 
-        story.hear(told);
+        if let Some(player) = screens.broke.take() {
+            told.push(poor(player));
+        }
+
+        story.hear(told, session.world(), &session.players());
 
         let total = f64::from(session.world().feats().total());
 
@@ -310,7 +319,12 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                     .any(|room| room.area.contains(player.position))
             });
         let panned = mouse.filter(|_| shell.settings.flag(option::PAN));
-        let zoom = camera::zoom_of(shell.settings.config.number(option::ZOOM));
+        let mut zoom = camera::zoom_of(shell.settings.config.number(option::ZOOM));
+
+        // `Dialogue` draws closer while it holds.
+        if story.holding() {
+            zoom = (zoom - TALKING_ZOOM).clamp(CLOSEST_TALK, FARTHEST_TALK);
+        }
 
         let sight = sight(&players, map, &screens, sign, panned, (indoors, zoom));
         let (view, scale) = camera.follow(&sight, map, elapsed);
@@ -328,11 +342,16 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         scenery.rainbows_forever = shell.settings.secrets.on(Secret::RainbowsForever);
         scenery.draw_ground(map, view, scale);
 
+        let quiz = story.quizzed(world);
+        let raised = quiz;
+
         details.draw_leaving(&scenery, view, scale);
 
+        let see_through = shell.settings.secrets.on(Secret::TransparentBuildings);
+        let dancing = story.dancing();
         let friend = shell.settings.secrets.value(Secret::PickAFriend);
 
-        let standing: Vec<(f32, Standing<'_>)> = map
+        let mut standing: Vec<(f32, Standing<'_>)> = map
             .objects()
             .iter()
             .filter(|object| scenery.visible(object, view))
@@ -357,6 +376,17 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             )
             .collect();
 
+        let above = |thing: &Standing<'_>| {
+            raised
+                && match thing {
+                    Standing::Object(object) => object.name == HOP_FROG,
+                    Standing::Player(_) => true,
+                    _ => false,
+                }
+        };
+
+        standing.sort_by(|a, b| above(&a.1).cmp(&above(&b.1)).then(a.0.total_cmp(&b.0)));
+
         for (_, thing) in standing {
             match thing {
                 Standing::Object(object) => {
@@ -372,6 +402,20 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                         let turn = (now / 1.5 + phase).fract() * std::f64::consts::TAU;
 
                         shift.y += 1.0 + turn.sin() as f32;
+                    }
+
+                    let alpha = story
+                        .looks
+                        .alpha(object, world, &players, see_through, elapsed);
+
+                    if draw_person(
+                        &mut scenery,
+                        gui.assets,
+                        (object, alpha, dancing == Some(object.id)),
+                        &story,
+                        (shift, view, scale, now),
+                    ) {
+                        continue;
                     }
 
                     let working = object.job.as_ref().filter(|job| job.remaining > 0);
@@ -502,6 +546,10 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             elapsed,
         );
         draw_jobs(&mut gui, &shell.strings, map, shaken);
+
+        story
+            .looks
+            .overlays(&mut gui, &shell.strings, world, shaken, story.holding());
 
         let own_at = places.first().copied();
 
@@ -642,7 +690,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             }
         }
 
-        let spoken = story.talk();
+        let spoken = story.talk(&mut gui, &shell.strings, world, &players, shaken, elapsed);
 
         story.toasts(&mut gui, &shell.strings, elapsed);
 

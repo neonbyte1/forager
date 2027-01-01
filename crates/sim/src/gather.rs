@@ -8,7 +8,7 @@ use crate::map::{Area, Dirt, Kind, Object, Riddle, Tile, Upkeep};
 use crate::progress::Progress;
 use crate::registry;
 use crate::stats::{Character, skill};
-use crate::story::Feats;
+use crate::story::{Feats, Person, Speech};
 
 /// The secret in the ground.
 pub const DIG_SPOT: &str = "objDigSpot";
@@ -157,6 +157,10 @@ pub enum Change {
     Stock(u32, Vec<(u16, u32, u32)>),
     /// What each slot of a vault is kept for.
     Locks(u32, Vec<Option<String>>),
+    /// A person's quest or talk moved on.
+    Person(u32, Person),
+    /// A dialogue box for one player.
+    Speech(Speech),
     /// A player is to write on this blank signpost.
     Prompt(PlayerId, u32),
     /// A feat was unlocked.

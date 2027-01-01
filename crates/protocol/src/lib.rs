@@ -4,7 +4,7 @@
 
 pub use crate::fight::FightData;
 pub use crate::progress::ProgressData;
-pub use crate::story::FeatsData;
+pub use crate::story::{FeatsData, PersonData, SpeechData};
 pub use crate::world::WorldData;
 
 use forager_sim::{
@@ -201,6 +201,13 @@ pub enum MenuAction {
     StopReel,
     /// Spend a spirit orb, on the offer of this number.
     SpendOrb(u8),
+    /// The dialogue box of this object was closed.
+    Heard(u32),
+    /// Give one of the three answers to a trivia question.
+    Answer {
+        speaker: u32,
+        choice: u8,
+    },
     /// Keep the hotbar as it is, or not any more.
     LockToolbar(bool),
     /// Give a gear category a place of the hotbar, or take it away.
@@ -294,6 +301,8 @@ pub enum WireChange {
     Dressed(u32, String),
     Stock(u32, Vec<(u16, u32, u32)>),
     Locks(u32, Vec<Option<String>>),
+    Person(u32, PersonData),
+    Speech(SpeechData),
     Prompt(u32, u32),
     Feat(u8),
     Feats(Box<FeatsData>),
@@ -744,6 +753,8 @@ impl From<&Change> for WireChange {
             Change::Dressed(id, sprite) => Self::Dressed(*id, sprite.clone()),
             Change::Stock(id, stock) => Self::Stock(*id, stock.clone()),
             Change::Locks(id, locks) => Self::Locks(*id, locks.clone()),
+            Change::Person(id, person) => Self::Person(*id, person.into()),
+            Change::Speech(speech) => Self::Speech(speech.into()),
             Change::Prompt(player, sign) => Self::Prompt(player.number(), *sign),
             Change::Feat(id) => Self::Feat(*id),
             Change::Feats(feats) => Self::Feats(Box::new(feats.as_ref().into())),
@@ -820,6 +831,8 @@ impl WireChange {
             Self::Locks(id, locks) => {
                 Change::Locks(id, (locks.len() <= MAX_VAULT).then_some(locks)?)
             }
+            Self::Person(id, person) => Change::Person(id, person.into_person()?),
+            Self::Speech(speech) => Change::Speech(speech.into_speech()?),
             Self::Prompt(player, sign) => Change::Prompt(PlayerId::from_number(player), sign),
             Self::Feat(id) => Change::Feat((usize::from(id) < FEATS).then_some(id)?),
             Self::Feats(feats) => Change::Feats(Box::new(feats.into_feats()?)),

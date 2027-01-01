@@ -8,8 +8,8 @@ use forager_save::{Field, SaveFile, Value};
 use forager_sim::registry;
 use forager_sim::{
     Area, BUFFS, Building, Character, Clock, FLOOR_KINDS, Finds, ICE, Inventory, Job, Kind,
-    LANTERN_DOWN, Map, Object, PROGRESS, Pin, Progress, Riddle, Station, Storage, Tile, Toolbar,
-    Vec2, Vitals, vec2,
+    LANTERN_DOWN, Map, Object, PROGRESS, Person, Pin, Progress, Riddle, Station, Storage, Tile,
+    Toolbar, Vec2, Vitals, vec2,
 };
 
 /// The slot's progress and character, below its folder.
@@ -168,6 +168,8 @@ pub struct Slot {
     pub economy: Economy,
     /// Feats, cosmetics, the museum and the other things of the story.
     pub saga: Saga,
+    /// What people are up to, by their object's id.
+    pub people: Vec<(u32, Person)>,
     /// The enemies the last of which leaves a chest.
     pub bearers: Vec<u32>,
     /// The deaths each saved boss of a sigil has seen, by its id.
@@ -221,6 +223,7 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
     let mut objects = Vec::new();
     let mut buildings = Vec::new();
     let mut sprouts = Vec::new();
+    let mut people = Vec::new();
     let mut bearers = Vec::new();
     let mut bosses = Vec::new();
     let deaths = death_count(game, globals);
@@ -237,6 +240,10 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
 
             if grows(overworld, record, &object) {
                 sprouts.push(object.id);
+            }
+
+            if let Some(person) = story::person(overworld, record, &object.name) {
+                people.push((object.id, person));
             }
 
             if matches!(
@@ -302,6 +309,7 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
 
     Ok(Slot {
         saga: story::saga(game, globals),
+        people,
         bearers,
         bosses,
         economy,

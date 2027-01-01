@@ -1,7 +1,9 @@
 //! The four bosses sigils summon: slime king, skeleton king, dark beet and toxic
 //! guardian.
 
+use crate::PlayerId;
 use crate::Sfx;
+use crate::story::Line;
 use glam::Vec2;
 
 use super::ai::{Prey, Stage};
@@ -289,6 +291,13 @@ impl World {
 
         if enemy.mind.line != 0 && !self.rng.percent(PERCENT) {
             return;
+        }
+
+        let words = Line::Key(format!("dialogueDarkBeet{}", enemy.mind.line));
+        let listeners: Vec<PlayerId> = self.players.keys().copied().collect();
+
+        for player in listeners {
+            self.say(player, Some(enemy.id), vec![words.clone()], None);
         }
 
         enemy.mind.line = (enemy.mind.line + 1) % LINES;

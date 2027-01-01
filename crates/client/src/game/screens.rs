@@ -35,6 +35,8 @@ pub struct Screens {
     pub panel: Option<panels::Panel>,
     /// Something got is being shown, which everybody waits for.
     pub showing: bool,
+    /// Which local players a dialogue box or question holds.
+    pub talking: [bool; 2],
     /// A local player who could not pay a slot machine just now.
     pub broke: Option<usize>,
 }
@@ -43,6 +45,7 @@ impl Screens {
     /// The local player whom something open keeps from acting.
     pub fn busy(&self, player: usize) -> bool {
         self.showing
+            || self.talking.get(player) == Some(&true)
             || self.skills.is_some() && player == 0
             || self.menu.as_ref().is_some_and(|menu| menu.player == player)
             || self

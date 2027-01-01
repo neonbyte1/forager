@@ -67,6 +67,8 @@ pub mod ui {
     pub const ITEM_GET_ECHO: Cue = kept(&[141]);
     pub const DIALOGUE: Cue = tuned(&[163], 0.85, 1.15);
 
+    /// `sndTriviaAnswer`.
+    pub const TRIVIA_ANSWER: Cue = tuned(&[53], 0.85, 1.15);
     /// `sndDialogue` as the dialogue box types.
     pub const TYPING: Cue = tuned(&[163], 0.9, 1.1);
 }

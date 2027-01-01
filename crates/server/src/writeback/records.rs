@@ -5,7 +5,7 @@ use forager_sim::{
     CHEST, CHEST_SMALL, DIG_SPOT, Enemy, ICE, Kind, Object, Species, World, is_entity, registry,
 };
 
-use super::place;
+use super::{place, story};
 use crate::slot::{DIG_SPOTS, NO_DROID, NOTHING, SlotError, UNDYED};
 
 /// What hides from the save where nothing may be saved.
@@ -197,6 +197,10 @@ pub(super) fn new_record(
     };
 
     if list == "Entities" {
+        if let Some(person) = world.person(object) {
+            values.extend(story::fields(&object.name, &person));
+        }
+
         creature_extras(&object.name, false, false, false, &mut values);
     }
 

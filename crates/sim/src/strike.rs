@@ -2,7 +2,7 @@
 
 use crate::map::{Kind, Object};
 use crate::{
-    Change, PlayerId, SWING_ENERGY, Vec2, World, buff, gather, loot, natural, sound, stats,
+    Change, PlayerId, SWING_ENERGY, Vec2, World, buff, gather, loot, natural, sound, stats, story,
 };
 
 /// Experience of a plant's level obelisk and of the mining and lumberjacking ones.
@@ -132,7 +132,14 @@ impl World {
         object.health -= force;
 
         if object.health > 0.0 {
-            let id = object.id;
+            let (id, left, full) = (object.id, object.health, object.max_health);
+            let crystal = object.name == story::GIANT_CRYSTAL;
+
+            if crystal && full > 0 {
+                let mined = 100.0 - f64::from(left) / f64::from(full) * 100.0;
+
+                self.feat_set(story::feat::MINER, mined);
+            }
 
             self.changes.push(Change::Struck(id));
 

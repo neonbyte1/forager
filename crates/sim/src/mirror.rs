@@ -18,7 +18,12 @@ impl World {
                 self.set_toolbar(toolbar);
                 self.set_locked_bar(locked);
             }
-            Change::Struck(_) | Change::Solved(_) | Change::Prompt(..) | Change::Feat(_) => {}
+            Change::Struck(_)
+            | Change::Solved(_)
+            | Change::Speech(_)
+            | Change::Prompt(..)
+            | Change::Feat(_) => {}
+            Change::Person(id, person) => self.set_person(id, person),
             Change::Feats(feats) => self.set_feats(*feats),
             Change::Flagged(item, flagged) => {
                 self.flag_item(&item, flagged);

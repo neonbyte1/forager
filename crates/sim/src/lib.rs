@@ -53,7 +53,9 @@ pub use crate::sleep::BED;
 pub use crate::sound::Sfx;
 pub use crate::spawn::spawnable;
 pub use crate::stats::Character;
-pub use crate::story::{FEATS, Feats};
+pub use crate::story::{
+    FEATS, Feats, GHOST_SIGHT, HOP_FROG, Line, Person, Speech, TRIVIA_LAST_ROUND,
+};
 pub use crate::vitals::{BUFFS, Vitals, buff};
 
 mod altar;
@@ -350,6 +352,7 @@ impl World {
     }
 
     pub fn leave(&mut self, id: PlayerId) {
+        self.stop_listening(id);
         self.step_off(id);
         self.forget_games(id);
         self.players.remove(&id);
@@ -506,6 +509,10 @@ impl World {
 
         if self.is_driving(id) {
             return self.step_off(id);
+        }
+
+        if self.use_story(id, object) {
+            return true;
         }
 
         let Some(found) = self.map.objects().iter().find(|found| {

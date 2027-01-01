@@ -16,11 +16,13 @@ const PLAYTIME_TICKS: f64 = 10_800.0 * 60.0;
 /// What is counted by name elsewhere.
 pub(crate) mod feat {
     pub const TYCOON: u8 = 0;
+    pub const MINER: u8 = 1;
     pub const ROYAL: u8 = 2;
     pub const GEMOLOGIST: u8 = 3;
     pub const TOUGH: u8 = 4;
     pub const UNSCARRED: u8 = 13;
     pub const OCCULT: u8 = 14;
+    pub const JESTER: u8 = 15;
     pub const SHARPSHOOTER: u8 = 16;
     pub const SWORDMASTER: u8 = 17;
     pub const WINNER: u8 = 18;
@@ -61,6 +63,8 @@ pub(crate) mod feat {
     pub const CLOSE_CALL: u8 = 53;
     pub const GRAVES: u8 = 54;
     pub const CRITTERS: u8 = 55;
+    pub const FRIENDLY: u8 = 56;
+    pub const QUESTS: u8 = 57;
     pub const BIG_SPENDER: u8 = 76;
     pub const EXPLORER: u8 = 77;
     pub const BIG_CHESTS_MORE: u8 = 78;
