@@ -28,6 +28,7 @@ mod camera;
 mod clipboard;
 mod combat;
 mod craft_panel;
+mod details;
 mod effects;
 mod font;
 mod game;

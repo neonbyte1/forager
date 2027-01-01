@@ -242,6 +242,11 @@ impl Scenery {
         );
     }
 
+    /// A loaded sprite by its name.
+    pub fn sprite(&self, name: &str) -> Option<&Animation> {
+        self.sprites.get(name)
+    }
+
     pub fn animation(&self, object: &Object) -> Option<&Animation> {
         object
             .sprite

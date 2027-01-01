@@ -13,6 +13,7 @@ use crate::Shell;
 use crate::camera::Lens;
 use crate::camera::{self, Camera};
 use crate::combat::Combat;
+use crate::details::Details;
 use crate::effects::Effects;
 use crate::font::Font;
 use crate::gui::{self, Align, Face, Gui};
@@ -67,6 +68,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
     let status = Status::load(assets)?;
     let marks = Marks::load(assets)?;
     let sights = Sights::load(assets)?;
+    let mut details = Details::load(assets)?;
     let mut combat = Combat::load(assets)?;
     let mut machines = Machines::load(assets)?;
     let mut icons = Icons::default();
@@ -159,7 +161,23 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         let now = get_time();
 
+        let numbers = shell.settings.secrets.on(Secret::DamageNumbers);
+
+        details.update(session.world(), numbers, elapsed);
+
         for hit in session.take_hits() {
+            if let Hit::Harmed(id, amount) = hit
+                && numbers
+                && let Some(struck) = session
+                    .world()
+                    .map()
+                    .objects()
+                    .iter()
+                    .find(|object| object.id == id)
+            {
+                details.harmed(struck.area().min, amount);
+            }
+
             if hit == Hit::Solved {
                 shell.input.vibrate(&shell.settings, 1.0, SHAKE_SECONDS);
             }
@@ -227,6 +245,8 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         scenery.rainbows_forever = shell.settings.secrets.on(Secret::RainbowsForever);
         scenery.draw_ground(map, view, scale);
 
+        details.draw_leaving(&scenery, view, scale);
+
         let standing: Vec<(f32, Standing<'_>)> = map
             .objects()
             .iter()
@@ -291,6 +311,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
                     sights.draw_over(object, view, scale, now);
                     machines.draw_over(object, view, scale, now);
+                    details.draw_over(&mut gui, object, view, scale);
                 }
                 Standing::Drop(drop) => {
                     let lifted = drop.position - vec2(0.0, effects.hop(drop.id, now));
@@ -329,6 +350,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         combat.draw_scene(world.scene(), view, scale);
         living::draw();
+        details.draw_smoke(view, scale);
         effects.draw(&scenery, view, scale, now);
         machines.draw_darkness(world, view, scale, elapsed);
 
@@ -377,6 +399,8 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         let shaken = Lens { view, scale };
 
         draw_jobs(&mut gui, &shell.strings, map, shaken);
+
+        details.draw_top(&mut gui, shaken);
 
         let mut orders = Vec::new();
         // Who the orders of this frame come from.

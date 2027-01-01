@@ -392,6 +392,20 @@ impl<'a> Gui<'a> {
         self.fonts.draw(face, text, (at, 0.0), scale, align, color);
     }
 
+    /// As [`Self::text`], centred and turned about `at`.
+    pub fn turned_text(
+        &self,
+        face: Face,
+        text: &str,
+        at: Vec2,
+        scale: f32,
+        turn: f32,
+        color: Color,
+    ) {
+        self.fonts
+            .draw(face, text, (at, turn), scale, Align::Centre, color);
+    }
+
     pub fn width(&self, face: Face, text: &str, scale: f32) -> f32 {
         self.fonts.width(face, text) * scale
     }
