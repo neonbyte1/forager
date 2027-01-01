@@ -53,6 +53,7 @@ pub mod ui {
     pub const MOVE: Cue = tuned(&[163], 0.85, 1.15);
     pub const CANCEL: Cue = varied(&[168]);
     pub const SCROLL: Cue = tuned(&[169], 0.85, 1.15);
+    pub const TRANSFER: Cue = kept(&[169]);
     pub const SELECT: Cue = varied(&[170]);
     pub const CONFIRM: Cue = varied(&[171]);
     pub const CHOOSE_SKILL: Cue = kept(&[173]);

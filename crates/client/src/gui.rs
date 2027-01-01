@@ -12,7 +12,7 @@ use crate::input::Route;
 pub use self::text::{Align, Face};
 
 use crate::audio::{Cue, ui};
-use crate::input::{self};
+use crate::input::{self, codes};
 
 use self::text::Fonts;
 use crate::sprite::texture;
@@ -23,6 +23,7 @@ const DESIGN: Vec2 = vec2(1280.0, 720.0);
 const NINE_CELLS: f32 = 3.0;
 const ROUNDING: f32 = 12.0;
 const CIRCLE_SIDES: u8 = 32;
+const KEYS_SPRITE: &str = "sprGlyphsKeyboardNew";
 const CURSOR_SPRITE: &str = "sprCursor";
 
 struct Sprite {
@@ -59,6 +60,7 @@ pub fn size() -> Vec2 {
 pub struct Pointer {
     pub at: Vec2,
     pub pressed: bool,
+    pub secondary: bool,
     pub down: bool,
     /// What it is on.
     pub focus: Option<Rect>,
@@ -119,6 +121,14 @@ pub fn clicked() -> bool {
     POINTER.get().map_or_else(
         || is_mouse_button_pressed(MouseButton::Left),
         |held| held.pressed,
+    )
+}
+
+/// The right button.
+pub fn right_clicked() -> bool {
+    POINTER.get().map_or_else(
+        || is_mouse_button_pressed(MouseButton::Right),
+        |held| held.secondary,
     )
 }
 
@@ -338,6 +348,13 @@ impl<'a> Gui<'a> {
                 }
             }
         }
+    }
+
+    /// The picture of a key or button, by the original's code for a key.
+    pub fn key(&mut self, code: u8, at: Vec2, scale: f32, tint: Color) {
+        let frame = codes::key_frame(code.into());
+
+        self.sprite(KEYS_SPRITE, frame, at, scale, tint);
     }
 
     /// The picture of what does `action` for whoever has the open screen.

@@ -8,9 +8,9 @@ use glam::{IVec2, Vec2};
 use crate::Sfx;
 use crate::craft::{Job, Station};
 use crate::creation::{ANIMALS, CRITTERS, PEOPLE};
-use crate::gather::{Change, REACH, pointed};
+use crate::gather::{COIN, Change, REACH, pointed};
 use crate::map::{Area, Kind, MAP_TILES, Object, TILE, cell};
-use crate::registry::{self, Structure, id};
+use crate::registry::{self, Item, ItemType, Structure, id};
 use crate::stats::skill;
 use crate::vitals::buff;
 use crate::{PlayerId, TICKS_PER_SECOND, World};
@@ -19,6 +19,8 @@ pub(crate) const VAULT: &str = "objVault";
 
 mod wear;
 
+const BANK: &str = "objBank";
+const MARKET: &str = "objMarket";
 const SPIKES: &str = "objSpikes";
 const QUARRY: &str = "objQuarry";
 const DUMMY: &str = "objDummy";
@@ -49,6 +51,19 @@ const BUILD_EXPERIENCE: (u32, u32) = (5, 15);
 const PLACE_ENERGY: f32 = 0.35;
 const VAULT_SLOTS: usize = 6;
 const ARCHITECT_SLOTS: usize = 3;
+/// Pieces a market offers, and the more the supply skill adds.
+const MARKET_SLOTS: usize = 3;
+/// A price is the item's value times a number from this range.
+const MARKUP: (f32, f32) = (1.8, 3.0);
+const BARGAIN: f64 = 15.0;
+/// What a market's stock is worth at least, which sets how many there are.
+const STOCK_WORTH: f64 = 300.0;
+/// Items no market sells, on every island and in a single island game.
+const UNSOLD: [u16; 22] = [
+    111, 5, 29, 43, 215, 214, 216, 217, 219, 211, 192, 213, 185, 184, 239, 242, 241, 313, 314, 315,
+    316, 317,
+];
+const UNSOLD_ON_LANDS: [u16; 11] = [46, 47, 48, 49, 78, 50, 51, 79, 80, 81, 52];
 /// Health a bridge has, and the share of it that comes back per tick once left
 /// alone for five seconds.
 const BRIDGE_HEALTH: f32 = 3.0;
@@ -456,11 +471,15 @@ impl World {
         } else {
             self.structure_health(&name)
         };
-        let building = Building {
+        let mut building = Building {
             max_health: health,
             face: 1,
             ..Building::default()
         };
+
+        if name == MARKET {
+            building.stock = self.market_stock();
+        }
 
         let capacity = self.vault_capacity();
         let job = Station::of(&name).map(|_| Job::default());
@@ -489,7 +508,13 @@ impl World {
             self.changes.push(Change::Storage(id, storage));
         }
 
+        let stock = (name == MARKET).then(|| building.stock.clone());
+
         self.buildings.insert(id, building);
+
+        if let Some(stock) = stock {
+            self.changes.push(Change::Stock(id, stock));
+        }
 
         if name == QUARRY {
             self.maintain(id, |upkeep| upkeep.work = crate::machines::QUARRY_START);
@@ -506,6 +531,49 @@ impl World {
         {
             self.placed(&name, at);
         }
+    }
+
+    pub(crate) fn market_stock(&mut self) -> Vec<(u16, u32, u32)> {
+        let single = self.character.is_single_island();
+        let mut sold: Vec<&Item> = registry::items()
+            .iter()
+            .filter(|item| {
+                item.kind != ItemType::Gear
+                    && !UNSOLD.contains(&item.number)
+                    && if single {
+                        item.number != id::LANDFILL
+                    } else {
+                        !UNSOLD_ON_LANDS.contains(&item.number)
+                    }
+            })
+            .collect();
+        let slots = if self.character.has(skill::SUPPLY) {
+            MARKET_SLOTS * 2
+        } else {
+            MARKET_SLOTS
+        };
+
+        (0..slots)
+            .filter_map(|_| {
+                if sold.is_empty() {
+                    return None;
+                }
+
+                let place = self.rng.range(0, sold.len() as u32 - 1) as usize;
+                let item = sold.swap_remove(place);
+                let mut price =
+                    f64::from(item.value) * f64::from(self.rng.between(MARKUP.0, MARKUP.1));
+
+                if self.character.has(skill::BARGAIN) {
+                    price -= price * BARGAIN / 100.0;
+                }
+
+                let price = price.ceil().max(1.0);
+                let count = (STOCK_WORTH / price).ceil();
+
+                Some((item.number, count as u32, price as u32))
+            })
+            .collect()
     }
 
     /// Puts down the item in hand where the player points, within their reach.

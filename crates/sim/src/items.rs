@@ -3,15 +3,30 @@
 use glam::{IVec2, Vec2};
 
 use crate::build::VAULT;
-use crate::gather::Change;
+use crate::gather::{COIN, Change};
 use crate::map::TILE;
 use crate::registry::{self, ItemType, id};
+use crate::vitals::buff;
 use crate::{PlayerId, World};
 
+/// Skills of the grid that change what the inventory offers.
+const TRADING: u16 = 25;
 const STORAGE_LINK: u16 = 22;
+const GEM_CUTTING: u16 = 12;
+const CRAFTSMANSHIP: u16 = 29;
+/// What gems fetch more with the skill for them.
+const GEMS: std::ops::RangeInclusive<u16> = 31..=34;
+const MERCHANT_FACTOR: f64 = 1.8;
+const GEM_BONUS: f64 = 20.0;
+const CRAFTED_BONUS: f64 = 25.0;
 const FUEL_CELL: u16 = 314;
 
 impl World {
+    /// Whether the inventory offers selling, which else only throws away.
+    pub fn can_sell(&self) -> bool {
+        self.character.has(TRADING)
+    }
+
     /// Whether items can be sent to a vault from the inventory.
     pub fn can_send_to_vault(&self) -> bool {
         self.character.has(STORAGE_LINK)
@@ -40,6 +55,100 @@ impl World {
     /// Throws away everything carried of an item.
     pub fn discard(&mut self, id: PlayerId, item: &str) {
         if self.player(id).is_some() && self.drop_all(item) > 0 {
+            self.report_inventory();
+        }
+    }
+
+    /// What one of an item sells for.
+    pub fn sale_value(&self, item: &str) -> f64 {
+        let Some(item) = registry::item_of(item) else {
+            return 0.0;
+        };
+        let mut value = f64::from(item.value);
+
+        if self.has_buff(buff::MERCHANT) {
+            value *= MERCHANT_FACTOR;
+        }
+
+        if self.character.has(GEM_CUTTING) && GEMS.contains(&item.number) {
+            value += value * GEM_BONUS / 100.0;
+        }
+
+        if self.character.has(CRAFTSMANSHIP) && item.craft_ticks > 0 {
+            value += value * CRAFTED_BONUS / 100.0;
+        }
+
+        value
+    }
+
+    /// Sells everything carried of an item, with the skill for it. The coins fall
+    /// at the player's feet.
+    pub fn sell(&mut self, id: PlayerId, item: &str) {
+        let Some(at) = self.player(id).map(|player| player.position) else {
+            return;
+        };
+
+        if !self.can_sell() || item == COIN {
+            return;
+        }
+
+        let count = self.drop_all(item);
+
+        if count == 0 {
+            return;
+        }
+
+        self.proceeds(item, count, at);
+        self.report_inventory();
+    }
+
+    /// Moves everything carried of an item into a vault: one kept for it, else one
+    /// holding it, else an empty place.
+    pub fn send_to_vault(&mut self, id: PlayerId, item: &str) {
+        let count = self.carried(item);
+
+        if self.player(id).is_none() || count == 0 || !self.can_send_to_vault() {
+            return;
+        }
+
+        let vaults = || {
+            self.map
+                .objects()
+                .iter()
+                .filter(|object| object.name == VAULT)
+        };
+        let locked = vaults().find_map(|vault| {
+            let slot = vault
+                .locks
+                .iter()
+                .position(|lock| lock.as_deref() == Some(item))?;
+
+            Some((vault.id, slot))
+        });
+        let holding = || {
+            vaults().find_map(|vault| {
+                let slot = vault
+                    .storage
+                    .iter()
+                    .position(|slot| slot.as_ref().is_some_and(|(held, _)| held == item))?;
+
+                Some((vault.id, slot))
+            })
+        };
+        let empty = || {
+            vaults().find_map(|vault| {
+                let slot = (0..vault.storage.len()).find(|&slot| {
+                    vault.storage[slot].is_none()
+                        && vault.locks.get(slot).is_none_or(Option::is_none)
+                })?;
+
+                Some((vault.id, slot))
+            })
+        };
+
+        if let Some((vault, slot)) = locked.or_else(holding).or_else(empty) {
+            self.drop_all(item);
+            self.deposit(vault, slot, item, count);
             self.report_inventory();
         }
     }

@@ -123,6 +123,8 @@ impl Server {
 
         match action {
             MenuAction::Discard(item) => world.discard(id, item),
+            MenuAction::Sell(item) => world.sell(id, item),
+            MenuAction::SendToVault(item) => world.send_to_vault(id, item),
             MenuAction::Flag(item, flagged) => world.flag_item(item, *flagged),
             &MenuAction::Swap(from, to) => world.swap_slots(from, to),
             MenuAction::Sort => world.sort_inventory(),
@@ -131,6 +133,15 @@ impl Server {
                 world.put_down(id, item, IVec2::new(*column, *row));
             }
             &MenuAction::Fuel { station, count } => world.move_fuel(id, station, count),
+            &MenuAction::Store { vault, slot, all } => world.store(id, vault, slot, all),
+            &MenuAction::Withdraw { vault, slot, all } => world.withdraw(id, vault, slot, all),
+            &MenuAction::LockSlot { vault, slot } => world.lock_slot(id, vault, slot),
+            &MenuAction::Buy { market, slot, all } => world.buy(id, market, slot, all),
+            &MenuAction::SellAt { market, slot, all } => world.sell_at(id, market, slot, all),
+            &MenuAction::PlaySlots(machine) => {
+                world.play_slots(id, machine);
+            }
+            MenuAction::StopReel => world.stop_reel(id),
             &MenuAction::LockToolbar(lock) => world.lock_toolbar(lock),
             MenuAction::ToggleGear(category) => world.toggle_gear(category),
             &MenuAction::Pin(pin) => world.set_pin(pin.map(Into::into)),

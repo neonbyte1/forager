@@ -354,6 +354,29 @@ impl Items {
             }
         }
 
+        let sells = world.can_sell();
+        let label = if sells {
+            let value = world.sale_value(chosen).floor();
+            let count = world.stock(chosen);
+            let coins = (value * f64::from(count)).floor();
+
+            format!("{}\n{coins}C", strings.get("uiSell"))
+        } else {
+            strings.get("uiDiscard").to_owned()
+        };
+
+        if lui::button(gui, button(90.0, 130.0), &label, BUTTON_COLOUR, 1.2, true) {
+            let action = if sells {
+                MenuAction::Sell(chosen.to_owned())
+            } else {
+                gui.play(ui::CANCEL);
+
+                MenuAction::Discard(chosen.to_owned())
+            };
+
+            orders.push(Order::Menu(action));
+        }
+
         if world.can_send_to_vault()
             && lui::button(
                 gui,
@@ -363,6 +386,8 @@ impl Items {
                 1.2,
                 true,
             )
-        {}
+        {
+            orders.push(Order::Menu(MenuAction::SendToVault(chosen.to_owned())));
+        }
     }
 }

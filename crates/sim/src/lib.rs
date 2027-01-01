@@ -26,6 +26,7 @@ pub use crate::dungeon::{
     BARRIER, CART, DOOR, DUNGEON_RECEPTOR, EMITTER, FAIRY, FIRE_BRAZIER, FROZEN_SMALL, Finds, KEY,
     LANTERN, MIRROR, TURRET, Tint, VINE, WALL, WIRE, ZONE, dress, is_boss_zone,
 };
+pub use crate::economy::{BANK, MARKET, RESTOCK_TICKS, SLOT_MACHINE, SlotGame};
 pub use crate::farming::{SEED_REACH, plant_of};
 pub use crate::fences::{FENCE, GATE};
 pub use crate::gather::{COIN, Change, DIG_SPOT, Drop, Inventory, REACH, damage, usable};
@@ -66,6 +67,7 @@ mod dig;
 mod droid;
 mod drops;
 mod dungeon;
+mod economy;
 mod farming;
 mod fences;
 mod gather;
@@ -220,6 +222,10 @@ pub struct World {
     /// What each rod and drill is about.
     works: BTreeMap<u32, machines::Work>,
     drives: BTreeMap<PlayerId, locomotive::Drive>,
+    /// Ticks until the markets restock.
+    market_restock: f64,
+    /// Coins banks ever made.
+    bank_coins: u64,
     /// Which animal the pet is; zero for none.
     pet_type: u8,
 
@@ -263,6 +269,8 @@ impl World {
             sprinklers: BTreeMap::new(),
             works: BTreeMap::new(),
             drives: BTreeMap::new(),
+            market_restock: economy::RESTOCK_TICKS,
+            bank_coins: 0,
             pet_type: 0,
             charged: BTreeMap::new(),
             next_object,
@@ -337,7 +345,7 @@ impl World {
 
     pub fn leave(&mut self, id: PlayerId) {
         self.step_off(id);
-        self.forget_games();
+        self.forget_games(id);
         self.players.remove(&id);
         self.outside.remove(&id);
     }
@@ -822,6 +830,9 @@ impl World {
         self.regrow_beets();
         self.tend_creatures();
         self.tend_fields();
+        self.run_markets();
+        self.run_banks();
+        self.spin_reels();
         self.run_machines();
         self.run_atomic();
         self.run_trains();
@@ -830,7 +841,9 @@ impl World {
 
 impl World {
     /// Ends what a player who leaves had going.
-    fn forget_games(&mut self) {}
+    fn forget_games(&mut self, id: PlayerId) {
+        self.arena.scene.slot_games.retain(|game| game.player != id);
+    }
 }
 
 #[cfg(test)]

@@ -1,13 +1,17 @@
 //! What farms and machines show over the world: fishing lines, catches, banked
 //! coins, a falling atomic bomb and where a seed would go.
 
-use forager_sim::{IVec2, SEED_REACH, TILE, World, cell, plant_of, registry};
+use forager_sim::{BANK, IVec2, SEED_REACH, TILE, World, cell, plant_of, registry};
 use macroquad::prelude::*;
 
+use crate::font::Font;
 use crate::icons::Icons;
 use crate::scenery::Scenery;
 
+const FISH_TRAP: &str = "objFishTrap";
 const ATOMIC_BOMB: u16 = 316;
+const COIN: &str = "Forager.coin";
+const TEXT_SCALE: f32 = 2.0;
 const GHOST: f32 = 0.5;
 const REFUSED: Color = Color::from_rgba(255, 60, 60, 128);
 
@@ -16,9 +20,32 @@ pub fn draw(
     world: &World,
     icons: &mut Icons,
     assets: &mut forager_assets::Assets,
+    font: &Font,
     view: Rect,
     scale: f32,
 ) {
+    for object in world.map().objects() {
+        let above = object.position - vec2(0.0, TILE) - view.point();
+
+        match object.name.as_str() {
+            FISH_TRAP => {
+                if let Some(item) = object.upkeep.catch.and_then(registry::item_number) {
+                    icons.draw(assets, item.key, above, scale);
+                }
+            }
+            BANK if object.upkeep.stored > 0 => {
+                icons.draw(assets, COIN, above, scale);
+                font.draw(
+                    &format!("x{}", object.upkeep.stored),
+                    (above + vec2(TILE, 0.0)) * scale,
+                    TEXT_SCALE,
+                    WHITE,
+                );
+            }
+            _ => {}
+        }
+    }
+
     if let Some((at, item)) = world.atomic_bomb().zip(registry::item_number(ATOMIC_BOMB)) {
         icons.draw(assets, item.key, at - view.point(), scale);
     }

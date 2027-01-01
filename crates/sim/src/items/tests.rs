@@ -49,6 +49,16 @@ fn swapping_past_the_inventory_changes_nothing() {
 }
 
 #[test]
+fn selling_takes_the_skill_for_it() {
+    let (mut world, player) = world();
+
+    world.sell(player, WOOD);
+
+    assert_eq!(world.stock(WOOD), 3);
+    assert!(world.take_changes().is_empty());
+}
+
+#[test]
 fn only_real_items_are_flagged_for_the_hotbar_and_once() {
     let (mut world, _) = world();
 

@@ -54,6 +54,7 @@ impl World {
                     object.sprite = Some(sprite);
                 }
             }
+            Change::Stock(id, stock) => self.buildings.entry(id).or_default().stock = stock,
             Change::Locks(id, locks) => {
                 if let Some(object) = self.map.object_by_id(id) {
                     object.locks = locks;

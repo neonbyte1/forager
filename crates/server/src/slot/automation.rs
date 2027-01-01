@@ -2,13 +2,14 @@
 //! upkeep of single things.
 
 use forager_save::{Field, SaveFile, Value};
-use forager_sim::{Upkeep, registry};
+use forager_sim::{RESTOCK_TICKS, Upkeep, registry};
 
-use super::{BANK, BANK_COINS, PET_TYPE, QUARRY, UNDYED, number, string};
+use super::{BANK, BANK_COINS, MARKET_RESTOCK, PET_TYPE, QUARRY, UNDYED, number, string};
 
 /// What a save keeps about markets, banks and the pet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Economy {
+    pub market_restock: f64,
     pub bank_coins: u64,
     pub pet_type: u8,
 }
@@ -16,6 +17,10 @@ pub struct Economy {
 /// A save that lacks a value has that of a new game.
 pub(crate) fn economy(game: &SaveFile, globals: &[Field]) -> Economy {
     Economy {
+        market_restock: game
+            .value(globals, MARKET_RESTOCK)
+            .and_then(whole)
+            .map_or(RESTOCK_TICKS, f64::from),
         bank_coins: game
             .value(globals, BANK_COINS)
             .and_then(number)

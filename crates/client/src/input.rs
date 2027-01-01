@@ -397,6 +397,7 @@ impl Input {
         gui::set_pointer(Some(Pointer {
             at: self.cursor,
             pressed: owner.pressed(action::INTERACT),
+            secondary: owner.pressed(action::MISC),
             down: owner.down(action::INTERACT),
             focus: spots
                 .iter()

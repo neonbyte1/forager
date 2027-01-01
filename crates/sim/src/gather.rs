@@ -152,6 +152,8 @@ pub enum Change {
     PetType(u8),
     /// An object looks different now.
     Dressed(u32, String),
+    /// What a market offers: item number, count and price.
+    Stock(u32, Vec<(u16, u32, u32)>),
     /// What each slot of a vault is kept for.
     Locks(u32, Vec<Option<String>>),
     /// A player is to write on this blank signpost.

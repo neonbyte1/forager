@@ -606,12 +606,15 @@ impl Session {
                             droids,
                             clock,
                             fight,
+                            restock,
                         } => {
                             let world = prediction.world_mut();
 
                             if let Some(clock) = clock.into_clock() {
                                 world.set_clock(clock);
                             }
+
+                            world.set_market_restock(restock.into());
 
                             if let Some(vitals) = vitals.into_vitals() {
                                 world.set_vitals(vitals);

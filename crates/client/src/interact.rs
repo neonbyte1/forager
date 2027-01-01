@@ -1,7 +1,9 @@
 //! What E and the right button do with what is pointed at.
 
+use forager_protocol::MenuAction;
 use forager_sim::{
-    ALTAR, BALLISTA, LOCOMOTIVE, MINING_ROD, Map, POWER_PLANT, SHRINE, Station, TILE, usable,
+    ALTAR, BALLISTA, LOCOMOTIVE, MARKET, MINING_ROD, Map, POWER_PLANT, SHRINE, SLOT_MACHINE,
+    Station, TILE, usable,
 };
 use macroquad::prelude::*;
 
@@ -45,12 +47,33 @@ pub fn use_aimed(session: &mut Session, screens: &mut Screens, index: usize, aim
     let nuclear = [MINING_ROD, BALLISTA, POWER_PLANT].contains(&object.name.as_str())
         && object.upkeep.nuclear;
 
+    if object.name == SLOT_MACHINE
+        && session.world().inventory().coins < f64::from(session.world().slot_price())
+    {
+        screens.broke = Some(index);
+    }
+
     let screen = match object.name.as_str() {
+        MARKET => Some(panels::Screen::Market(id)),
+        VAULT => Some(panels::Screen::Vault(id)),
+        SLOT_MACHINE
+            if session.world().inventory().coins >= f64::from(session.world().slot_price()) =>
+        {
+            Some(panels::Screen::Slots {
+                machine: id,
+                seen: false,
+                waited: 0.0,
+            })
+        }
         _ if nuclear => Some(panels::Screen::Fuel(id)),
         _ => None,
     };
 
     if let Some(screen) = screen {
+        if matches!(screen, panels::Screen::Slots { .. }) {
+            session.menu(index, MenuAction::PlaySlots(id));
+        }
+
         screens.panel = Some(panels::Panel {
             screen,
             player: index,

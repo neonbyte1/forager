@@ -315,6 +315,7 @@ impl Hosting {
                         fight: FightData::seen(server.world().scene(), |at| {
                             map.region(at) == region
                         }),
+                        restock: server.world().market_restock() as f32,
                     };
                     let Ok(bytes) = encode(&state) else {
                         return;

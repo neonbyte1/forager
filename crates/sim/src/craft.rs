@@ -35,6 +35,14 @@ const LOGISTICS_RANGE: f32 = 2.0;
 /// Ticks one fuel cell runs a machine.
 const CELL_TICKS: i32 = 3 * 60 * TICKS_PER_SECOND as i32;
 const OUT_OF_FUEL: i32 = -1;
+const BANK_SPEED: f32 = 0.5;
+/// Where a bank beside another is looked for.
+const BANK_NEIGHBOURS: [Vec2; 4] = [
+    vec2(24.0, 0.0),
+    vec2(-24.0, 0.0),
+    vec2(0.0, 24.0),
+    vec2(0.0, -24.0),
+];
 /// Where a stack too large to scatter lands, from the station.
 const OUTPUT: Vec2 = vec2(0.0, TILE);
 /// Coins one order gives, and what the minting skill adds.
@@ -571,6 +579,19 @@ impl World {
 
         if ["objForge", "objFurnace"].contains(&object.name.as_str()) && has(skill::SMELTING) {
             speed += SKILL_SPEED;
+        }
+
+        if object.name == crate::economy::BANK
+            && has(skill::BANKING)
+            && self.map.objects().iter().any(|other| {
+                other.name == object.name
+                    && other.id != object.id
+                    && BANK_NEIGHBOURS
+                        .iter()
+                        .any(|&away| other.area().contains(object.position + away))
+            })
+        {
+            speed += BANK_SPEED;
         }
 
         let radius = self.plant_radius();

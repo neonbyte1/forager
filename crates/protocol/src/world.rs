@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ClockData, DirtData, DropData, InventoryData, JobData, MAX_GEAR, MAX_ITEMS, MAX_SKILLS,
-    MAX_VAULT, PinData, ProgressData, RiddleData, UpkeepData,
+    MAX_VAULT, Offered, PinData, ProgressData, RiddleData, UpkeepData,
 };
 
 /// A [`World`] without its players, on the wire. Guests look up what `data.win` says
@@ -39,6 +39,8 @@ pub struct WorldData {
     pub(crate) locked: Vec<u16>,
     pub(crate) puzzles: [u8; PROGRESS],
     pub(crate) clock: ClockData,
+    /// Ticks until the markets restock, and which animal the pet is.
+    pub(crate) restock: f64,
     pub(crate) pet_type: u8,
 }
 
@@ -99,6 +101,7 @@ impl WorldData {
             puzzles: world.puzzles(),
             progress: Box::new(world.progress().into()),
             clock: world.clock().into(),
+            restock: world.market_restock(),
             pet_type: world.pet_type(),
             size: map.overworld_size().into(),
             tiles: map
@@ -149,6 +152,13 @@ impl WorldData {
         let progress = std::mem::take(&mut self.progress);
         let inventory = std::mem::replace(&mut self.inventory, (&Inventory::default()).into());
         let (puzzles, clock) = (self.puzzles, self.clock.into_clock()?);
+        let (restock, pet_type) = (self.restock, self.pet_type);
+        let stocks: Vec<(u32, Offered)> = self
+            .objects
+            .iter_mut()
+            .filter(|object| !object.stock.is_empty())
+            .map(|object| (object.id, std::mem::take(&mut object.stock)))
+            .collect();
         let mut world = World::new(self.into_map()?);
 
         if !stats.iter().all(|stat| stat.is_finite() && *stat > 0.0)
@@ -166,6 +176,8 @@ impl WorldData {
 
         world.set_puzzles(puzzles);
         world.set_clock(clock);
+        world.set_market_restock(Some(restock).filter(|restock| restock.is_finite())?);
+        world.set_pet_type(pet_type);
         world.set_inventory(inventory.into_inventory()?);
         world.set_character(Character {
             attack_ticks,
@@ -189,6 +201,14 @@ impl WorldData {
         }
 
         world.set_progress(progress.into_progress()?);
+
+        for (id, stock) in stocks {
+            if stock.len() > MAX_VAULT {
+                return None;
+            }
+
+            world.apply(Change::Stock(id, stock));
+        }
 
         for (column, row, kind) in floors {
             world.map_mut().set_floor((column, row).into(), Some(kind));

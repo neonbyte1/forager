@@ -327,11 +327,13 @@ fn close_by_use(screens: &mut Screens, index: usize) {
         .is_some_and(|craft| craft.player == index)
     {
         screens.craft = None;
-    } else if screens
-        .panel
-        .as_ref()
-        .is_some_and(|panel| panel.player == index && !matches!(panel.screen, panels::Screen::Orb))
-    {
+    } else if screens.panel.as_ref().is_some_and(|panel| {
+        panel.player == index
+            && !matches!(
+                panel.screen,
+                panels::Screen::Orb | panels::Screen::Slots { .. }
+            )
+    }) {
         screens.panel = None;
     } else if index == 0 {
         screens.boons = None;

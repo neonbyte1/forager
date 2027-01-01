@@ -34,6 +34,8 @@ const MAX_SLOTS: usize = 256;
 const MAX_DROIDS: usize = 1024;
 /// The fingerprint of a player's `data.win`.
 pub type GameId = [u8; 32];
+/// What a market offers: item number, count and price.
+type Offered = Vec<(u16, u32, u32)>;
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub enum ClientMessage {
@@ -138,6 +140,10 @@ impl From<PinData> for Pin {
 pub enum MenuAction {
     /// Throw away everything carried of an item.
     Discard(String),
+    /// Sell everything carried of an item.
+    Sell(String),
+    /// Move everything carried of an item into a vault.
+    SendToVault(String),
     /// Let an item take a place of the hotbar, or not any more.
     Flag(String, bool),
     /// Exchange two places of the inventory.
@@ -157,6 +163,39 @@ pub enum MenuAction {
         station: u32,
         count: i16,
     },
+    /// Move one, or all, of an inventory slot into a vault.
+    Store {
+        vault: u32,
+        slot: u8,
+        all: bool,
+    },
+    /// Move one, or all, of a vault slot into the inventory.
+    Withdraw {
+        vault: u32,
+        slot: u8,
+        all: bool,
+    },
+    /// Keep a vault slot for its item, or free it.
+    LockSlot {
+        vault: u32,
+        slot: u8,
+    },
+    /// Buy one, or all that can be paid, of what a market offers.
+    Buy {
+        market: u32,
+        slot: u8,
+        all: bool,
+    },
+    /// Sell one, or all, of an inventory slot at a market.
+    SellAt {
+        market: u32,
+        slot: u8,
+        all: bool,
+    },
+    /// Start a game at a slot machine.
+    PlaySlots(u32),
+    /// Stop the next reel.
+    StopReel,
     /// Spend a spirit orb, on the offer of this number.
     SpendOrb(u8),
     /// Keep the hotbar as it is, or not any more.
@@ -183,6 +222,8 @@ pub enum ServerMessage {
         droids: DroidsData,
         clock: ClockData,
         fight: FightData,
+        /// Ticks until the markets restock.
+        restock: f32,
     },
     /// What happened to the world, in order.
     Changes(Vec<WireChange>),
@@ -248,6 +289,7 @@ pub enum WireChange {
     Undug(i32, i32),
     PetType(u8),
     Dressed(u32, String),
+    Stock(u32, Vec<(u16, u32, u32)>),
     Locks(u32, Vec<Option<String>>),
     Prompt(u32, u32),
 }
@@ -695,6 +737,7 @@ impl From<&Change> for WireChange {
             Change::Undug(at) => Self::Undug(at.x, at.y),
             Change::PetType(kind) => Self::PetType(*kind),
             Change::Dressed(id, sprite) => Self::Dressed(*id, sprite.clone()),
+            Change::Stock(id, stock) => Self::Stock(*id, stock.clone()),
             Change::Locks(id, locks) => Self::Locks(*id, locks.clone()),
             Change::Prompt(player, sign) => Self::Prompt(player.number(), *sign),
         }
@@ -764,6 +807,9 @@ impl WireChange {
             Self::PetType(kind) => Change::PetType(kind),
             Self::Zone => Change::Zone,
             Self::Dressed(id, sprite) => Change::Dressed(id, sprite),
+            Self::Stock(id, stock) => {
+                Change::Stock(id, (stock.len() <= MAX_VAULT).then_some(stock)?)
+            }
             Self::Locks(id, locks) => {
                 Change::Locks(id, (locks.len() <= MAX_VAULT).then_some(locks)?)
             }

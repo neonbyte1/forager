@@ -2,7 +2,8 @@
 //! it is sent with every state, so that a lost one is made up for by the next.
 
 use forager_sim::{
-    Beam, BeamKind, Blast, Bomb, Enemy, Pose, Scene, Shot, ShotKind, Species, Vec2, vec2,
+    Beam, BeamKind, Blast, Bomb, Enemy, PlayerId, Pose, Scene, Shot, ShotKind, SlotGame, Species,
+    Vec2, vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -72,11 +73,21 @@ pub struct FightData {
     blasts: Vec<(f32, f32, f32, u16)>,
     /// Place, fuse and whether it is an electromagnetic grenade.
     bombs: Vec<(f32, f32, u16, bool)>,
+    slot_games: Vec<SlotData>,
     /// Place of a falling atomic bomb and its ticks in the air.
     atomic: Option<(f32, f32, u16)>,
     /// Place and ticks left of each falling star.
     falling: Vec<(f32, f32, u16)>,
     envenomed: Vec<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+struct SlotData {
+    player: u32,
+    machine: u32,
+    at: (f32, f32),
+    reels: [u16; 3],
+    stopped: u8,
 }
 
 /// The place of a value in a list of all of its kind.
@@ -167,6 +178,17 @@ impl FightData {
                 .iter()
                 .map(|bomb| (bomb.position.x, bomb.position.y, bomb.fuse, bomb.emp))
                 .collect(),
+            slot_games: scene
+                .slot_games
+                .iter()
+                .map(|game| SlotData {
+                    player: game.player.number(),
+                    machine: game.machine,
+                    at: game.at.into(),
+                    reels: game.reels,
+                    stopped: game.stopped,
+                })
+                .collect(),
             atomic: scene.atomic.map(|(at, age)| (at.x, at.y, age)),
             falling: scene
                 .falling
@@ -185,6 +207,7 @@ impl FightData {
             self.beams.len(),
             self.blasts.len(),
             self.bombs.len(),
+            self.slot_games.len(),
             self.falling.len(),
             self.envenomed.len(),
         ];
@@ -263,6 +286,19 @@ impl FightData {
                 Some(bomb)
             })
             .collect::<Option<_>>()?;
+        let slot_games = self
+            .slot_games
+            .into_iter()
+            .map(|data| {
+                Some(SlotGame::seen(
+                    PlayerId::from_number(data.player),
+                    data.machine,
+                    finite(data.at.0, data.at.1)?,
+                    data.reels,
+                    data.stopped,
+                ))
+            })
+            .collect::<Option<_>>()?;
         let atomic = match self.atomic {
             Some((x, y, age)) => Some((finite(x, y)?, age)),
             None => None,
@@ -281,6 +317,7 @@ impl FightData {
             beams,
             blasts,
             bombs,
+            slot_games,
             atomic,
             envenomed: self.envenomed,
         })

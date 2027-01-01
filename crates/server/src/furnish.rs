@@ -127,6 +127,8 @@ pub(crate) fn stocked(slot: Slot) -> World {
     world.set_slime_ritual(slot.slime_ritual);
     world.set_bombs(slot.bombs);
     world.set_progress(slot.progress);
+    world.set_market_restock(slot.economy.market_restock);
+    world.set_bank_coins(slot.economy.bank_coins);
     world.set_pet_type(slot.economy.pet_type);
 
     for (id, building) in slot.buildings {

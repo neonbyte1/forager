@@ -199,6 +199,10 @@ impl World {
             );
         }
 
+        if object.name == BANK {
+            left.push((COIN.to_owned(), object.upkeep.stored));
+        }
+
         left.extend(object.storage.iter().flatten().cloned());
         left.extend(object.riddle.socket.clone().map(|item| (item, 1)));
 

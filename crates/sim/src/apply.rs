@@ -490,6 +490,7 @@ impl World {
     /// Whether E does something with this thing, beyond doors and switches.
     pub fn handles(object: &Object) -> bool {
         crate::husbandry::can_collect(object)
+            || object.name == crate::economy::BANK && object.upkeep.stored > 0
             || object.name == "objFishTrap" && object.upkeep.catch.is_some()
             || object.name == DUMMY
             || object.name == crate::fences::GATE
@@ -509,6 +510,7 @@ impl World {
         };
 
         match name.as_str() {
+            crate::economy::BANK => self.empty_bank(target),
             DUMMY => self.take_dummy(target),
             crate::fences::GATE => self.toggle_gate(target),
             crate::locomotive::LOCOMOTIVE => self.board(player, target),

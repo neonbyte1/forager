@@ -1,5 +1,5 @@
 use forager_save::{Field, SaveFile, Value};
-use forager_sim::{Vec2, World, vec2};
+use forager_sim::{Change, Vec2, World, vec2};
 
 use crate::furnish::stocked;
 use crate::slot::{CHARACTER, GLOBALS, Slot, ZONE_DATA, load_slot};
@@ -191,5 +191,31 @@ fn an_untouched_automated_world_is_written_as_it_was() {
     assert_eq!(
         written.overworld.to_bytes().unwrap(),
         files.overworld.to_bytes().unwrap()
+    );
+}
+
+#[test]
+fn a_new_market_names_nothing_in_a_sold_out_slot() {
+    let files = original();
+    let (mut world, slot) = load(&files);
+    let mut market = world.map().objects()[3].clone();
+
+    // Past the nine things of the save.
+    market.id = 9;
+    world.set_prototypes(vec![market.clone()]);
+    world.apply(Change::Spawned(Box::new(market)));
+    world.map_mut().objects_mut().last_mut().unwrap().structure = Some(21);
+    world.apply(Change::Stock(9, vec![(0, 0, 0), (1, 2, 3)]));
+
+    let written = written_back(&files, &world, slot.player, None).unwrap();
+    let zone = written.overworld.chunk(ZONE_DATA).unwrap().fields();
+    let Some(Value::Records(instances)) = written.overworld.value(zone, "Instances") else {
+        panic!("no instances");
+    };
+    let new = instances.last().unwrap();
+
+    assert_eq!(
+        written.overworld.value(new, "Items"),
+        Some(&ids(&[".", "Forager.stone"]))
     );
 }

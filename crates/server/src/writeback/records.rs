@@ -13,6 +13,7 @@ const NO_SAVE: &str = "objDontSaveHere";
 pub(super) const NO_SAVE_LIST: &str = "NoSave";
 const SPIKES: &str = "objSpikes";
 const VAULT: &str = "objVault";
+const MARKET: &str = "objMarket";
 const FISH_TRAP: &str = "objFishTrap";
 const QUARRY: &str = "objQuarry";
 const LOWERED: &str = "objVolcanoPushDownPillar";
@@ -293,6 +294,23 @@ fn structure_extras(world: &World, object: &Object, values: &mut Vec<(&'static s
                 .collect();
 
             values.push(("Locks", array(id("").kind(), locks)));
+        }
+        MARKET => {
+            values.extend(stacks(
+                // A sold out slot names nothing, whatever it held before.
+                building.stock.iter().map(|&(item, count, _)| {
+                    (if count == 0 { NOTHING } else { key_of(item) }, count)
+                }),
+                ("Items", "Counts"),
+            ));
+
+            let prices = building
+                .stock
+                .iter()
+                .map(|&(_, _, price)| Value::U32(price))
+                .collect();
+
+            values.push(("Values", array(Value::U32(0).kind(), prices)));
         }
         _ => {}
     }

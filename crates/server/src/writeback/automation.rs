@@ -8,8 +8,8 @@ use forager_sim::{Building, Object, World, registry};
 
 use super::{counted, field_mut, place, replace, zone};
 use crate::slot::{
-    DIRT, DIRT_SPRITES, GLOBALS, NOTHING, PET_TYPE, SlotError, UNDYED, ZONE_DATA, dirt_cell,
-    dirt_position, economy, keeps, number, point, string,
+    BANK_COINS, DIRT, DIRT_SPRITES, GLOBALS, MARKET_RESTOCK, NOTHING, PET_TYPE, SlotError, UNDYED,
+    ZONE_DATA, dirt_cell, dirt_position, economy, keeps, number, point, string,
 };
 
 const BANK: &str = "objBank";
@@ -253,6 +253,20 @@ pub(super) fn globals(
         .ok_or(SlotError::Missing("GLOB chunk"))?
         .fields();
     let before = economy(original, fields);
+    let restock = world.market_restock().ceil();
+
+    if before.market_restock != restock
+        && let Some(like) = original.value(fields, MARKET_RESTOCK)
+        && let Some(value) = counted(like, restock as i32)
+    {
+        replace(original, out, GLOBALS, MARKET_RESTOCK, value)?;
+    }
+
+    if before.bank_coins != world.bank_coins() && original.value(fields, BANK_COINS).is_some() {
+        let coins = Value::Text(world.bank_coins().to_string().into_bytes());
+
+        replace(original, out, GLOBALS, BANK_COINS, coins)?;
+    }
 
     if before.pet_type != world.pet_type()
         && let Some(like) = original.value(fields, PET_TYPE)

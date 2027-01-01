@@ -98,6 +98,7 @@ const SPIKE_STRUCTURE: u8 = 42;
 const UNNAMED: [(&str, u8); 2] = [("objDummy", 40), ("objLocomotive", 41)];
 /// The colour of what was not dyed.
 pub(crate) const UNDYED: u32 = 0x00FF_FFFF;
+pub(crate) const MARKET_RESTOCK: &str = "MarketRestock";
 pub(crate) const PET_TYPE: &str = "PetType";
 pub(crate) const BANK_COINS: &str = "BankCoins";
 const BANK: &str = "objBank";

@@ -35,6 +35,8 @@ pub struct Screens {
     pub panel: Option<panels::Panel>,
     /// Something got is being shown, which everybody waits for.
     pub showing: bool,
+    /// A local player who could not pay a slot machine just now.
+    pub broke: Option<usize>,
 }
 
 impl Screens {

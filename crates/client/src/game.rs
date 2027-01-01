@@ -2,7 +2,8 @@ use anyhow::Result;
 use forager_assets::Assets;
 use forager_save::config::{Secret, option};
 use forager_sim::{
-    Drop, Enemy, GAME_OVER_LEAD, Object, PICKAXE, Sfx, TILE, Tool, dig_size, offered, usable,
+    Drop, Enemy, GAME_OVER_LEAD, MARKET, Object, PICKAXE, SLOT_MACHINE, Sfx, TILE, Tool, dig_size,
+    offered, usable,
 };
 use macroquad::prelude::*;
 
@@ -419,7 +420,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         }
 
         combat.draw_scene(world.scene(), view, scale);
-        living::draw(world, &mut icons, gui.assets, view, scale);
+        living::draw(world, &mut icons, gui.assets, &font, view, scale);
         details.draw_smoke(view, scale);
         effects.draw(&scenery, view, scale, now);
         machines.draw_darkness(world, view, scale, elapsed);
@@ -616,7 +617,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         if let Some(open) = &mut screens.panel {
             by = open.player;
 
-            if !open.frame(&mut gui, &shell.strings, world, &mut orders) {
+            if !open.frame(&mut gui, &shell.strings, world, elapsed, &mut orders) {
                 screens.panel = None;
             }
         }
@@ -720,7 +721,9 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
 /// Whether E does something with it.
 fn opens(object: &Object) -> bool {
-    object.job.is_some() || usable(object) || [VAULT].contains(&object.name.as_str())
+    object.job.is_some()
+        || usable(object)
+        || [MARKET, VAULT, SLOT_MACHINE].contains(&object.name.as_str())
 }
 
 /// `v431`: what bobs where it stands.

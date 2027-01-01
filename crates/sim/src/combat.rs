@@ -261,6 +261,8 @@ pub struct Scene {
     pub beams: Vec<Beam>,
     pub blasts: Vec<Blast>,
     pub bombs: Vec<Bomb>,
+    /// Games at slot machines.
+    pub slot_games: Vec<crate::economy::SlotGame>,
     /// An atomic bomb on its way down, and for how many ticks it has been.
     pub atomic: Option<(Vec2, u16)>,
     /// Where stars are coming down, and the ticks left.
