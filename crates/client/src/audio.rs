@@ -93,6 +93,7 @@ impl Audio {
 
         let mut mixer = self.mixer();
         let voice_pitch = match cue.pitch {
+            Pitch::Kept => 1.0,
             Pitch::Sound(low, high) => {
                 mixer.set_pitch(sound, gen_range(low, high));
 

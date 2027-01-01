@@ -3,6 +3,8 @@
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pitch {
+    /// Whatever the sound was last given, as the original leaves it.
+    Kept,
     /// Given to the sound, which keeps it.
     Sound(f32, f32),
 }
@@ -28,6 +30,10 @@ const fn cue(sounds: &'static [u16], pitch: Pitch, mode: Mode) -> Cue {
     }
 }
 
+const fn kept(sounds: &'static [u16]) -> Cue {
+    cue(sounds, Pitch::Kept, Mode::Play)
+}
+
 const fn tuned(sounds: &'static [u16], low: f32, high: f32) -> Cue {
     cue(sounds, Pitch::Sound(low, high), Mode::Play)
 }
@@ -39,7 +45,7 @@ const fn varied(sounds: &'static [u16]) -> Cue {
 
 /// The sounds of menus and prompts.
 pub mod ui {
-    use super::{Cue, tuned, varied};
+    use super::{Cue, kept, tuned, varied};
 
     /// A pointer moving over something, in the menus built of the original's parts.
     pub const HOVER: Cue = varied(&[163]);
@@ -49,6 +55,8 @@ pub mod ui {
     pub const SCROLL: Cue = tuned(&[169], 0.85, 1.15);
     pub const SELECT: Cue = varied(&[170]);
     pub const CONFIRM: Cue = varied(&[171]);
+    pub const CHOOSE_SKILL: Cue = kept(&[173]);
+    pub const SKILL_VIEW: Cue = varied(&[176]);
     pub const BUILD_OPEN: Cue = tuned(&[178], 1.0, 1.0);
     pub const BUILD_CLOSE: Cue = tuned(&[179], 1.0, 1.0);
     pub const BUILD_HOVER: Cue = varied(&[180]);

@@ -31,6 +31,7 @@ use crate::player_menu::{self, Order, Tab};
 use crate::scenery::Scenery;
 use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
+use crate::skill_grid::SkillGrid;
 use crate::status::Status;
 use crate::{Shell, hear};
 
@@ -538,6 +539,11 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             }
         }
 
+        if let Some(skills) = &mut screens.skills {
+            by = 0;
+            skills.frame(&mut gui, &shell.strings, world, elapsed, &mut orders);
+        }
+
         if let Some(open) = &screens.boons {
             open.draw(world, &status, &font);
         }
@@ -588,6 +594,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                     screens.craft = None;
                 }
                 Order::CancelCraft(station) => session.cancel(by, station),
+                Order::Learn(skill) => session.learn(by, skill),
                 Order::BuyLand { column, row } => session.buy_land(by, column, row),
                 Order::Build { structure, corner } => {
                     session.build(by, structure, corner.x, corner.y);
@@ -602,6 +609,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                 }
                 Order::SkillGrid => {
                     screens.menu = None;
+                    screens.skills = Some(SkillGrid::default());
                 }
                 Order::Close => screens.menu = None,
                 Order::Feats => {

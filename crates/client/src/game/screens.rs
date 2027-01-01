@@ -9,6 +9,7 @@ use crate::craft_panel::Panel;
 use crate::placement::Placement;
 use crate::player_menu::{PlayerMenu, Tab};
 use crate::session::Shown;
+use crate::skill_grid::SkillGrid;
 use crate::socket_panel::SocketPanel;
 
 /// Chests nearer than this draw the camera's eye.
@@ -18,6 +19,7 @@ const CHEST_SIGHT: f32 = 128.0;
 #[derive(Default)]
 pub struct Screens {
     pub menu: Option<PlayerMenu>,
+    pub skills: Option<SkillGrid>,
     pub craft: Option<Panel>,
     /// The ghost being placed, and whose it is.
     pub placing: Option<(Placement, usize)>,
@@ -36,6 +38,7 @@ impl Screens {
     /// The local player whom something open keeps from acting.
     pub fn busy(&self, player: usize) -> bool {
         self.showing
+            || self.skills.is_some() && player == 0
             || self.menu.as_ref().is_some_and(|menu| menu.player == player)
             || self
                 .craft
@@ -48,6 +51,7 @@ impl Screens {
     /// Whether the mouse belongs to something open.
     pub fn pointing(&self) -> bool {
         self.menu.is_some()
+            || self.skills.is_some()
             || self.craft.is_some()
             || self.placing.is_some()
             || self.boons.is_some()
@@ -56,6 +60,10 @@ impl Screens {
 
     /// The local player the front screen belongs to.
     pub fn owner(&self) -> usize {
+        if self.skills.is_some() {
+            return 0;
+        }
+
         self.craft
             .as_ref()
             .map(|craft| craft.player)
@@ -67,7 +75,7 @@ impl Screens {
     /// Whether a pad moves a cursor over what is open. The other screens take its
     /// directions themselves.
     pub fn wants_cursor(&self) -> bool {
-        if self.placing.is_some() {
+        if self.skills.is_some() || self.placing.is_some() {
             return false;
         }
 
@@ -82,6 +90,10 @@ impl Screens {
 
         if self.placing.take().is_some() {
             // Back to the list it was chosen from.
+        } else if let Some(skills) = &mut self.skills {
+            if skills.back() {
+                self.skills = None;
+            }
         } else if let Some(menu) = &mut self.menu {
             if menu.back() {
                 self.menu = None;

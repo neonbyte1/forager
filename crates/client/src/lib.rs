@@ -56,6 +56,7 @@ mod scenery;
 mod session;
 mod settings;
 mod sights;
+mod skill_grid;
 mod socket_panel;
 mod sprite;
 mod status;

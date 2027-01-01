@@ -62,6 +62,7 @@ pub enum Order {
         amount: Option<u32>,
     },
     CancelCraft(u32),
+    Learn(u8),
     BuyLand {
         column: u8,
         row: u8,
@@ -135,6 +136,13 @@ impl PlayerMenu {
         }
     }
 
+    /// The energy of the item looked at, which the energy bar previews.
+    pub fn energy_preview(&self, world: &World) -> Option<f32> {
+        (self.tab == Tab::Items)
+            .then(|| self.items.energy(world))
+            .flatten()
+    }
+
     /// Esc: closes what is open in front, else the menu. `true` if nothing is left.
     pub fn back(&mut self) -> bool {
         !match self.tab {
@@ -142,13 +150,6 @@ impl PlayerMenu {
             Tab::Items => self.items.back(),
             _ => false,
         }
-    }
-
-    /// The energy of the item looked at, which the energy bar previews.
-    pub fn energy_preview(&self, world: &World) -> Option<f32> {
-        (self.tab == Tab::Items)
-            .then(|| self.items.energy(world))
-            .flatten()
     }
 
     /// Draws the menu and takes its input.
