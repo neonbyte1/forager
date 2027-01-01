@@ -10,25 +10,39 @@ use serde::{Deserialize, Serialize};
 const MAX_THINGS: usize = 2048;
 const POSES: [Pose; 4] = [Pose::Idle, Pose::Walk, Pose::Windup, Pose::Attack];
 
+/// An enemy in few bytes, as every state holds hundreds of them: places and health
+/// are counted in [`FINE`]th parts, which takes one to three bytes each.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 struct EnemyData {
     id: u32,
     species: u8,
-    x: f32,
-    y: f32,
-    health: f32,
-    max_health: f32,
-    facing_left: bool,
+    x: i32,
+    y: i32,
+    health: u32,
+    max_health: u32,
+    /// [`FACING_LEFT`] and the other bits.
+    flags: u8,
     pose: u8,
-    frozen: bool,
-    burning: bool,
-    poisoned: bool,
-    flash: bool,
-    big: bool,
     /// How high above the ground it jumps.
-    lift: f32,
-    /// A watcher's charge, from 0 to 1.
-    charge: f32,
+    lift: i32,
+    /// A watcher's charge, in 255ths.
+    charge: u8,
+}
+
+const FINE: f32 = 8.0;
+const FACING_LEFT: u8 = 1;
+const FROZEN: u8 = 1 << 1;
+const BURNING: u8 = 1 << 2;
+const POISONED: u8 = 1 << 3;
+const FLASH: u8 = 1 << 4;
+const BIG: u8 = 1 << 5;
+
+fn fine(value: f32) -> i32 {
+    (value * FINE).round() as i32
+}
+
+fn coarse(value: i32) -> f32 {
+    value as f32 / FINE
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -56,8 +70,9 @@ pub struct FightData {
     beams: Vec<BeamData>,
     /// Place, radius and ticks left.
     blasts: Vec<(f32, f32, f32, u16)>,
-    /// Place, fuse, and whether it is a grenade.
+    /// Place, fuse and whether it is an electromagnetic grenade.
     bombs: Vec<(f32, f32, u16, bool)>,
+    /// Place of a falling atomic bomb and its ticks in the air.
     atomic: Option<(f32, f32, u16)>,
     envenomed: Vec<u32>,
 }
@@ -83,19 +98,25 @@ impl FightData {
                 .map(|enemy| EnemyData {
                     id: enemy.id,
                     species: number(&Species::ALL, enemy.species),
-                    x: enemy.position.x,
-                    y: enemy.position.y,
-                    health: enemy.health,
-                    max_health: enemy.max_health,
-                    facing_left: enemy.facing_left,
+                    x: fine(enemy.position.x),
+                    y: fine(enemy.position.y),
+                    // What still stands is never shown without health.
+                    health: fine(enemy.health).max(1) as u32,
+                    max_health: fine(enemy.max_health).max(1) as u32,
+                    flags: [
+                        (enemy.facing_left, FACING_LEFT),
+                        (enemy.frozen > 0, FROZEN),
+                        (enemy.burning > 0, BURNING),
+                        (enemy.poisoned > 0, POISONED),
+                        (enemy.flash > 0, FLASH),
+                        (enemy.big, BIG),
+                    ]
+                    .into_iter()
+                    .filter_map(|(set, bit)| set.then_some(bit))
+                    .sum(),
                     pose: number(&POSES, enemy.pose),
-                    frozen: enemy.frozen > 0,
-                    burning: enemy.burning > 0,
-                    poisoned: enemy.poisoned > 0,
-                    flash: enemy.flash > 0,
-                    big: enemy.big,
-                    lift: enemy.lift,
-                    charge: enemy.charge,
+                    lift: fine(enemy.lift),
+                    charge: (enemy.charge * f32::from(u8::MAX)) as u8,
                 })
                 .collect(),
             shots: scene
@@ -162,25 +183,21 @@ impl FightData {
             .into_iter()
             .map(|data| {
                 let species = *Species::ALL.get(usize::from(data.species))?;
-                let position = finite(data.x, data.y)?;
-
-                if !data.health.is_finite() || !data.max_health.is_finite() {
-                    return None;
-                }
-
+                let position = vec2(coarse(data.x), coarse(data.y));
                 let mut enemy = Enemy::new(species, data.id, position);
+                let flag = |bit| data.flags & bit != 0;
 
-                enemy.health = data.health;
-                enemy.max_health = data.max_health;
-                enemy.facing_left = data.facing_left;
+                enemy.health = data.health as f32 / FINE;
+                enemy.max_health = data.max_health as f32 / FINE;
+                enemy.facing_left = flag(FACING_LEFT);
                 enemy.pose = *POSES.get(usize::from(data.pose))?;
-                enemy.frozen = u16::from(data.frozen);
-                enemy.burning = u16::from(data.burning);
-                enemy.poisoned = u16::from(data.poisoned);
-                enemy.flash = u16::from(data.flash);
-                enemy.big = data.big;
-                enemy.lift = data.lift;
-                enemy.charge = data.charge;
+                enemy.frozen = u16::from(flag(FROZEN));
+                enemy.burning = u16::from(flag(BURNING));
+                enemy.poisoned = u16::from(flag(POISONED));
+                enemy.flash = u16::from(flag(FLASH));
+                enemy.big = flag(BIG);
+                enemy.lift = coarse(data.lift);
+                enemy.charge = f32::from(data.charge) / f32::from(u8::MAX);
 
                 Some(enemy)
             })

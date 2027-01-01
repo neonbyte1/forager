@@ -14,6 +14,7 @@ fn overworld() -> Map {
     };
 
     let tree = Object {
+        silhouette: None,
         id: 4,
         job: None,
         storage: Vec::new(),
@@ -22,7 +23,6 @@ fn overworld() -> Map {
         health: 0.0,
         kind: Kind::Other,
         extent: Area::default(),
-        silhouette: None,
         solid: false,
         name: "objTree".to_owned(),
         sprite: None,
@@ -140,8 +140,36 @@ fn a_fight_arrives_as_it_was_sent_and_nonsense_is_refused() {
 
     let mut broken = scene;
 
-    broken.enemies[0].position.x = f32::NAN;
+    broken.shots[0].position.x = f32::NAN;
     assert!(FightData::of(&broken).into_scene().is_none());
+}
+
+#[test]
+fn a_crowd_of_enemies_takes_few_bytes_each() {
+    const CROWD: u32 = 256;
+    // Ids and places as large as a land-full world has them.
+    let enemies = (0..CROWD)
+        .map(|number| {
+            let mut enemy = Enemy::new(Species::Slime, 1_000_000 + number, vec2(1300.25, 900.5));
+
+            enemy.health = 24.0;
+            enemy.max_health = 24.0;
+
+            enemy
+        })
+        .collect();
+    let scene = Scene {
+        enemies,
+        ..Scene::default()
+    };
+    let bytes = encode(&FightData::of(&scene)).unwrap();
+
+    assert!(bytes.len() < 20 * CROWD as usize, "{}", bytes.len());
+
+    let back = decode::<FightData>(&bytes).unwrap().into_scene().unwrap();
+
+    assert_eq!(back.enemies[0].position, vec2(1300.25, 900.5));
+    assert_eq!(back.enemies[0].health, 24.0);
 }
 
 #[test]
