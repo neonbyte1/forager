@@ -10,7 +10,7 @@ use anyhow::{Context, Result, ensure};
 use image::imageops;
 use libgm::prelude::*;
 use libgm::wad::elem::room::layer::Data;
-use libgm::wad::elem::sprite::Sprite;
+use libgm::wad::elem::sprite::{SepMaskType, Sprite};
 use libgm::wad::elem::texture_page_item::TexturePageItem;
 
 /// Identifies a `data.win`, so that players can tell whether theirs are the same.
@@ -131,6 +131,26 @@ pub struct Placement {
     pub rotation: f32,
 }
 
+/// A bitmap font as one picture with the place of each character in it.
+pub struct FontSheet {
+    pub image: RgbaImage,
+    pub glyphs: BTreeMap<char, SheetGlyph>,
+    /// The tallest glyph, which is what a line takes.
+    pub height: u16,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SheetGlyph {
+    pub x: u16,
+    pub y: u16,
+    pub width: u16,
+    pub height: u16,
+    /// How far the next character starts from this one.
+    pub advance: i16,
+    /// How far right of the pen the image is drawn.
+    pub offset: i16,
+}
+
 /// One character of a bitmap font.
 pub struct Glyph {
     pub image: RgbaImage,
@@ -195,6 +215,13 @@ impl Assets {
         })
     }
 
+    /// How many pictures a sprite has.
+    pub fn frame_count(&self, sprite: &str) -> Option<usize> {
+        let sprite = self.data.sprites.by_name(sprite, &self.data.strings).ok()?;
+
+        Some(sprite.textures.len())
+    }
+
     /// The corners of a sprite's collision box, relative to its origin.
     pub fn collision_box(&self, sprite: &str) -> Option<([f32; 2], [f32; 2])> {
         let sprite = self.data.sprites.by_name(sprite, &self.data.strings).ok()?;
@@ -204,6 +231,49 @@ impl Assets {
         let max = [sprite.margin_right + 1 - x, sprite.margin_bottom + 1 - y];
 
         Some((min.map(|v| v as f32), max.map(|v| v as f32)))
+    }
+
+    /// For a sprite that collides pixel by pixel, which pixels of its box do, as
+    /// width, height and rows for each of its masks; `None` for the others.
+    pub fn precise_masks(&self, sprite: &str) -> Option<Vec<(usize, usize, Vec<bool>)>> {
+        let sprite = self.data.sprites.by_name(sprite, &self.data.strings).ok()?;
+
+        if sprite.sep_masks != SepMaskType::Precise {
+            return None;
+        }
+
+        let left = usize::try_from(sprite.margin_left).ok()?;
+        let top = usize::try_from(sprite.margin_top).ok()?;
+        let width = usize::try_from(sprite.margin_right - sprite.margin_left + 1).ok()?;
+        let height = usize::try_from(sprite.margin_bottom - sprite.margin_top + 1).ok()?;
+
+        sprite
+            .collision_masks
+            .iter()
+            .map(|mask| {
+                let stride = (mask.width as usize).div_ceil(8);
+                let pixels = (top..top + height)
+                    .flat_map(|y| (left..left + width).map(move |x| (x, y)))
+                    .map(|(x, y)| {
+                        let byte = mask.data.0.get(y * stride + x / 8)?;
+
+                        Some(byte & (0x80 >> (x % 8)) != 0)
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+
+                Some((width, height, pixels))
+            })
+            .collect()
+    }
+
+    /// The middle of a sprite's picture, relative to its origin.
+    pub fn centre(&self, sprite: &str) -> Option<[f32; 2]> {
+        let sprite = self.data.sprites.by_name(sprite, &self.data.strings).ok()?;
+
+        Some([
+            sprite.width as f32 * 0.5 - sprite.origin_x as f32,
+            sprite.height as f32 * 0.5 - sprite.origin_y as f32,
+        ])
     }
 
     /// The icon of an item such as `Forager.ironore`.
@@ -332,6 +402,35 @@ impl Assets {
             .collect())
     }
 
+    /// As [`Self::font`], for fonts of too many characters to cut apart.
+    pub fn font_sheet(&mut self, name: &str) -> Result<FontSheet> {
+        let font = self.data.fonts.by_name(name, &self.data.strings)?;
+        let image = crop(&self.data, &mut self.pages, font.texture)?;
+        let glyphs: BTreeMap<char, SheetGlyph> = font
+            .glyphs
+            .iter()
+            .filter_map(|glyph| {
+                let place = SheetGlyph {
+                    x: glyph.x,
+                    y: glyph.y,
+                    width: glyph.width,
+                    height: glyph.height,
+                    advance: glyph.shift_modifier,
+                    offset: glyph.offset,
+                };
+
+                Some((glyph.character?, place))
+            })
+            .collect();
+        let height = glyphs.values().map(|glyph| glyph.height).max().unwrap_or(0);
+
+        Ok(FontSheet {
+            image,
+            glyphs,
+            height,
+        })
+    }
+
     /// The tiles of a tileset in index order. Tile 0 is the empty one.
     pub fn tiles(&mut self, name: &str) -> Result<Vec<RgbaImage>> {
         let tileset = self.data.tilesets.by_name(name, &self.data.strings)?;
@@ -367,24 +466,43 @@ impl Assets {
     pub fn frames(&mut self, name: &str) -> Result<(Vec<RgbaImage>, (i32, i32))> {
         let sprite = self.data.sprites.by_name(name, &self.data.strings)?;
         let origin = (sprite.origin_x, sprite.origin_y);
-        let mut frames = Vec::with_capacity(sprite.textures.len());
-
-        for &texture in &sprite.textures {
-            let region = crop(&self.data, &mut self.pages, texture)?;
-            let item = self.data.texture_page_items.by_ref(texture)?;
-            let mut canvas =
-                RgbaImage::new(item.bounding_width.into(), item.bounding_height.into());
-
-            imageops::replace(
-                &mut canvas,
-                &region,
-                item.target_x.into(),
-                item.target_y.into(),
-            );
-            frames.push(canvas);
-        }
+        let textures = sprite.textures.clone();
+        let frames = textures
+            .into_iter()
+            .map(|texture| self.canvas(texture))
+            .collect::<Result<_>>()?;
 
         Ok((frames, origin))
+    }
+
+    /// One picture of a sprite, which is held at its last past its end. For those
+    /// too long to hold whole.
+    pub fn frame(&mut self, name: &str, number: usize) -> Result<RgbaImage> {
+        let sprite = self.data.sprites.by_name(name, &self.data.strings)?;
+        let texture = sprite
+            .textures
+            .get(number)
+            .or_else(|| sprite.textures.last())
+            .copied()
+            .with_context(|| format!("sprite {name} has no frames"))?;
+
+        self.canvas(texture)
+    }
+
+    /// A texture in the size its sprite has.
+    fn canvas(&mut self, texture: GMRef<TexturePageItem>) -> Result<RgbaImage> {
+        let region = crop(&self.data, &mut self.pages, texture)?;
+        let item = self.data.texture_page_items.by_ref(texture)?;
+        let mut canvas = RgbaImage::new(item.bounding_width.into(), item.bounding_height.into());
+
+        imageops::replace(
+            &mut canvas,
+            &region,
+            item.target_x.into(),
+            item.target_y.into(),
+        );
+
+        Ok(canvas)
     }
 }
 
