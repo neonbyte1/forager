@@ -25,6 +25,7 @@ pub use crate::dungeon::{
     BARRIER, CART, DOOR, DUNGEON_RECEPTOR, EMITTER, FAIRY, FIRE_BRAZIER, FROZEN_SMALL, Finds, KEY,
     LANTERN, MIRROR, TURRET, Tint, VINE, WALL, WIRE, ZONE, dress, is_boss_zone,
 };
+pub use crate::farming::{SEED_REACH, plant_of};
 pub use crate::fences::{FENCE, GATE};
 pub use crate::gather::{COIN, Change, DIG_SPOT, Drop, Inventory, REACH, damage, usable};
 pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
@@ -63,6 +64,7 @@ mod dig;
 mod droid;
 mod drops;
 mod dungeon;
+mod farming;
 mod fences;
 mod gather;
 mod gear;
@@ -206,6 +208,10 @@ pub struct World {
     unlocked_items: BTreeSet<u16>,
     /// What animals, critters and the pet are about.
     minds: BTreeMap<u32, husbandry::Mind>,
+    /// Ticks the dirt of each cell still lasts.
+    dirt_timers: BTreeMap<(i32, i32), u16>,
+    /// Ticks until each sprinkler waters again.
+    sprinklers: BTreeMap<u32, u16>,
     /// What each rod and drill is about.
     works: BTreeMap<u32, machines::Work>,
     /// Which animal the pet is; zero for none.
@@ -247,6 +253,8 @@ impl World {
             rescaled: BTreeSet::new(),
             unlocked_items: BTreeSet::new(),
             minds: BTreeMap::new(),
+            dirt_timers: BTreeMap::new(),
+            sprinklers: BTreeMap::new(),
             works: BTreeMap::new(),
             pet_type: 0,
             charged: BTreeMap::new(),
@@ -772,6 +780,7 @@ impl World {
         self.tend_structures();
         self.regrow_beets();
         self.tend_creatures();
+        self.tend_fields();
         self.run_machines();
     }
 }

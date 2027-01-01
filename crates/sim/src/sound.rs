@@ -416,6 +416,7 @@ impl World {
             Tool::Shovel(_) | Tool::Sword(_) => Sfx::Swing,
             Tool::Obliterator | Tool::Hammer | Tool::Place => Sfx::HeavySwing,
             Tool::Apply => match self.held_item(from, selected) {
+                Some(item) if crate::farming::plant_of(item).is_some() => return,
                 Some(item) if item == registry::key(registry::id::BOTTLED_WATER) => Sfx::Swing,
                 _ => Sfx::HeavySwing,
             },

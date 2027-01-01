@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::registry::{self, id};
-use crate::{Inventory, Kind, Object, PlayerId, Upkeep, Vec2, World, cell, vec2};
+use crate::{Change, Dirt, Inventory, Kind, Object, PlayerId, Upkeep, Vec2, World, cell, vec2};
 
 use super::gathering::{TREE_AT, lying, swing, tick, tree, world};
 
@@ -54,6 +54,46 @@ fn prototype(name: &str, kind: Kind) -> Object {
         kind,
         ..thing(0, name, Vec2::ZERO)
     }
+}
+
+const DRY: Dirt = Dirt {
+    irrigated: false,
+    frame: 0,
+};
+
+#[test]
+fn dirt_goes_away_after_two_minutes_unless_something_grows_on_it() {
+    let bare = cell(vec2(200.0, 200.0));
+    let planted = cell(BESIDE);
+    let plant = Object {
+        kind: Kind::Plant,
+        ..thing(0, "objWheat", (planted.as_vec2() + 0.5) * 16.0)
+    };
+    let (mut world, _) = world(vec![plant]);
+
+    world.apply(Change::Dug(bare, DRY));
+    world.apply(Change::Dug(planted, DRY));
+    idle(&mut world, 119 * SECOND);
+    assert!(world.map().dirt_at(bare).is_some());
+
+    idle(&mut world, 2 * SECOND);
+    assert!(world.map().dirt_at(bare).is_none());
+    assert!(world.map().dirt_at(planted).is_some());
+}
+
+#[test]
+fn a_sprinkler_wets_the_nine_tiles_around_it_and_no_more() {
+    let at = vec2(200.0, 200.0);
+    let (mut world, _) = world(vec![building(0, "objSprinkler", 16, at)]);
+    let near = cell(at) + glam::IVec2::new(1, 1);
+    let far = cell(at) + glam::IVec2::new(2, 0);
+
+    world.apply(Change::Dug(near, DRY));
+    world.apply(Change::Dug(far, DRY));
+    idle(&mut world, 3 * SECOND);
+
+    assert!(world.map().dirt_at(near).unwrap().irrigated);
+    assert!(!world.map().dirt_at(far).unwrap().irrigated);
 }
 
 #[test]

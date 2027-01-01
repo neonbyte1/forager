@@ -413,6 +413,10 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                 continue;
             }
 
+            if let Some(held) = world.held_item(at, session.selected(index)) {
+                living::draw_seed(world, &scenery, (at, aim), held, view, scale);
+            }
+
             match world.tool_for(at, session.selected(index)) {
                 Tool::Shovel(tier) => {
                     held.draw_dig_cursor(aim, dig_size(tier), view, scale);
