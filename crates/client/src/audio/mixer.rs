@@ -29,6 +29,7 @@ struct Setting {
 }
 
 struct Voice {
+    id: u64,
     sound: usize,
     source: Source,
     /// Frames of the source, with the part between two.
@@ -95,6 +96,7 @@ impl Mixer {
 
         self.started += 1;
         self.voices.push(Voice {
+            id: self.started,
             sound,
             source,
             position: 0.0,
@@ -107,6 +109,20 @@ impl Mixer {
         Some(VoiceId(self.started))
     }
 
+    /// `audio_sound_set_track_position` as a loop of a part: once the voice is
+    /// `past` seconds into its recording it goes `back` seconds.
+    pub fn rewind(&mut self, voice: VoiceId, past: f64, back: f64) {
+        if let Some(held) = self.voices.iter_mut().find(|held| held.id == voice.0) {
+            let rate = f64::from(held.source.rate());
+
+            held.rewind = Some((past * rate, back * rate));
+        }
+    }
+
+    pub fn stop(&mut self, voice: VoiceId) {
+        self.voices.retain(|held| held.id != voice.0);
+    }
+
     pub fn stop_sound(&mut self, sound: usize) {
         self.voices.retain(|voice| voice.sound != sound);
     }
@@ -115,10 +131,31 @@ impl Mixer {
         self.voices.iter().any(|voice| voice.sound == sound)
     }
 
+    pub fn set_voice(&mut self, voice: VoiceId, gain: f32) {
+        if let Some(held) = self.voices.iter_mut().find(|held| held.id == voice.0) {
+            held.gain = gain;
+        }
+    }
+
     /// The pitch of a sound, which every voice of it follows.
     pub fn set_pitch(&mut self, sound: usize, pitch: f32) {
         if let Some(setting) = self.settings.get_mut(sound) {
             setting.pitch = pitch;
+        }
+    }
+
+    /// The gain of a sound, reached after `seconds`.
+    pub fn set_gain(&mut self, sound: usize, gain: f32, seconds: f32) {
+        let Some(setting) = self.settings.get_mut(sound) else {
+            return;
+        };
+
+        setting.target = gain;
+
+        if seconds > 0.0 {
+            setting.slope = (gain - setting.gain).abs() / seconds;
+        } else {
+            setting.gain = gain;
         }
     }
 

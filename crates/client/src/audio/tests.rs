@@ -3,7 +3,7 @@ use std::path::Path;
 use forager_assets::Assets;
 use forager_sim::Sfx;
 
-use super::cues::{self, ui};
+use super::cues::{self, sound, ui};
 use super::decode::Recording;
 
 /// How many sounds the game of 4.1.9 has.
@@ -15,7 +15,12 @@ fn every_cue_names_sounds_the_game_has() {
         .iter()
         .filter_map(|&sfx| cues::world(sfx))
         .flat_map(|cue| cue.sounds)
-        .chain(ui::HOVER.sounds);
+        .chain(ui::HOVER.sounds)
+        .chain(&[
+            sound::STAR_IDLE,
+            sound::SKILL_LOOP_RISE,
+            sound::MINECART_LOOP,
+        ]);
 
     for &number in numbers {
         assert!(usize::from(number) < SOUNDS, "no sound {number}");

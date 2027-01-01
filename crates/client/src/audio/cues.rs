@@ -6,7 +6,22 @@ use forager_sim::Sfx;
 /// Numbers of sounds the client plays or stops by itself.
 pub mod sound {
     pub const BOW_DRAW: u16 = 152;
+    pub const WATCHER_ALARM_LOOP: u16 = 24;
+    pub const WATCHER_LASER_LOOP: u16 = 26;
+    pub const BONE_LOOP: u16 = 35;
+    pub const GUARDIAN_CHARGING: u16 = 48;
+    pub const GUARDIAN_MOVING: u16 = 51;
+    pub const STAR_FALLING: u16 = 80;
+    pub const STAR_IDLE: u16 = 82;
+    pub const LOCOMOTIVE_MOVING: u16 = 108;
+    pub const MINECART_START: u16 = 117;
+    pub const MINECART_LOOP: u16 = 118;
+    pub const BOMB_FUSE: u16 = 146;
+    pub const SKILL_LOOP: u16 = 174;
+    pub const SKILL_LOOP_RISE: u16 = 175;
     pub const THUNDER: u16 = 198;
+    pub const VOID_PORTAL_OPEN: u16 = 129;
+    pub const VOID_PORTAL_LOOP: u16 = 130;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

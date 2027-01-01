@@ -912,13 +912,15 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                 &mut shell.audio,
                 session.world(),
                 &screens,
-                (own.selected, prompt),
+                (own.position, own.selected, prompt),
                 elapsed,
             );
         }
 
         next_frame().await;
     };
+
+    soundscape.stop(&mut shell.audio);
 
     if left != Left::Reload {
         session.save()?;

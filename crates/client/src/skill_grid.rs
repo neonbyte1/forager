@@ -84,6 +84,11 @@ impl SkillGrid {
         self.looking.take().is_none()
     }
 
+    /// How far the skill looked at is learned while it is held.
+    pub fn held(&self) -> Option<f32> {
+        self.looking.filter(|_| self.held > 0.0).map(|_| self.held)
+    }
+
     /// Whether a skill is looked at.
     pub const fn looking(&self) -> bool {
         self.looking.is_some()

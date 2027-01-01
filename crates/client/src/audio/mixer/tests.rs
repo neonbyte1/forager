@@ -28,6 +28,17 @@ fn render(mixer: &mut Mixer, frames: usize) -> Vec<f32> {
 }
 
 #[test]
+fn loudness_is_that_of_recording_sound_voice_and_group() {
+    let mut mixer = mixer(0.5, 1);
+
+    mixer.set_group(1, 0.5);
+    mixer.set_gain(0, 0.5, 0.0);
+    mixer.play(0, false, 0.5, 1.0).unwrap();
+
+    assert_eq!(render(&mut mixer, 1), [0.125 / 16.0]);
+}
+
+#[test]
 fn a_voice_ends_with_its_recording_unless_looped() {
     let mut once = mixer(1.0, 0);
     let mut looped = mixer(1.0, 0);
@@ -56,6 +67,18 @@ fn the_pitch_of_a_sound_moves_voices_that_already_play() {
     mixer.set_pitch(0, 2.0);
 
     assert_eq!(render(&mut mixer, 3), [0.125, 0.375, 0.0]);
+}
+
+#[test]
+fn a_gain_is_reached_in_its_time() {
+    let mut mixer = mixer(1.0, 0);
+
+    mixer.set_gain(0, 0.0, 0.0);
+    mixer.set_gain(0, 1.0, 0.04);
+    mixer.play(0, true, 1.0, 1.0).unwrap();
+
+    // Half of the way after two of four hundredths.
+    assert_eq!(render(&mut mixer, 2), [0.0625, 0.125]);
 }
 
 #[test]

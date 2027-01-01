@@ -6,6 +6,7 @@ use forager_sim::{Sfx, World};
 use macroquad::prelude::*;
 use macroquad::rand::gen_range;
 
+use crate::audio::loops::Loops;
 use crate::audio::{Audio, Cue, Pitch, ui, world_cue};
 use crate::game::screens::Screens;
 use crate::panels;
@@ -47,6 +48,7 @@ fn friend(secrets: &Secrets, sfx: Sfx) -> Sfx {
 
 #[derive(Default)]
 pub struct Soundscape {
+    loops: Loops,
     seen: Seen,
     /// Seconds until each chest that appeared lands.
     chests: Vec<f32>,
@@ -59,6 +61,7 @@ impl Soundscape {
 
         for sfx in sounds {
             match sfx {
+                Sfx::StarCalled => self.loops.star_called(),
                 Sfx::ChestDrop => self.chests.push(CHEST_FALL),
                 Sfx::PickSwing if secrets.on(Secret::AnnoyingPickaxe) => {
                     let sound = gen_range(0, ANY_SOUND);
@@ -100,20 +103,28 @@ impl Soundscape {
         });
     }
 
-    /// One frame of everything else, for the first player with `selected`
+    /// One frame of everything else, for the first player at `ear` with `selected`
     /// in hand. `prompt` is what E would use.
     pub fn frame(
         &mut self,
         audio: &mut Audio,
         world: &World,
         screens: &Screens,
-        (selected, prompt): (u8, Option<u32>),
+        (ear, selected, prompt): (Vec2, u8, Option<u32>),
         elapsed: f32,
     ) {
         let fishing = (!world.scene().bobbers.is_empty()).then_some(selected);
 
         self.screens(audio, screens, (prompt, fishing));
+        self.loops.update(audio, world, ear, elapsed);
+        self.loops
+            .skill(audio, screens.skills.as_ref().and_then(|grid| grid.held()));
         self.land_chests(audio, elapsed);
+    }
+
+    /// Silences what only lasts as long as the game.
+    pub fn stop(&mut self, audio: &mut Audio) {
+        self.loops.stop(audio);
     }
 
     fn screens(

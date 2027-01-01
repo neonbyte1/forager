@@ -8,6 +8,7 @@ use forager_sim::Sfx;
 use macroquad::rand::gen_range;
 
 pub use self::cues::{Cue, Mode, Pitch, sound, ui, world as world_cue};
+pub use self::mixer::VoiceId;
 
 use self::decode::Recording;
 use self::device::Device;
@@ -16,6 +17,7 @@ use self::mixer::{Mixer, Track};
 mod cues;
 mod decode;
 mod device;
+pub mod loops;
 mod mixer;
 
 const EFFECTS_GROUP: usize = 0;
@@ -78,6 +80,10 @@ impl Audio {
 
     fn mixer(&self) -> MutexGuard<'_, Mixer> {
         self.mixer.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub const fn volumes(&self) -> Volumes {
+        self.volumes
     }
 
     /// `audio_group_set_gain` for both groups.
@@ -155,6 +161,43 @@ impl Audio {
         if let Some(cue) = cues::world(sfx) {
             self.play(&cue, now);
         }
+    }
+
+    /// Plays a sound as it was last tuned.
+    pub fn play_once(&mut self, sound: u16) {
+        self.mixer().play(usize::from(sound), false, 1.0, 1.0);
+    }
+
+    pub fn is_playing(&self, sound: u16) -> bool {
+        self.mixer().is_playing(usize::from(sound))
+    }
+
+    /// Has a looped voice go `back` seconds whenever it is `past` seconds in.
+    pub fn rewind(&mut self, voice: VoiceId, past: f64, back: f64) {
+        self.mixer().rewind(voice, past, back);
+    }
+
+    /// Starts a looped voice.
+    pub fn start_loop(&mut self, sound: u16, gain: f32, pitch: f32) -> Option<VoiceId> {
+        self.mixer().play(usize::from(sound), true, gain, pitch)
+    }
+
+    pub fn set_voice(&mut self, voice: VoiceId, gain: f32) {
+        self.mixer().set_voice(voice, gain);
+    }
+
+    /// The pitch of a sound, which every voice of it follows.
+    pub fn set_pitch(&mut self, sound: u16, pitch: f32) {
+        self.mixer().set_pitch(usize::from(sound), pitch);
+    }
+
+    /// The gain of a sound, reached after `seconds`.
+    pub fn set_gain(&mut self, sound: u16, gain: f32, seconds: f32) {
+        self.mixer().set_gain(usize::from(sound), gain, seconds);
+    }
+
+    pub fn stop(&mut self, voice: VoiceId) {
+        self.mixer().stop(voice);
     }
 }
 
