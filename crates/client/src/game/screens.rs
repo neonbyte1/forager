@@ -107,7 +107,12 @@ impl Screens {
             return;
         }
 
-        if self.panel.take().is_some() {
+        if let Some(panel) = self.panel.take() {
+            self.dismissed |= matches!(
+                panel.screen,
+                panels::Screen::Donate { .. } | panels::Screen::Wardrobe(_)
+            );
+
             return;
         }
 

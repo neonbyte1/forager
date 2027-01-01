@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::registry::{self};
+use crate::registry::{self, Slot};
 use crate::{
     Area, Building, Change, Command, Inventory, Kind, Line, MAP_TILES, Map, Object, PlayerId,
     ROOM_OBJECTS, Room, Speech, Tile, Upkeep, Vec2, World, vec2,
@@ -300,6 +300,52 @@ fn a_full_bundle_sets_out_its_chest_and_counts_its_feat() {
     world.place(id, at);
     world.use_object(id, chest);
     assert!(world.bundles()[4].collected);
+}
+
+#[test]
+fn a_feat_unlocks_at_a_hundred_once_and_gives_its_cosmetic() {
+    let (mut world, _) = world(Vec::new());
+    let mut feats = world.feats().clone();
+
+    feats.progress[61] = 99.999;
+    world.set_feats(feats);
+    tick(&mut world);
+    assert!(!world.feats().unlocked[61]);
+
+    let reward = World::feat_reward(61).unwrap();
+
+    world.wear_cosmetic(reward);
+    assert_ne!(world.outfit().worn[0], reward, "still locked");
+
+    let mut feats = world.feats().clone();
+
+    feats.progress[61] = 100.0;
+    world.set_feats(feats);
+    world.take_changes();
+    tick(&mut world);
+    assert!(world.feats().unlocked[61]);
+    assert!(world.take_changes().contains(&Change::Feat(61)));
+
+    tick(&mut world);
+    assert!(!world.take_changes().contains(&Change::Feat(61)));
+
+    world.wear_cosmetic(reward);
+
+    let slot = registry::cosmetics()[usize::from(reward)].slot;
+
+    assert_eq!(world.outfit().worn[slot as usize], reward);
+}
+
+#[test]
+fn a_wardrobe_holds_only_what_is_unlocked() {
+    let (mut world, _) = world(Vec::new());
+
+    // Those no feat and no veteran gives: a save's flag alone.
+    assert_eq!(world.wardrobe(Slot::Head).collect::<Vec<_>>(), [0]);
+
+    world.remember_feats(11, false);
+    assert!(world.cosmetic_unlocked(100));
+    assert!(!world.cosmetic_unlocked(46));
 }
 
 #[test]

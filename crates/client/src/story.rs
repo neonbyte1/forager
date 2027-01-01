@@ -11,12 +11,15 @@ use crate::placement::Lens;
 use crate::session::{Shown, Told};
 use crate::strings::Strings;
 
+pub use self::costume::Costume;
 pub use self::feats::FeatList;
 pub use self::sign::SignBox;
+pub use self::wardrobe::Wardrobe;
 
 use self::dialogue::Bubble;
 use self::toast::Toast;
 
+pub mod costume;
 mod dialogue;
 pub mod feats;
 pub mod museum;
@@ -24,6 +27,7 @@ pub mod people;
 pub mod sign;
 mod toast;
 pub mod trader;
+pub mod wardrobe;
 
 const PLAYERS: usize = 2;
 

@@ -1,6 +1,7 @@
 //! The 103 feats: their counters, what unlocks them and what follows.
 
 use crate::gather::Change;
+use crate::registry;
 use crate::stats::Character;
 use crate::{Sfx, World};
 
@@ -379,5 +380,13 @@ impl World {
     fn report_feats(&mut self) {
         self.changes
             .push(Change::Feats(Box::new(self.story.feats.clone())));
+    }
+
+    /// The cosmetic a feat gives, if any.
+    pub fn feat_reward(id: u8) -> Option<u8> {
+        (0_u8..)
+            .zip(registry::cosmetics())
+            .find(|(_, cosmetic)| cosmetic.unlock == registry::Unlock::Feat(id))
+            .map(|(number, _)| number)
     }
 }

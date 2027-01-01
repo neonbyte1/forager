@@ -15,6 +15,7 @@ pub use self::rooms::{BOOKCASE, FAIRY_POND, SIGNPOST_LETTERS, WARDROBE};
 pub(crate) use self::talk::GIANT_CRYSTAL;
 pub use self::talk::{GHOST_SIGHT, HOP_FROG, TRIVIA_LAST_ROUND};
 pub use self::trader::TRADER;
+pub use self::wardrobe::Outfit;
 
 mod barks;
 mod collecting;
@@ -25,6 +26,7 @@ mod props;
 mod rooms;
 mod talk;
 mod trader;
+mod wardrobe;
 
 /// Where a person is in what they have to say.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -77,6 +79,7 @@ pub(crate) struct Story {
     feats: Feats,
     /// The bars of the feats as guests were last told.
     reported: Option<[u16; FEATS]>,
+    outfit: Outfit,
     bundles: [BundleState; 8],
     /// The reward chests of bundles, by object.
     bundle_chests: BTreeMap<u32, u8>,

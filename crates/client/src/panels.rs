@@ -13,7 +13,7 @@ use crate::hud::CHALK;
 use crate::input::{self, action};
 use crate::lui;
 use crate::player_menu::Order;
-use crate::story::{FeatList, SignBox, museum, trader};
+use crate::story::{FeatList, SignBox, Wardrobe, museum, trader};
 use crate::strings::Strings;
 
 const SLOT_SPRITE: &str = "sprInventorySlot";
@@ -81,6 +81,7 @@ pub enum Screen {
         trader: u32,
         age: f32,
     },
+    Wardrobe(Box<Wardrobe>),
     Feats(FeatList),
     Sign(SignBox),
 }
@@ -352,6 +353,7 @@ impl Panel {
 
                 trader::screen(gui, strings, world, *id, *age, orders)
             }
+            Screen::Wardrobe(wardrobe) => wardrobe.screen(gui, strings, world, orders),
             Screen::Feats(list) => list.screen(gui, strings, world),
             Screen::Sign(sign) => sign.screen(gui, strings, orders),
             Screen::Fuel(station) => {

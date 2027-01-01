@@ -3,7 +3,7 @@
 
 use forager_save::{Field, SaveFile, Value};
 use forager_sim::{
-    BUNDLE_SLOTS, BundleState, Feats, HOP_FROG, Person, TRIVIA_LAST_ROUND, registry,
+    BUNDLE_SLOTS, BundleState, Feats, HOP_FROG, Outfit, Person, TRIVIA_LAST_ROUND, registry,
 };
 
 use super::{string, whole};
@@ -11,6 +11,8 @@ use super::{string, whole};
 pub(crate) const FEATS_UNLOCKED: &str = "FeatsUnlocked";
 pub(crate) const FEATS_PROGRESS: &str = "FeatsProgress";
 pub(crate) const FEATS_COMPLETED: &str = "FeatsCompleted";
+pub(crate) const COSMETIC_DATA: &str = "CosmeticData";
+pub(crate) const COSMETIC_UNLOCKS: &str = "CosmeticUnlocks";
 pub(crate) const BUNDLES: &str = "Bundles";
 pub(crate) const SCROLL_TIMER: &str = "ScrollTimer";
 pub(crate) const HINTS: &str = "Hints";
@@ -30,6 +32,7 @@ pub(crate) const NOBODY: &str = "<noone>";
 #[derive(Clone, Debug, Default)]
 pub struct Saga {
     pub feats: Feats,
+    pub outfit: Outfit,
     pub bundles: [BundleState; 8],
     pub scroll_timer: u16,
     pub hints: [bool; 4],
@@ -77,6 +80,8 @@ pub(crate) fn saga(game: &SaveFile, globals: &[Field]) -> Saga {
         }
     }
 
+    saga.outfit = outfit(game, globals);
+
     if let Some(Value::Records(records)) = game.value(globals, BUNDLES) {
         for (bundle, record) in saga.bundles.iter_mut().zip(records) {
             for (count, value) in bundle
@@ -107,6 +112,37 @@ pub(crate) fn saga(game: &SaveFile, globals: &[Field]) -> Saga {
     }
 
     saga
+}
+
+/// The number of the cosmetic a save spells this way.
+pub(crate) fn cosmetic_of(key: &str) -> Option<u8> {
+    registry::cosmetics()
+        .iter()
+        .position(|cosmetic| cosmetic.key == key)
+        .and_then(|number| u8::try_from(number).ok())
+}
+
+/// A name the game no longer knows leaves the slot as a new character has it.
+fn outfit(game: &SaveFile, globals: &[Field]) -> Outfit {
+    let mut outfit = Outfit {
+        found: set(game, globals, COSMETIC_UNLOCKS)
+            .into_iter()
+            .filter_map(|number| u8::try_from(number).ok())
+            .collect(),
+        ..Outfit::default()
+    };
+
+    for (worn, value) in outfit
+        .worn
+        .iter_mut()
+        .zip(list(game, globals, COSMETIC_DATA))
+    {
+        if let Some(number) = string(value).as_deref().and_then(cosmetic_of) {
+            *worn = number;
+        }
+    }
+
+    outfit
 }
 
 /// What a person's record says, `None` for what is no person's.

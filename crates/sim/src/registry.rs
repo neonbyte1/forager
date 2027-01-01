@@ -10,6 +10,7 @@ pub use self::spawns::{Cap, Cond, Spawn, Term};
 
 mod bundles;
 mod content;
+mod cosmetics;
 mod gear;
 mod items;
 mod npcs;
@@ -317,6 +318,11 @@ pub fn trader_pool() -> &'static [u16] {
 /// By the index the save lists them in.
 pub fn bundles() -> &'static [Bundle] {
     &bundles::BUNDLES
+}
+
+/// By number.
+pub fn cosmetics() -> &'static [Cosmetic] {
+    cosmetics::COSMETICS
 }
 
 /// The item a save spells this way.

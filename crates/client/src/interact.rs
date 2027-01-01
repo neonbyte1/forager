@@ -62,6 +62,7 @@ pub fn use_aimed(session: &mut Session, screens: &mut Screens, index: usize, aim
             trader: id,
             age: 0.0,
         }),
+        WARDROBE => Some(panels::Screen::Wardrobe(Box::default())),
         MUSEUM_BUNDLE if near => bundle
             .and_then(|bundle| u8::try_from(bundle).ok())
             .map(|bundle| panels::Screen::Donate { bundle, age: 0.0 }),

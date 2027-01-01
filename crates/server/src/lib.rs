@@ -151,6 +151,7 @@ impl Server {
             &MenuAction::TradeSell { trader, slot, all } => {
                 world.sell_to_trader(id, trader, slot, all);
             }
+            &MenuAction::Wear(number) => world.wear_cosmetic(number),
             MenuAction::Write { sign, words } => world.write_on_sign(id, *sign, words),
             MenuAction::MenuClosed => world.menu_closed(id),
             &MenuAction::LockToolbar(lock) => world.lock_toolbar(lock),

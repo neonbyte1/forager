@@ -19,6 +19,7 @@ const LOCKED_BOX_SPRITE: &str = "sprTextBoxDisabled";
 const ICON_SPRITE: &str = "sprFeats";
 const LOCKED_SPRITE: &str = "sprFeatsLocked";
 const BAR_SPRITE: &str = "sprFeatBar";
+const REWARD_SPRITE: &str = "sprCosmeticItemIcons";
 const BAR_WIDTH: f32 = 360.0;
 const UNKNOWN: &str = "????";
 
@@ -153,4 +154,18 @@ fn entry(
         Rect::new(x - 180.0, y + 48.0, width, 15.0),
         tint,
     );
+
+    let rewarded = u8::try_from(id).is_ok_and(|id| World::feat_reward(id).is_some());
+
+    if unlocked && rewarded {
+        gui.text(
+            Face::Plain,
+            &format!("{}:", strings.get("uiReward")),
+            vec2(x - 20.0, y + 75.0),
+            1.0,
+            Align::Centre,
+            name_colour,
+        );
+        gui.sprite(REWARD_SPRITE, id, vec2(x + 45.0, y + 75.0), 2.0, tint);
+    }
 }

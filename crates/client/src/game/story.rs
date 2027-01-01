@@ -5,12 +5,13 @@ use forager_assets::Assets;
 use forager_sim::{Line, Object, PlayerId, Speech, World};
 use macroquad::prelude::*;
 
+use super::{BLINK_TICKS, FROZEN_TINT, HURT_TINT};
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::CHALK;
 use crate::input::{self, action};
 use crate::lui;
 use crate::scenery::Scenery;
-use crate::session::Told;
+use crate::session::{Shown, Told};
 use crate::story::{StoryUi, museum};
 use crate::strings::Strings;
 
@@ -82,6 +83,17 @@ pub fn draw_person(
     );
 
     true
+}
+
+/// The hurt and frozen colours, without the one that tells players apart.
+pub fn unharmed(player: &Shown) -> Color {
+    if player.frozen > 0 {
+        FROZEN_TINT
+    } else if player.safe > 0 && (player.safe / BLINK_TICKS) % 2 == 1 {
+        HURT_TINT
+    } else {
+        WHITE
+    }
 }
 
 /// `objLeaderboardDisplay`: the run of a timed mode is over. Without Steam there

@@ -1,5 +1,6 @@
 //! `WorldControl_Draw_64`: the toast of an unlocked feat.
 
+use forager_sim::World;
 use macroquad::prelude::*;
 
 use crate::gui::{self, Align, Face, Gui, faded};
@@ -12,6 +13,7 @@ const POP: f32 = 60.0;
 const FLASH: f32 = 60.0;
 const SIZE: Vec2 = vec2(420.0, 130.0);
 const ICON_SPRITE: &str = "sprFeats";
+const REWARD_SPRITE: &str = "sprCosmeticItemIcons";
 
 pub struct Toast {
     feat: u8,
@@ -67,6 +69,29 @@ impl Toast {
             Align::Left,
             WHITE,
         );
+
+        if World::feat_reward(self.feat).is_some() {
+            let reward = format!("{}:", strings.get("uiReward"));
+
+            gui.text(
+                Face::Plain,
+                &reward,
+                vec2(left, centre.y + 40.0 * pop),
+                pop,
+                Align::Left,
+                GREEN,
+            );
+            gui.sprite(
+                REWARD_SPRITE,
+                self.feat.into(),
+                vec2(
+                    left + gui.width(Face::Plain, &reward, pop) + 24.0,
+                    centre.y + 40.0 * pop,
+                ),
+                2.0 * pop,
+                WHITE,
+            );
+        }
 
         gui.rect(area, faded(WHITE, (1.0 - self.age / FLASH).max(0.0)));
 

@@ -53,6 +53,8 @@ pub mod ui {
     pub const MOVE: Cue = tuned(&[163], 0.85, 1.15);
     pub const CANCEL: Cue = varied(&[168]);
     pub const SCROLL: Cue = tuned(&[169], 0.85, 1.15);
+    /// `sndUiScroll` as the wardrobe turns a garment over.
+    pub const TURN: Cue = varied(&[169]);
     pub const TRANSFER: Cue = kept(&[169]);
     pub const SELECT: Cue = varied(&[170]);
     pub const CONFIRM: Cue = varied(&[171]);

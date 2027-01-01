@@ -5,8 +5,9 @@ use forager_sim::{HOP_FROG, Object, Person, TRADER, World, registry};
 
 use super::{field_mut, replace};
 use crate::slot::story::{
-    BUNDLES, COLLECTED, COMPLETE, COUNTS, FEATS_COMPLETED, FEATS_PROGRESS, FEATS_UNLOCKED, HINTS,
-    NOBODY, PLAYTIME, QUEST, REQUIREMENT, SCROLL_TIMER, SPOKEN, STATE, offers, person, saga,
+    BUNDLES, COLLECTED, COMPLETE, COSMETIC_DATA, COSMETIC_UNLOCKS, COUNTS, FEATS_COMPLETED,
+    FEATS_PROGRESS, FEATS_UNLOCKED, HINTS, NOBODY, PLAYTIME, QUEST, REQUIREMENT, SCROLL_TIMER,
+    SPOKEN, STATE, offers, person, saga,
 };
 use crate::slot::{GLOBALS, NOTHING, SlotError};
 
@@ -133,6 +134,19 @@ pub(super) fn globals(
         }
 
         values.push((FEATS_COMPLETED, Value::U8(feats.completed())));
+
+        // What the new feats give; flags are only ever added, never lost.
+        let flags = (0_u8..)
+            .zip(registry::cosmetics())
+            .map(|(number, _)| number)
+            .filter(|&number| {
+                before.outfit.found.contains(&number) || world.cosmetic_unlocked(number)
+            })
+            .map(u16::from);
+
+        if let Some(value) = bits(original, fields, COSMETIC_UNLOCKS, flags) {
+            values.push((COSMETIC_UNLOCKS, value));
+        }
     }
 
     if let Some(Value::Array { kind, items }) = original.value(fields, FEATS_PROGRESS) {
@@ -154,6 +168,30 @@ pub(super) fn globals(
                 },
             ));
         }
+    }
+
+    let outfit = world.outfit();
+
+    if before.outfit.worn != outfit.worn
+        && let Some(Value::Array { kind, items }) = original.value(fields, COSMETIC_DATA)
+    {
+        let mut now = items.clone();
+
+        for ((item, &number), &was) in now.iter_mut().zip(&outfit.worn).zip(&before.outfit.worn) {
+            if number != was
+                && let Some(cosmetic) = registry::cosmetics().get(usize::from(number))
+            {
+                *item = Value::Text(cosmetic.key.as_bytes().to_vec());
+            }
+        }
+
+        values.push((
+            COSMETIC_DATA,
+            Value::Array {
+                kind: *kind,
+                items: now,
+            },
+        ));
     }
 
     if before.bundles != *world.bundles()

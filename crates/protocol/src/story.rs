@@ -1,6 +1,8 @@
 //! People, feats, cosmetics and the museum, on the wire.
 
-use forager_sim::{BundleState, FEATS, Feats, Line, Person, PlayerId, Speech, World};
+use forager_sim::{
+    BundleState, FEATS, Feats, Line, Outfit, Person, PlayerId, Speech, World, registry,
+};
 use serde::{Deserialize, Serialize};
 
 /// Far above the longest name of a quest or state.
@@ -136,6 +138,33 @@ impl FeatsData {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OutfitData {
+    worn: [u8; 4],
+    found: Vec<u8>,
+}
+
+impl From<&Outfit> for OutfitData {
+    fn from(outfit: &Outfit) -> Self {
+        Self {
+            worn: outfit.worn,
+            found: outfit.found.clone(),
+        }
+    }
+}
+
+impl OutfitData {
+    pub fn into_outfit(self) -> Option<Outfit> {
+        let count = registry::cosmetics().len();
+        let known = |&number: &u8| usize::from(number) < count;
+
+        (self.found.len() <= count && self.worn.iter().all(known)).then_some(Outfit {
+            worn: self.worn,
+            found: self.found,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BundleData {
     counts: [u8; 10],
@@ -168,6 +197,7 @@ impl From<BundleData> for BundleState {
 pub(crate) struct StoryData {
     people: Vec<(u32, PersonData)>,
     feats: FeatsData,
+    outfit: OutfitData,
     bundles: [BundleData; 8],
     books: Vec<u32>,
 }
@@ -180,6 +210,7 @@ impl StoryData {
                 .map(|(id, person)| (id, person.into()))
                 .collect(),
             feats: world.feats().into(),
+            outfit: world.outfit().into(),
             bundles: world.bundles().map(BundleData::from),
             books: world.books().iter().copied().collect(),
         }
@@ -196,6 +227,7 @@ impl StoryData {
         }
 
         world.set_feats(self.feats.into_feats()?);
+        world.set_outfit(self.outfit.into_outfit()?);
         world.set_bundles(self.bundles.map(BundleState::from));
 
         world.apply(forager_sim::Change::Books(self.books));

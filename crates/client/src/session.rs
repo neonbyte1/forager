@@ -70,7 +70,10 @@ pub enum Told {
 
 /// A player as it should be drawn.
 pub struct Shown {
+    pub number: u32,
     pub position: Vec2,
+    pub facing_left: bool,
+    pub walking: bool,
     /// Whether this machine controls it.
     pub local: bool,
     /// Seconds left of its swing, and the direction.
@@ -79,6 +82,9 @@ pub struct Shown {
     /// The place in the hotbar of what is in hand.
     pub selected: u8,
     pub hp: u8,
+    /// Ticks left of being safe from harm, of being frozen and until being back.
+    pub safe: u16,
+    pub frozen: u16,
     pub dead: u16,
     /// Ticks the bow has been drawn.
     pub draw: u16,
@@ -748,12 +754,17 @@ impl Session {
                 .players()
                 .filter_map(|(id, player)| {
                     Some(Shown {
+                        number: id.number(),
                         position: server.shown_position(id)?,
+                        facing_left: player.facing_left,
+                        walking: player.walking,
                         local: local.contains(&id),
                         swing_left: player.swing.left,
                         swing_angle: player.swing.angle,
                         selected: player.selected,
                         hp: player.fighter.hp,
+                        safe: player.fighter.safe,
+                        frozen: player.fighter.frozen,
                         dead: player.fighter.dead,
                         draw: player.fighter.draw,
                         riding: player.fighter.riding,
@@ -772,12 +783,17 @@ impl Session {
                     let player = prediction.world().player(*me)?;
 
                     Some(Shown {
+                        number: *number,
                         position: prediction.shown_position(*me)?,
+                        facing_left: player.facing_left,
+                        walking: player.walking,
                         local: true,
                         swing_left: player.swing.left,
                         swing_angle: player.swing.angle,
                         selected: player.selected,
                         hp: player.fighter.hp,
+                        safe: player.fighter.safe,
+                        frozen: player.fighter.frozen,
                         dead: player.fighter.dead,
                         draw: player.fighter.draw,
                         riding: player.fighter.riding,
@@ -788,12 +804,17 @@ impl Session {
                     .values()
                     .filter(|remote| remote.state.number != *number)
                     .map(|remote| Shown {
+                        number: remote.state.number,
                         position: remote.shown,
+                        facing_left: remote.state.facing_left,
+                        walking: remote.state.walking,
                         local: false,
                         swing_left: remote.state.swing_left,
                         swing_angle: remote.state.swing_angle,
                         selected: remote.state.selected,
                         hp: remote.state.hp,
+                        safe: remote.state.safe,
+                        frozen: remote.state.frozen,
                         dead: remote.state.dead,
                         draw: remote.state.draw,
                         riding: remote.state.riding,

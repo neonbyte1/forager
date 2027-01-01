@@ -11,7 +11,7 @@ use macroquad::prelude::*;
 use self::controls::Hands;
 use self::overlays::{draw_death, draw_fps, draw_jobs};
 use self::screens::{Screens, sight};
-use self::story::{draw_person, end_screen, poor};
+use self::story::{draw_person, end_screen, poor, unharmed};
 use crate::audio::ui;
 use crate::camera::{self, Camera};
 use crate::combat::Combat;
@@ -39,7 +39,7 @@ use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
 use crate::skill_grid::SkillGrid;
 use crate::status::Status;
-use crate::story::{FeatList, SignBox, StoryUi, museum};
+use crate::story::{Costume, FeatList, SignBox, StoryUi, costume::Stance, museum};
 use crate::{Shell, hear};
 
 pub mod screens;
@@ -48,17 +48,24 @@ mod controls;
 mod overlays;
 mod story;
 
+const FRAMES_PER_SECOND: f32 = 10.0;
 const TALKING_ZOOM: f32 = 0.15;
 const CLOSEST_TALK: f32 = 0.75;
 const FARTHEST_TALK: f32 = 1.0;
 const SPIRIT_ORB: &str = "Forager.spiritorb";
 /// Seconds from a press on the game over screen until it leaves.
 const GAME_OVER_SKIP: f32 = 0.5;
+/// A player who was just hurt is tinted and blinks, this many ticks at a time.
+const BLINK_TICKS: u16 = 8;
+const HURT_TINT: Color = Color::from_rgba(255, 90, 90, 255);
+const FROZEN_TINT: Color = Color::from_rgba(130, 190, 255, 255);
 /// How long a quake and its rumble last, and those of putting something down.
 const SHAKE_SECONDS: f32 = 0.25;
 const PLACE_SHAKE_SECONDS: f32 = 0.2;
 /// Frames per second of a working station.
 const WORKING_FRAMES_PER_SECOND: f64 = 8.0;
+/// By player number, so that everybody sees the same colours.
+const TINTS: [Color; 4] = [WHITE, PINK, SKYBLUE, GOLD];
 
 /// Something drawn over the ground. Lower on screen is nearer the camera.
 enum Standing<'a> {
@@ -106,6 +113,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
     let mut hands = Hands::default();
     let mut popups = Popups::default();
     let mut story = StoryUi::default();
+    let mut costume = Costume::default();
     let finished = session.world().clock().finished();
 
     session.remember_feats(
@@ -467,6 +475,19 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                 // Whoever drives a train is inside it.
                 Standing::Player(player) if driving(map, player) => {}
                 Standing::Player(player) => {
+                    costume.draw(
+                        gui.assets,
+                        world.outfit().worn,
+                        Stance {
+                            walking: player.walking,
+                            frame: (get_time() as f32 * FRAMES_PER_SECOND) as usize,
+                            at: player.position - view.point(),
+                            scale,
+                            flipped: player.facing_left,
+                        },
+                        tint(player),
+                        unharmed(player),
+                    );
                     Combat::draw_over_player(
                         player.position,
                         (player.hp, world.vitals().max_hp),
@@ -823,6 +844,17 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
     next_frame().await;
 
     Ok(left)
+}
+
+/// By number, unless something happens to the player.
+fn tint(player: &Shown) -> Color {
+    if player.frozen > 0 {
+        FROZEN_TINT
+    } else if player.safe > 0 && (player.safe / BLINK_TICKS) % 2 == 1 {
+        HURT_TINT
+    } else {
+        TINTS[player.number as usize % TINTS.len()]
+    }
 }
 
 /// Whether E does something with it.
