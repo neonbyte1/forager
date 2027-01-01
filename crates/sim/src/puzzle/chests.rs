@@ -1,14 +1,14 @@
 //! The chests puzzles leave, the frozen one that has to be thawed, and what the
 //! obliterator does to puzzle objects.
 
-use super::land_centre;
-use crate::map::Area;
+use super::{BRAZIER, EYE, MONOLITH, RECEPTOR, SOCKET, STATUE, land_centre};
+use crate::map::{Area, Biome};
 use crate::{Change, DIG_SPOT, FROZEN_SMALL, Object, Vec2, World, dungeon, loot};
 
 pub const CHEST: &str = "objTreasureChest";
 pub const CHEST_SMALL: &str = "objTreasureChestSmall";
 /// The small chest with a skull on it, which holds an orb instead of coins.
-const SKULL_SPRITE: &str = "sprTreasureChestSkull";
+pub(crate) const SKULL_SPRITE: &str = "sprTreasureChestSkull";
 const SPIRIT_ORB: &str = "Forager.spiritorb";
 pub(crate) const FROZEN_CHEST: &str = "objFrozenChest";
 const KEY_ITEM: &str = "Forager.key";
@@ -17,10 +17,43 @@ const SKELETON_KEY: &str = "Forager.SkeletonKey";
 pub const ICE: f32 = 180.0;
 const THAW_PER_TICK: f32 = 0.33;
 const BURN_TICKS: u16 = 300;
+/// Ice an explosion takes off, and how much less far it reaches for that.
+const BLAST_THAW: f32 = 90.0;
+const BLAST_SLACK: f32 = 10.0;
 /// Guests are told of the thaw in steps of this much ice.
 const THAW_STEP: f32 = 18.0;
 /// From the middle of the land to the chest of its hidden dig spots.
 const SPOTS_CHEST: Vec2 = Vec2::new(48.0, -62.0);
+/// What the obliterator leaves nothing of.
+const DESTROYED: [&str; 9] = [
+    EYE,
+    MONOLITH,
+    BRAZIER,
+    "objPushDownPillar",
+    "objVolcanoPushDownPillar",
+    "objRunicPillar",
+    "objBell",
+    RECEPTOR,
+    "objRunicHint",
+];
+
+/// What the ground does to a small chest of the overworld: in the desert it holds
+/// an orb, on a volcano it burns until ice puts it out.
+pub fn weather_chest(chest: &mut Object, overworld: Vec2) {
+    let position = chest.position;
+
+    if chest.name != CHEST_SMALL || position.cmpge(overworld).any() {
+        return;
+    }
+
+    let land = (position / (crate::LAND_TILES as f32 * crate::TILE)).as_uvec2();
+
+    match Biome::of_land(land.x as usize, land.y as usize) {
+        Biome::Desert => chest.sprite = Some(SKULL_SPRITE.to_owned()),
+        Biome::Volcano => chest.riddle.burn = 1,
+        _ => {}
+    }
+}
 
 impl World {
     /// Hands over what a chest holds and takes it off the map.
@@ -47,6 +80,7 @@ impl World {
             self.record_chest(chest.id);
         }
 
+        self.count_chest();
         self.map.remove(chest.id);
         self.changes.push(Change::Removed(chest.id));
 
@@ -155,6 +189,27 @@ impl World {
         }
     }
 
+    /// An explosion takes half the ice off the first frozen chest it reaches.
+    pub(super) fn blast_chest(&mut self, at: Vec2, radius: f32) {
+        let Some(chest) = self
+            .map
+            .objects()
+            .iter()
+            .find(|object| {
+                object.name == FROZEN_CHEST && object.area().distance(at) <= radius - BLAST_SLACK
+            })
+            .cloned()
+        else {
+            return;
+        };
+
+        if chest.riddle.thawed + BLAST_THAW >= ICE {
+            self.thaw(&chest);
+        } else {
+            self.remember(chest.id, |riddle| riddle.thawed += BLAST_THAW);
+        }
+    }
+
     /// The ice is gone: a chest that opens takes its place.
     fn thaw(&mut self, chest: &Object) {
         self.map.remove(chest.id);
@@ -162,23 +217,38 @@ impl World {
         self.reward(chest.position);
     }
 
-    /// The obliterator thaws at once and knocks items out of sockets.
+    /// The obliterator thaws at once, knocks items out of sockets and takes most
+    /// puzzle objects for good.
     pub(crate) fn obliterate_puzzles(&mut self, area: Area) {
         let struck: Vec<Object> = self
             .map
             .objects()
             .iter()
-            .filter(|object| object.area().overlaps(area))
-            .filter(|object| object.name == FROZEN_CHEST || object.riddle.socket.is_some())
+            .filter(|object| object.shape().overlaps(area))
+            .filter(|object| {
+                let name = object.name.as_str();
+
+                name == FROZEN_CHEST
+                    || name == SOCKET
+                    || name == STATUE
+                    || name == crate::LANTERN
+                    || DESTROYED.contains(&name)
+            })
             .cloned()
             .collect();
 
         for object in struck {
             if object.name == FROZEN_CHEST {
                 self.thaw(&object);
-            } else {
+
+                continue;
+            }
+
+            if object.riddle.socket.is_some() {
                 self.take_back(&object);
             }
+
+            self.remove_object(object.id);
         }
     }
 }

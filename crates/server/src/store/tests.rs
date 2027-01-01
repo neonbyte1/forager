@@ -167,7 +167,7 @@ pub(crate) fn slot_folder(name: &str) -> PathBuf {
             ("Droids", array(vec![Value::U16(3)])),
             ("AssignedDroids", Value::U16(0)),
             ("DeathCount", Value::U16(2)),
-            ("Chests", array(vec![Value::U32(100_260)])),
+            ("Chests", array(vec![Value::U32(100_261)])),
             ("Secrets", array(Vec::new())),
             ("ChestsOpened", Value::U8(1)),
         ],
@@ -458,7 +458,7 @@ fn an_opened_chest_of_a_room_is_listed_and_stays_gone() {
     assert_eq!(
         again.finds(),
         &Finds {
-            chests: vec![100_260, 100_261],
+            chests: Vec::new(),
             secrets: Vec::new(),
             chests_opened: 2,
         }

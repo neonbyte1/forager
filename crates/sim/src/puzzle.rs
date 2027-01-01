@@ -1,15 +1,16 @@
 //! Things that are pressed, filled, hit or charged in the right way for a reward.
 //! Solutions, starting states and rewards are those of Forager 4.1.9.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::map::Area;
 use crate::{
-    Change, FROZEN_SMALL, LAND_TILES, MIRROR, NOTHING, Object, PlayerId, TILE, Vec2, World,
+    Change, FIRE_BRAZIER, FROZEN_SMALL, LAND_TILES, LANTERN, MIRROR, NOTHING, Object, PlayerId,
+    TILE, Vec2, World,
 };
 
 pub(crate) use self::chests::FROZEN_CHEST;
-pub use self::chests::{CHEST, CHEST_SMALL, ICE};
+pub use self::chests::{CHEST, CHEST_SMALL, ICE, weather_chest};
 pub use self::offerings::{SOCKET, STATUE};
 pub use self::power::{CUBE, RECEPTOR};
 pub use self::sequences::{BRAZIER, LANTERN_DOWN, MUSHROOM};
@@ -29,35 +30,60 @@ const BRAZIERS: usize = 1;
 const MUSHROOMS: usize = 2;
 const BELLS: usize = 3;
 const RUNIC_PILLARS: usize = 4;
-/// Small chests beside the big one of a tower.
-const SMALL_CHESTS: [(f32, f32); 4] = [(-32.0, 0.0), (32.0, 0.0), (-32.0, 32.0), (32.0, 32.0)];
-/// Where a tower's big chest stands from the player. Guessed, as the smalls are.
-const TOWER_CHEST: Vec2 = Vec2::new(0.0, -32.0);
+/// The small chests round a tower's big one.
+const SMALL_CHESTS: [(f32, f32); 4] = [(-32.0, -32.0), (32.0, -32.0), (-32.0, 32.0), (32.0, 32.0)];
+/// Where the snow and graveyard towers put their chests, from the room's corner.
+const SNOW_CHEST: Vec2 = Vec2::new(400.0, 496.0);
+const SNOW_SMALL: [(f32, f32); 4] = [
+    (368.0, 464.0),
+    (432.0, 464.0),
+    (384.0, 512.0),
+    (416.0, 512.0),
+];
+const GRAVE_CHEST: Vec2 = Vec2::new(368.0, 376.0);
+/// How far left of the middle of its room the volcano tower's big chest stands.
+const VOLCANO_ASIDE: f32 = 32.0;
 /// Pixels along the side of a land.
 const LAND: f32 = LAND_TILES as f32 * TILE;
 
-/// The gear a tower's puzzle earns; owning it means the puzzle is done.
+/// The gear a tower's puzzle earns, from its chest; owning it means the puzzle is
+/// done.
 #[derive(Clone, Copy)]
 struct Seal {
     category: &'static str,
     item: &'static str,
+    /// Where the tower puts its chests.
+    place: Place,
+}
+
+#[derive(Clone, Copy)]
+enum Place {
+    /// At the feet of whoever solved it.
+    Player,
+    Snow,
+    Graveyard,
+    Volcano,
 }
 
 const SKULL_SEAL: Seal = Seal {
     category: "Forager.SealSix",
-    item: "Forager.ancientskullseal",
+    item: "Forager.skullgalaxyseal",
+    place: Place::Graveyard,
 };
 const FROZEN_SEAL: Seal = Seal {
     category: "Forager.SealSeven",
-    item: "Forager.ancientfrozenseal",
+    item: "Forager.frozengalaxyseal",
+    place: Place::Snow,
 };
 const FIRE_SEAL: Seal = Seal {
     category: "Forager.SealEight",
-    item: "Forager.ancientfireseal",
+    item: "Forager.firegalaxyseal",
+    place: Place::Volcano,
 };
 const DESERT_SEAL: Seal = Seal {
     category: "Forager.SealFive",
     item: "Forager.ancientgalaxyseal",
+    place: Place::Player,
 };
 
 /// What puzzles keep besides what their objects show.
@@ -66,11 +92,18 @@ pub(crate) struct Riddles {
     /// What lies in the graveyard tower's sockets.
     sockets: [String; 4],
     /// Ticks each receptor stays charged by a beam.
-    charged: BTreeMap<u32, u8>,
+    pub(crate) charged: BTreeMap<u32, u8>,
     /// Ticks until a lit receptor pays.
     paying: BTreeMap<u32, u16>,
-    /// The speed of each cube that slides.
-    pub(crate) sliding: BTreeMap<u32, Vec2>,
+    /// The speed of each cube that slides, and those that were ever moved.
+    sliding: BTreeMap<u32, Vec2>,
+    moved: BTreeSet<u32>,
+    /// Rooms of towers whose chests have appeared.
+    solved: BTreeSet<usize>,
+    /// Mushrooms hit since the last time the order went wrong.
+    struck: BTreeSet<u32>,
+    /// Whether what appears or goes once the game runs has been seen to.
+    settled: bool,
 }
 
 impl Default for Riddles {
@@ -81,6 +114,10 @@ impl Default for Riddles {
             charged: BTreeMap::new(),
             paying: BTreeMap::new(),
             sliding: BTreeMap::new(),
+            moved: BTreeSet::new(),
+            solved: BTreeSet::new(),
+            struck: BTreeSet::new(),
+            settled: false,
         }
     }
 }
@@ -94,12 +131,12 @@ pub(crate) fn is_switch(name: &str) -> bool {
 
 /// Whether a swing at this object reaches its puzzle.
 pub(crate) fn hittable(name: &str) -> bool {
-    [MUSHROOM, CUBE, FROZEN_CHEST, MIRROR].contains(&name)
+    [MUSHROOM, CUBE, FROZEN_CHEST, MIRROR, LANTERN, FIRE_BRAZIER].contains(&name)
 }
 
 /// Whether the object's picture shows the state of a puzzle.
 pub fn shows_state(name: &str) -> bool {
-    is_switch(name) || [EYE, MONOLITH, RECEPTOR, FROZEN_CHEST].contains(&name)
+    is_switch(name) || [EYE, MONOLITH, RECEPTOR, FROZEN_CHEST, MUSHROOM].contains(&name)
 }
 
 /// The item lying in a socket or statue.
@@ -148,16 +185,6 @@ impl World {
     pub(crate) fn press(&mut self, player: PlayerId, switch: &Object) {
         match switch.name.as_str() {
             SOCKET | STATUE => self.take_back(switch),
-            CUBE if self.outdoors(switch.position) => self.pull(player, switch),
-            // The tower's cubes are drawn near, those of a dungeon go back.
-            CUBE if self
-                .map
-                .rooms()
-                .iter()
-                .any(|room| !room.zones.is_empty() && room.area.contains(switch.position)) =>
-            {
-                self.reset_cube(switch);
-            }
             CUBE => self.pull(player, switch),
             CHEST | CHEST_SMALL | FROZEN_SMALL => self.open_chest(switch),
             name if crate::dungeon::is_usable(name) => self.use_dungeon(player, switch),
@@ -168,6 +195,12 @@ impl World {
     /// Lets everything that struck in this step reach the puzzles, and moves what
     /// takes time.
     pub(crate) fn run_puzzles(&mut self) {
+        if !self.riddles.settled {
+            self.riddles.settled = true;
+            self.settle_mushrooms();
+            self.drown_rune_tablets();
+        }
+
         self.react();
         self.slide_cubes();
         self.charge_receptors();
@@ -229,32 +262,10 @@ impl World {
         self.changes.push(Change::Struck(id));
     }
 
-    /// A puzzle paid out: a big chest appears.
+    /// A puzzle paid out: a big chest appears, which takes a key to open.
     fn reward(&mut self, at: Vec2) {
         self.spawn(CHEST, at, 0);
         self.changes.push(Change::Solved(at));
-    }
-
-    /// Grants the seal and lays out the tower's chests at the player's feet.
-    fn solve(&mut self, seal: Seal, player: PlayerId) {
-        let Some(at) = self.players.get(&player).map(|player| player.position) else {
-            return;
-        };
-
-        self.equip(seal.item);
-
-        for (x, y) in SMALL_CHESTS {
-            self.spawn(CHEST_SMALL, at + Vec2::new(x, y), 0);
-        }
-
-        self.reward(at + TOWER_CHEST);
-    }
-
-    /// The area of a player's body.
-    pub(crate) fn body_of(&self, player: PlayerId) -> Option<Area> {
-        self.players
-            .get(&player)
-            .map(|player| self.body.at(player.position))
     }
 
     /// A chest that opens freely and holds a piece of gear. None comes for gear
@@ -271,5 +282,50 @@ impl World {
             });
             self.changes.push(Change::Solved(at));
         }
+    }
+
+    /// Lays out the tower's chests, once; the big one holds the seal.
+    fn solve(&mut self, seal: Seal, player: PlayerId) {
+        let Some(at) = self.players.get(&player).map(|player| player.position) else {
+            return;
+        };
+        let Some((number, room)) = self
+            .map
+            .rooms()
+            .iter()
+            .enumerate()
+            .find(|(_, room)| room.area.contains(at))
+            .map(|(number, room)| (number, room.area))
+        else {
+            return;
+        };
+
+        if self.owns(seal.category) || !self.riddles.solved.insert(number) {
+            return;
+        }
+
+        let around = |big: Vec2| (big, SMALL_CHESTS.map(|(x, y)| big + Vec2::new(x, y)));
+        let (big, small) = match seal.place {
+            Place::Player => around(at),
+            Place::Snow => (
+                room.min + SNOW_CHEST,
+                SNOW_SMALL.map(|(x, y)| room.min + Vec2::new(x, y)),
+            ),
+            Place::Graveyard => around(room.min + GRAVE_CHEST),
+            Place::Volcano => around((room.min + room.max) * 0.5 - Vec2::new(VOLCANO_ASIDE, 0.0)),
+        };
+
+        for place in small {
+            self.spawn(CHEST_SMALL, place, 0);
+        }
+
+        self.reward_chest(big, seal.item);
+    }
+
+    /// The area of a player's body.
+    pub(crate) fn body_of(&self, player: PlayerId) -> Option<Area> {
+        self.players
+            .get(&player)
+            .map(|player| self.body.at(player.position))
     }
 }

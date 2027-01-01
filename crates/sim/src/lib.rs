@@ -34,7 +34,7 @@ pub use crate::mask::{ENEMY_SPRITES, Mask, Outline, Shape, Silhouette};
 pub use crate::player::{Player, Swing};
 pub use crate::puzzle::{
     BRAZIER, CHEST, CHEST_SMALL, CUBE, EYE, ICE, LANTERN_DOWN, MONOLITH, MUSHROOM, PROGRESS,
-    RAINBOW, RECEPTOR, SOCKET, STATUE, offered, shows_state,
+    RAINBOW, RECEPTOR, SOCKET, STATUE, offered, shows_state, weather_chest,
 };
 pub use crate::spawn::spawnable;
 pub use crate::stats::Character;

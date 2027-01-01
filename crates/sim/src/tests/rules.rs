@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use crate::{Area, CHEST_SMALL, Object, PlayerId, Species, Toolbar, Vec2, World, vec2};
+use crate::{
+    Area, CHEST_SMALL, Object, PlayerId, RAINBOW, Species, TILE, Toolbar, Vec2, World, vec2,
+};
 
 use super::gathering::{PLAYER_AT, owned, swing, tick, tree, world};
 
@@ -97,6 +99,52 @@ fn markers_stop_skeletons_and_nothing_else_until_a_player_comes_near() {
     world.place(id, PLAYER_AT + vec2(40.0, 0.0));
     idle(&mut world, 1);
     assert!(world.map().objects().is_empty());
+}
+
+#[test]
+fn lost_mushrooms_come_back_round_the_rainbow() {
+    let (mut world, _) = world(vec![thing(0, RAINBOW, PLAYER_AT + vec2(200.0, 0.0))]);
+
+    world.set_prototypes(vec![thing(0, crate::MUSHROOM, Vec2::ZERO)]);
+    idle(&mut world, 1);
+
+    let mut colours: Vec<u8> = world
+        .map()
+        .objects()
+        .iter()
+        .filter(|object| object.name == crate::MUSHROOM)
+        .map(|object| object.frame)
+        .collect();
+
+    colours.sort_unstable();
+    assert_eq!(colours, [0, 1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn small_chests_of_the_desert_hold_an_orb_and_those_of_a_volcano_burn() {
+    let side = crate::LAND_TILES as f32 * TILE;
+    let overworld = Vec2::splat(side * 7.0);
+    let land = |biome| {
+        (0..7 * 7)
+            .map(|number| (number % 7, number / 7))
+            .find(|&(x, y)| crate::Biome::of_land(x, y) == biome)
+            .map(|(x, y)| (vec2(x as f32, y as f32) + 0.5) * side)
+            .expect("every biome has a land")
+    };
+    let weathered = |biome| {
+        let mut chest = thing(0, CHEST_SMALL, land(biome));
+
+        crate::weather_chest(&mut chest, overworld);
+
+        chest
+    };
+
+    assert_eq!(
+        weathered(crate::Biome::Desert).sprite.as_deref(),
+        Some("sprTreasureChestSkull")
+    );
+    assert!(weathered(crate::Biome::Volcano).riddle.burn > 0);
+    assert_eq!(weathered(crate::Biome::Grass).riddle.burn, 0);
 }
 
 #[test]

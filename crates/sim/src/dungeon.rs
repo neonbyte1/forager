@@ -40,9 +40,15 @@ pub const FAIRY: &str = "objFairy";
 const RUNIC: &str = "objRunicPillar";
 /// The frame of a barrier that lets through.
 const BARRIER_OPEN: u8 = 7;
-/// Which entry of the puzzle progress counts the temple's pillars.
+/// Which entries of the puzzle progress count the temple's pillars and note its
+/// braziers as all lit.
 const TEMPLE_PILLARS: usize = 5;
+const FIRE_BRAZIERS: usize = 6;
 const TEMPLE_COUNT: u8 = 6;
+/// What the pillars' entry reads once they have paid (-1 in a byte), and after a
+/// wrong order.
+const TEMPLE_DONE: u8 = u8::MAX;
+const TEMPLE_MISSED: u8 = 1;
 /// Where the chests of the temple's pillars appear, from the room's corner.
 const PILLAR_CHESTS: [Vec2; 3] = [
     vec2(1272.0, 1024.0),
@@ -53,17 +59,40 @@ const TOMB: &str = "rmAncientTomb";
 const SKULL_MAZE: &str = "rmSkullMaze";
 const CAVE: &str = "rmCrystalCave";
 const TEMPLE: &str = "rmFireTemple";
-const LOCKED_SPRITE: &str = "sprTreasureChestBLue";
+/// The picture of a chest that opens without a key: every other one takes one.
+pub(crate) const FREE_SPRITE: &str = "sprTreasureChestBLue";
 const LASER_CART_SPRITE: &str = "sprMinecartLaser";
 
-/// What of the dungeons the save keeps.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// `global.v7ca` and `global.v78d` of a new game.
+const FIRST_CHESTS: [i32; 34] = [
+    100_260, 100_261, 100_262, 100_263, 100_264, 100_417, 100_423, 100_437, 100_438, 100_691,
+    100_710, 100_711, 100_712, 100_890, 100_891, 100_892, 100_893, 100_894, 101_037, 101_038,
+    101_094, 101_095, 101_096, 101_051, 101_128, 101_131, 101_139, 101_140, 101_160, 101_161,
+    101_166, 101_185, 101_192, 101_624,
+];
+const FIRST_SECRETS: [i32; 14] = [
+    100_253, 100_254, 100_259, 100_704, 100_703, 100_705, 101_048, 101_049, 101_050, 101_403,
+    101_404, 101_405, 101_406, 101_623,
+];
+
+/// What the players have yet to find in the rooms.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finds {
-    /// The instance ids of the small chests opened.
+    /// The instance ids of the small chests not opened yet.
     pub chests: Vec<i32>,
-    /// The instance ids of the walls broken.
+    /// The instance ids of the walls not broken yet.
     pub secrets: Vec<i32>,
     pub chests_opened: u8,
+}
+
+impl Default for Finds {
+    fn default() -> Self {
+        Self {
+            chests: FIRST_CHESTS.to_vec(),
+            secrets: FIRST_SECRETS.to_vec(),
+            chests_opened: 0,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -72,13 +101,17 @@ pub(crate) struct Dungeons {
     template: Vec<Object>,
     finds: Finds,
     /// Who each boss key follows.
-    carried: BTreeMap<u32, PlayerId>,
+    carried: BTreeMap<u32, things::Carry>,
     carts: BTreeMap<u32, things::Ride>,
     turrets: BTreeMap<u32, things::Gun>,
-    /// Ticks each enemy door has been free to open.
+    /// Ticks each door has been free to open.
     opening: BTreeMap<u32, u16>,
-    /// Ticks a mirror cannot turn again.
+    /// Ticks a mirror cannot turn again, and before it sends a mark on.
     turned: BTreeMap<u32, u8>,
+    unsettled: BTreeMap<u32, u8>,
+    /// Ticks something frozen goes on shining, and the keys that do for good.
+    marked: BTreeMap<u32, u16>,
+    lit_keys: BTreeSet<u32>,
 }
 
 /// Something of a dungeon, as the machinery sees it in a step.
@@ -138,7 +171,7 @@ fn thing_of(name: &str) -> Option<Thing> {
 
 /// Whether using the object does something here.
 pub(crate) fn is_usable(name: &str) -> bool {
-    [KEY, CART, FAIRY, FROZEN_SMALL].contains(&name)
+    [KEY, CART, FAIRY, FROZEN_SMALL, MIRROR, LANTERN].contains(&name)
 }
 
 /// Whether a guest who joins has to be told how the object stands.
@@ -195,14 +228,14 @@ pub fn dress(object: &mut Object, instance: u32, room: &str, quarter: u8, mirror
         Some(Plan::Cart { laser: true, .. }) => {
             object.sprite = Some(LASER_CART_SPRITE.to_owned());
         }
-        Some(Plan::Reward { .. }) => object.sprite = Some(LOCKED_SPRITE.to_owned()),
+        Some(Plan::Reward { .. }) => object.sprite = Some(FREE_SPRITE.to_owned()),
         _ => {}
     }
 }
 
 /// Whether the object is a big chest that takes a key.
 pub(crate) fn takes_key(object: &Object) -> bool {
-    object.sprite.as_deref() == Some(LOCKED_SPRITE)
+    object.name == crate::CHEST && object.sprite.as_deref() != Some(FREE_SPRITE)
 }
 
 /// Keeps what follows from the frame of an object in step with it.
@@ -212,18 +245,14 @@ pub(crate) fn reframed(object: &mut Object) {
     }
 }
 
+/// Whether shots and beams pass the object: a tunnel walls off walkers alone.
+pub(crate) fn lets_through(object: &Object) -> bool {
+    object.name == things::TUNNEL
+}
+
 /// Whether the zone is a boss's.
 pub fn is_boss_zone(instance: u32) -> bool {
     matches!(plan(instance), Some(Plan::Zone { boss: true, .. }))
-}
-
-const TUNNEL: &str = "objTunnel";
-/// The sprite of a chest that opens without a key.
-pub(crate) const FREE_SPRITE: &str = "sprTreasureChestBLue";
-
-/// Whether shots and beams pass the object: a tunnel walls off walkers alone.
-pub(crate) fn lets_through(object: &Object) -> bool {
-    object.name == TUNNEL
 }
 
 impl World {
@@ -273,7 +302,7 @@ impl World {
             .rooms()
             .iter()
             .flat_map(|room| &room.instances)
-            .filter(|&(_, &instance)| self.found(instance))
+            .filter(|&(&id, &instance)| self.found(id, instance))
             .map(|(&id, _)| id)
             .collect();
 
@@ -289,12 +318,19 @@ impl World {
         self.changes.clear();
     }
 
-    fn found(&self, instance: u32) -> bool {
-        i32::try_from(instance).is_ok_and(|instance| {
-            let finds = &self.dungeon.finds;
+    /// Whether a small chest or breakable wall of a room is no longer there: those
+    /// off the list destroy themselves.
+    fn found(&self, id: u32, instance: u32) -> bool {
+        let finds = &self.dungeon.finds;
+        let list = match self.map.objects().iter().find(|object| object.id == id) {
+            Some(object) if object.name == WALL => &finds.secrets,
+            Some(object) if [crate::CHEST_SMALL, FROZEN_SMALL].contains(&object.name.as_str()) => {
+                &finds.chests
+            }
+            _ => return false,
+        };
 
-            finds.chests.contains(&instance) || finds.secrets.contains(&instance)
-        })
+        i32::try_from(instance).is_ok_and(|instance| !list.contains(&instance))
     }
 
     /// The temple's pillars that stay down, as the progress says.
@@ -308,11 +344,12 @@ impl World {
                 object.name == RUNIC && area.is_none_or(|area| area.contains(object.position))
             })
             .filter_map(|object| {
-                let Some(Plan::Pillar(number)) = plan(self.instance_of(object.id)?) else {
+                let Some(Plan::Pillar(_)) = plan(self.instance_of(object.id)?) else {
                     return None;
                 };
+                let down = progress == TEMPLE_DONE;
 
-                Some((object.id, if number <= progress { LANTERN_DOWN } else { 0 }))
+                Some((object.id, if down { LANTERN_DOWN } else { 0 }))
             })
             .collect()
     }
@@ -337,6 +374,9 @@ impl World {
         self.dungeon.turrets.retain(|id, _| !ids.contains(id));
         self.dungeon.opening.retain(|id, _| !ids.contains(id));
         self.dungeon.turned.retain(|id, _| !ids.contains(id));
+        self.dungeon.unsettled.retain(|id, _| !ids.contains(id));
+        self.dungeon.marked.retain(|id, _| !ids.contains(id));
+        self.dungeon.lit_keys.retain(|id| !ids.contains(id));
 
         let change = Change::Reset(room);
 
@@ -346,7 +386,7 @@ impl World {
         let gone: Vec<u32> = self.map.rooms()[number]
             .instances
             .iter()
-            .filter(|&(_, &instance)| self.found(instance))
+            .filter(|&(&id, &instance)| self.found(id, instance))
             .map(|(&id, _)| id)
             .collect();
 
@@ -356,6 +396,47 @@ impl World {
 
         for (id, frame) in self.pillar_frames(Some(area)) {
             self.switch(id, frame);
+        }
+
+        self.relight_braziers(area);
+        self.drop_claimed_chests();
+    }
+
+    /// Braziers that all burned once burn on later visits.
+    fn relight_braziers(&mut self, area: Area) {
+        if self.riddles.progress[FIRE_BRAZIERS] == 0 {
+            return;
+        }
+
+        let braziers: Vec<u32> = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| object.name == FIRE_BRAZIER && area.contains(object.position))
+            .map(|object| object.id)
+            .collect();
+
+        for id in braziers {
+            self.switch(id, 1);
+        }
+    }
+
+    /// A chest of gear that is already owned is not there.
+    pub fn drop_claimed_chests(&mut self) {
+        let claimed: Vec<u32> = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| object.name == crate::CHEST)
+            .filter(|object| {
+                self.reward_of(object.id)
+                    .is_some_and(|(category, _)| self.owns(category))
+            })
+            .map(|object| object.id)
+            .collect();
+
+        for id in claimed {
+            self.remove_object(id);
         }
     }
 
@@ -430,12 +511,15 @@ impl World {
         else {
             return;
         };
+
+        self.dungeon.finds.chests.retain(|&left| left != instance);
+    }
+
+    /// Every chest of any kind that is opened is counted.
+    pub(crate) fn count_chest(&mut self) {
         let finds = &mut self.dungeon.finds;
 
-        if !finds.chests.contains(&instance) {
-            finds.chests.push(instance);
-            finds.chests_opened = finds.chests_opened.saturating_add(1);
-        }
+        finds.chests_opened = finds.chests_opened.saturating_add(1);
     }
 
     /// The gear the big chest of a room was set to hold.
@@ -455,23 +539,47 @@ impl World {
         self.changes.push(Change::Solved(corner + places[1]));
     }
 
-    /// The temple's six pillars pay three small chests.
+    /// The temple's six pillars pay three small chests. Pressing one out of turn
+    /// is only found out when all are down, after which the count starts at one.
     pub(crate) fn press_temple_pillar(&mut self, pillar: &Object) {
-        let number = match self.instance_of(pillar.id).and_then(plan) {
-            Some(Plan::Pillar(number)) => Some(u32::from(number)),
-            _ => None,
+        let Some(Plan::Pillar(number)) = self.instance_of(pillar.id).and_then(plan) else {
+            return;
         };
 
-        if self.sink(
-            pillar,
-            number,
-            TEMPLE_PILLARS,
-            TEMPLE_COUNT,
-            (0, LANTERN_DOWN),
-        ) {
-            let corner = self.corner_of(pillar.position);
+        if pillar.frame == LANTERN_DOWN {
+            return;
+        }
 
-            self.chest_row(corner, PILLAR_CHESTS);
+        if self.riddles.progress[TEMPLE_PILLARS] == number - 1 {
+            self.riddles.progress[TEMPLE_PILLARS] += 1;
+        }
+
+        self.switch(pillar.id, LANTERN_DOWN);
+
+        let room = self.map.region(pillar.position);
+        let pillars: Vec<(u32, u8)> = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| object.name == RUNIC && room.contains(object.position))
+            .map(|object| (object.id, object.frame))
+            .collect();
+
+        if pillars.iter().any(|&(_, frame)| frame != LANTERN_DOWN) {
+            return;
+        }
+
+        if self.riddles.progress[TEMPLE_PILLARS] == TEMPLE_COUNT {
+            self.riddles.progress[TEMPLE_PILLARS] = TEMPLE_DONE;
+            self.chest_row(room.min, PILLAR_CHESTS);
+
+            return;
+        }
+
+        self.riddles.progress[TEMPLE_PILLARS] = TEMPLE_MISSED;
+
+        for (id, _) in pillars {
+            self.switch(id, 0);
         }
     }
 
@@ -481,6 +589,10 @@ impl World {
             KEY => self.take_key(player, object),
             CART => self.ride(player, object),
             FAIRY => self.touch_fairy(player, object),
+            MIRROR => self.turn_mirror(object.id),
+            LANTERN => {
+                self.switch(object.id, 1);
+            }
             _ => {}
         }
     }
@@ -555,7 +667,14 @@ impl World {
                     position: object.position,
                     area: object.area(),
                     frame: object.frame,
-                    frozen: object.riddle.thawed < crate::ICE,
+                    // Keys, doors and chests are iced from the start; the rest only
+                    // while a bolt's ice is on them.
+                    frozen: match thing_of(&object.name)? {
+                        Thing::Door | Thing::Key | Thing::FrozenChest => {
+                            object.riddle.thawed < crate::ICE
+                        }
+                        _ => object.riddle.frozen > 0,
+                    },
                     thing: thing_of(&object.name)?,
                 })
             })
@@ -580,7 +699,7 @@ impl World {
             self.conduct(&pieces);
             self.shine(area, &pieces);
             self.melt(&pieces);
-            self.open_doors(area, &pieces);
+            self.open_doors(&pieces);
             self.follow_keys(area, &pieces);
             self.fire_turrets(&pieces);
         }

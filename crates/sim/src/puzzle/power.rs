@@ -14,8 +14,9 @@ pub const RECEPTOR: &str = "objReceptorBig";
 pub const CUBE: &str = "objElectricCube";
 const DARK: u8 = 0;
 const LIT: u8 = 8;
-/// Ticks a beam leaves a receptor charged.
-const BEAM_CHARGE: u8 = 5;
+/// Ticks a thunder rod and a watcher's gaze leave a receptor charged.
+pub(super) const THUNDER_CHARGE: u8 = 30;
+pub(super) const GAZE_CHARGE: u8 = 5;
 const THUNDERBOUND_REACH: f32 = 32.0;
 const CUBE_REACH: f32 = 24.0;
 /// Ticks between a lit overworld receptor and its chests.
@@ -35,6 +36,8 @@ const REQUIRED: [(f32, f32); 7] = [
 /// Pixels per tick of a hit cube, of a pulled one, and what it loses every tick.
 const PUSH_SPEED: f32 = 3.0;
 const PULL_SPEED: f32 = 1.5;
+/// Pixels per tick a player steps back while pulling.
+const PULL_STEP: f32 = 1.0;
 const FRICTION: f32 = 0.15;
 /// How far to either side a cube looks for a way past a corner.
 const CORNER_LOOK: f32 = 8.0;
@@ -50,15 +53,25 @@ impl World {
         self.impel(from, cube, PUSH_SPEED);
     }
 
-    /// Draws a cube towards the player.
+    /// Draws a cube that was moved before towards the player, who steps back with
+    /// it.
     pub(super) fn pull(&mut self, player: PlayerId, cube: &Object) {
-        if let Some(from) = self.players.get(&player).map(|player| player.position) {
-            self.impel(from, cube, -PULL_SPEED);
+        if !self.riddles.moved.contains(&cube.id) {
+            return;
+        }
+
+        let Some(from) = self.players.get(&player).map(|player| player.position) else {
+            return;
+        };
+        let velocity = self.impel(from, cube, -PULL_SPEED);
+
+        if let Some(player) = self.players.get_mut(&player) {
+            player.velocity = velocity.signum() * velocity.abs().min(Vec2::splat(PULL_STEP));
         }
     }
 
     /// Along each axis on which `from` is beyond the cube's box.
-    fn impel(&mut self, from: Vec2, cube: &Object, speed: f32) {
+    fn impel(&mut self, from: Vec2, cube: &Object, speed: f32) -> Vec2 {
         let area = cube.area();
         let away = |from: f32, min: f32, max: f32| {
             if from < min {
@@ -78,7 +91,10 @@ impl World {
 
         if velocity != Vec2::ZERO {
             self.riddles.sliding.insert(cube.id, velocity);
+            self.riddles.moved.insert(cube.id);
         }
+
+        velocity
     }
 
     /// Cubes move a pixel at a time, slow down on each axis by itself and stop at
@@ -119,7 +135,7 @@ impl World {
 
     fn slide_along(&self, extent: Area, mut at: Vec2, way: Vec2, side: Vec2, speed: f32) -> Vec2 {
         for _ in 0..speed.ceil() as u32 {
-            if self.map.obstructed(extent, at, at + way) {
+            if self.blocks_cube(extent, at, at + way) {
                 break;
             }
 
@@ -127,10 +143,7 @@ impl World {
         }
 
         for nudge in [-side, side] {
-            if !self
-                .map
-                .obstructed(extent, at, at + nudge * CORNER_LOOK + way)
-            {
+            if !self.blocks_cube(extent, at, at + nudge * CORNER_LOOK + way) {
                 at += nudge;
             }
         }
@@ -138,20 +151,35 @@ impl World {
         at
     }
 
-    /// A beam charges the receptors it crosses.
-    pub(super) fn charge_along(&mut self, from: Vec2, to: Vec2) {
+    /// As what is solid blocks, but a barrier only stops a cube while shut.
+    fn blocks_cube(&self, extent: Area, from: Vec2, to: Vec2) -> bool {
+        let (before, after) = (extent.at(from), extent.at(to));
+
+        self.map.objects().iter().any(|object| {
+            object.solid
+                && (object.name != crate::BARRIER || object.frame == 0)
+                && object.shape().overlaps(after)
+                && !object.shape().overlaps(before)
+        })
+    }
+
+    /// A beam charges the receptors it crosses, of the towers and of the tomb.
+    pub(super) fn charge_along(&mut self, from: Vec2, to: Vec2, ticks: u8) {
         let crossed: Vec<u32> = self
             .map
             .objects()
             .iter()
             .filter(|object| {
-                object.name == RECEPTOR && crate::combat::crosses(object.area(), from, to)
+                [RECEPTOR, crate::DUNGEON_RECEPTOR].contains(&object.name.as_str())
+                    && crate::combat::crosses(object.area(), from, to)
             })
             .map(|object| object.id)
             .collect();
 
         for id in crossed {
-            self.riddles.charged.insert(id, BEAM_CHARGE);
+            let left = self.riddles.charged.entry(id).or_default();
+
+            *left = (*left).max(ticks);
         }
     }
 
@@ -247,7 +275,6 @@ impl World {
         }
 
         let Some(left) = self.riddles.paying.get_mut(&id) else {
-            // Lit when the game was saved, before it paid.
             self.switch(id, DARK);
 
             return;

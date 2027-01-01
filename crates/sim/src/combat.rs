@@ -230,6 +230,11 @@ pub enum Impact {
         from: Vec2,
         to: Vec2,
     },
+    /// A watcher's.
+    Gaze {
+        from: Vec2,
+        to: Vec2,
+    },
     Fire {
         at: Vec2,
     },

@@ -5,7 +5,7 @@ use crate::mask::Shape;
 use glam::Vec2;
 
 use super::ai::{Prey, Stage};
-use super::{Beam, BeamKind, Blow, Enemy, Pose, Shot, ShotKind, Species, victims};
+use super::{Beam, BeamKind, Blow, Enemy, Impact, Pose, Shot, ShotKind, Species, victims};
 use crate::map::Area;
 use crate::{Object, PlayerId, World, vec2};
 
@@ -280,6 +280,7 @@ impl World {
             self.hurt_player(id, enemy.damage());
         }
 
+        self.arena.impacts.push(Impact::Gaze { from, to });
         self.arena.scene.beams.push(Beam {
             kind: BeamKind::Watcher,
             from,

@@ -4,10 +4,10 @@
 use glam::Vec2;
 
 use super::{
-    BELLS, BRAZIERS, FIRE_SEAL, FOUR_PILLARS, FROZEN_SEAL, LAND, MUSHROOMS, RUNIC_PILLARS,
+    BELLS, BRAZIERS, FIRE_SEAL, FOUR_PILLARS, FROZEN_SEAL, LAND, MUSHROOMS, RAINBOW, RUNIC_PILLARS,
     land_centre,
 };
-use crate::{Change, Object, PlayerId, TILE, World};
+use crate::{Object, PlayerId, TILE, World};
 
 /// Pressed in the order of the number their sprite ends in.
 const PILLAR: &str = "objPushDownPillar";
@@ -33,11 +33,13 @@ pub const BRAZIER: &str = "objSkullBrazier";
 const LIT: u8 = 1;
 const BRAZIER_COUNT: u8 = 4;
 const BELL: &str = "objBell";
-/// Which bell rings at each step of the melody, counted from the left.
+/// Which bell rings at each step of the melody, numbered row by row from the top.
 const MELODY: [u8; 11] = [3, 1, 2, 3, 2, 2, 1, 2, 3, 2, 1];
 /// What the progress reads once the melody is through.
 const BELLS_DONE: u8 = 12;
 const BELL_CHEST: Vec2 = Vec2::new(0.0, 16.0);
+/// Where the chest of the four pillars stands from the last of them pressed.
+const PILLAR_CHEST: Vec2 = Vec2::new(40.0, -40.0);
 /// Twelve pillars in a ring, pressed in the order of their places.
 const RUNIC: &str = "objRunicPillar";
 /// Column and row of each, by the number it has.
@@ -59,6 +61,9 @@ pub const MUSHROOM: &str = "objMushroom";
 /// The frames of the mushrooms in the order of the rainbow.
 const RAINBOW_ORDER: [u8; 6] = [0, 4, 1, 5, 3, 2];
 const MUSHROOM_CHEST: Vec2 = Vec2::new(0.0, 32.0);
+/// How far around the rainbow its lost mushrooms come back, and places tried.
+const RAINBOW_REACH: f32 = 96.0;
+const RAINBOW_TRIES: u32 = 60;
 /// The objects pressed with use that belong here.
 pub(super) const PRESSED: [&str; 6] = [PILLAR, LANTERN, TERMINAL, BRAZIER, BELL, RUNIC];
 
@@ -99,7 +104,7 @@ impl World {
             PILLARS,
             (PILLAR_UP, PILLAR_DOWN),
         ) {
-            self.reward(land_centre(pillar.position));
+            self.reward(pillar.position + PILLAR_CHEST);
         }
     }
 
@@ -227,7 +232,7 @@ impl World {
         }
     }
 
-    fn light_brazier(&mut self, brazier: &Object) {
+    pub(super) fn light_brazier(&mut self, brazier: &Object) {
         if brazier.riddle.solved {
             return;
         }
@@ -263,10 +268,11 @@ impl World {
             return;
         }
 
+        let before = |other: Vec2| (other.y, other.x) < (bell.position.y, bell.position.x);
         let number = 1 + self
             .group(BELL, bell.position)
             .iter()
-            .filter(|(_, position, _)| position.x < bell.position.x)
+            .filter(|&&(_, position, _)| before(position))
             .count();
 
         if MELODY.get(usize::from(step)).map(|&bell| usize::from(bell)) != Some(number) {
@@ -279,27 +285,110 @@ impl World {
         }
     }
 
-    /// A hit counts if it is the rainbow's next colour; a wrong one costs nothing.
+    /// A hit counts if it is the rainbow's next colour. A wrong one is only found
+    /// out once all six have been hit, which starts the order over.
     pub(super) fn hit_mushroom(&mut self, mushroom: &Object) {
         let step = usize::from(self.riddles.progress[MUSHROOMS]);
 
+        if step >= RAINBOW_ORDER.len() {
+            return;
+        }
+
         self.twitch(mushroom.id);
+        self.riddles.struck.insert(mushroom.id);
 
-        if RAINBOW_ORDER.get(step) != Some(&mushroom.frame) {
+        if RAINBOW_ORDER[step] == mushroom.frame {
+            self.riddles.progress[MUSHROOMS] += 1;
+        }
+
+        if usize::from(self.riddles.progress[MUSHROOMS]) < RAINBOW_ORDER.len() {
+            let struck = self
+                .group(MUSHROOM, mushroom.position)
+                .iter()
+                .filter(|(id, ..)| self.riddles.struck.contains(id))
+                .count();
+
+            if struck >= RAINBOW_ORDER.len() {
+                self.riddles.progress[MUSHROOMS] = 0;
+                self.riddles.struck.clear();
+            }
+
             return;
         }
 
-        self.riddles.progress[MUSHROOMS] += 1;
-
-        if step + 1 < RAINBOW_ORDER.len() {
-            return;
-        }
-
-        for (id, ..) in self.group(MUSHROOM, mushroom.position) {
-            self.map.remove(id);
-            self.changes.push(Change::Removed(id));
-        }
-
+        self.remove_mushrooms();
         self.reward(land_centre(mushroom.position) + MUSHROOM_CHEST);
+    }
+
+    fn remove_mushrooms(&mut self) {
+        let mushrooms: Vec<u32> = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| object.name == MUSHROOM)
+            .map(|object| object.id)
+            .collect();
+
+        for id in mushrooms {
+            self.remove_object(id);
+        }
+    }
+
+    /// Once the game runs, solved mushrooms go, and the rainbow puts back those
+    /// that were lost, numbering all anew.
+    pub(super) fn settle_mushrooms(&mut self) {
+        if usize::from(self.riddles.progress[MUSHROOMS]) >= RAINBOW_ORDER.len() {
+            self.remove_mushrooms();
+
+            return;
+        }
+
+        let Some(rainbow) = self
+            .map
+            .objects()
+            .iter()
+            .find(|object| object.name == RAINBOW)
+            .map(|object| object.position)
+        else {
+            return;
+        };
+        let standing = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| object.name == MUSHROOM)
+            .count();
+
+        if standing >= RAINBOW_ORDER.len() {
+            return;
+        }
+
+        for _ in standing..RAINBOW_ORDER.len() {
+            for _ in 0..RAINBOW_TRIES {
+                let offset = Vec2::new(
+                    self.rng.between(-RAINBOW_REACH, RAINBOW_REACH),
+                    self.rng.between(-RAINBOW_REACH, RAINBOW_REACH),
+                );
+                let at = crate::map::cell(rainbow + offset);
+
+                if self.free(at) {
+                    self.spawn(MUSHROOM, (at.as_vec2() + 0.5) * TILE, 0);
+
+                    break;
+                }
+            }
+        }
+
+        let mushrooms: Vec<u32> = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| object.name == MUSHROOM)
+            .map(|object| object.id)
+            .collect();
+
+        for (number, id) in (0..).zip(mushrooms) {
+            self.switch(id, number);
+        }
     }
 }

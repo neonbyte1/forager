@@ -1,11 +1,13 @@
-//! Puzzles that react to what strikes the world: the eye statue and the monolith,
-//! and handing every blow to whatever it reaches.
+//! Puzzles that react to what strikes the world: the eye statue, the monolith and
+//! rune tablets, and handing every blow to whatever it reaches.
 
 use glam::Vec2;
 
-use super::{CUBE, FROZEN_CHEST, MUSHROOM, hittable};
+use super::power::{GAZE_CHARGE, THUNDER_CHARGE};
+use super::{BRAZIER, CUBE, FROZEN_CHEST, MUSHROOM, hittable};
+use crate::gather::pointed;
 use crate::map::Area;
-use crate::{Impact, MIRROR, Object, REACH, World};
+use crate::{Impact, MIRROR, Object, World};
 
 /// Wants a shot from below.
 pub const EYE: &str = "objEyeStatue";
@@ -13,60 +15,117 @@ pub const EYE: &str = "objEyeStatue";
 pub const MONOLITH: &str = "objPictographMonolith";
 /// Decoration that shots pass through.
 pub const RAINBOW: &str = "objRainbow";
+pub(super) const RUNE_HINT: &str = "objRunicHint";
 const EYE_CHEST: Vec2 = Vec2::new(0.0, 32.0);
 const MONOLITH_CHEST: Vec2 = Vec2::new(0.0, -64.0);
 /// The cosine of the five degrees a shot may be off straight up.
 const UPWARDS: f32 = 0.996_194_7;
 /// A shot this near to a box has hit it.
 const SHOT_SLACK: f32 = 3.0;
-const DEMON_PICKAXE: &str = "Forager.demonpickaxe";
-const BOW: &str = "Forager.Bow";
-const DEMON_BOW: &str = "Forager.demonbow";
-
-const AIM_SLACK: f32 = 16.0;
+/// An explosion reaches this much less far than its radius, and a skull brazier
+/// only this near.
+const BLAST_SLACK: f32 = 10.0;
+const BRAZIER_SLACK: f32 = 40.0;
+const DEMON_PICKAXE: u16 = 119;
+const DEMON_BOW: u16 = 285;
 
 impl World {
-    /// The puzzle object a pickaxe swung from `from` towards `at` would hit.
+    /// The puzzle object a pickaxe pointed at `at` would hit, by somebody whose
+    /// middle is `from`.
     pub(crate) fn puzzle_target(&self, from: Vec2, at: Vec2) -> Option<&Object> {
         self.map
             .objects()
             .iter()
-            .filter(|object| hittable(&object.name) && object.area().distance(from) <= REACH)
+            .filter(|object| hittable(&object.name) && pointed(object.area(), from, at))
             .map(|object| (object, object.area().distance(at)))
-            .filter(|&(_, distance)| distance <= AIM_SLACK)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(object, _)| object)
+    }
+
+    /// Whether the gear in this slot is `number` or better.
+    fn carries(&self, number: u16) -> bool {
+        crate::registry::item_number(number).is_some_and(|wanted| {
+            crate::registry::category_of_item(wanted)
+                .and_then(|category| self.worn(category.key))
+                .is_some_and(|worn| crate::gear::tier(worn) >= crate::gear::tier(wanted.key))
+        })
     }
 
     pub(super) fn react(&mut self) {
         for index in 0..self.impacts().len() {
             match self.impacts()[index] {
-                Impact::Sword { area, from, .. } => self.cut(area, from),
+                Impact::Sword { area, from, cuts } => self.cut(area, from, cuts),
                 Impact::Pickaxe { at, from } => self.chop(at, from),
                 Impact::Arrow { at, direction } => {
                     self.strike_eye(at, direction);
+                    self.shot_at_puzzle(at, at - direction);
 
-                    if self.gear_in(BOW) == Some(DEMON_BOW)
+                    if self.carries(DEMON_BOW)
                         && let Some(id) = self.shot_object(FROZEN_CHEST, at)
                     {
                         self.ignite(id);
                     }
                 }
-                Impact::Ice { at, direction } => self.strike_eye(at, direction),
-                Impact::Beam { from, to } => self.charge_along(from, to),
-                Impact::Fire { .. } | Impact::Explosion { .. } => {}
+                Impact::Ice { at, direction } => {
+                    self.strike_eye(at, direction);
+                    self.shot_at_puzzle(at, at - direction);
+                }
+                Impact::Beam { from, to } => self.charge_along(from, to, THUNDER_CHARGE),
+                Impact::Gaze { from, to } => self.charge_along(from, to, GAZE_CHARGE),
+                Impact::Explosion { at, radius } => self.blasted(at, radius),
+                Impact::Fire { .. } => {}
             }
         }
     }
 
-    fn cut(&mut self, area: Area, from: Vec2) {
+    /// Arrows and bolts push cubes and shake mirrors.
+    fn shot_at_puzzle(&mut self, at: Vec2, from: Vec2) {
+        if let Some(id) = self.shot_object(CUBE, at)
+            && let Some(cube) = self.object_at(id).cloned()
+        {
+            self.push(from, &cube);
+        }
+
+        if let Some(id) = self.shot_object(MIRROR, at) {
+            self.shake_mirror(id);
+        }
+    }
+
+    /// Explosions hit mushrooms, light skull braziers from closer and melt frozen
+    /// chests.
+    fn blasted(&mut self, at: Vec2, radius: f32) {
+        let within = |object: &Object, slack: f32| object.area().distance(at) <= radius - slack;
+        let hit: Vec<Object> = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| {
+                object.name == MUSHROOM && within(object, BLAST_SLACK)
+                    || object.name == BRAZIER && within(object, BRAZIER_SLACK)
+            })
+            .cloned()
+            .collect();
+
+        for object in hit {
+            if object.name == MUSHROOM {
+                self.hit_mushroom(&object);
+            } else {
+                self.light_brazier(&object);
+            }
+        }
+
+        self.blast_chest(at, radius);
+    }
+
+    /// Any sword calls on the monolith; only the best cut mushrooms and push cubes.
+    fn cut(&mut self, area: Area, from: Vec2, cuts: bool) {
         let struck: Vec<Object> = self
             .map
             .objects()
             .iter()
             .filter(|object| {
                 [MONOLITH, MUSHROOM, CUBE, MIRROR].contains(&object.name.as_str())
-                    && object.area().overlaps(area)
+                    && object.shape().overlaps(area)
             })
             .cloned()
             .collect();
@@ -74,9 +133,10 @@ impl World {
         for object in struck {
             match object.name.as_str() {
                 MONOLITH => self.strike_monolith(&object),
-                MUSHROOM => self.hit_mushroom(&object),
-                MIRROR => self.turn_mirror(object.id),
-                _ => self.push(from, &object),
+                MIRROR => self.shake_mirror(object.id),
+                MUSHROOM if cuts => self.hit_mushroom(&object),
+                CUBE if cuts => self.push(from, &object),
+                _ => {}
             }
         }
     }
@@ -89,9 +149,15 @@ impl World {
         match object.name.as_str() {
             MUSHROOM => self.hit_mushroom(&object),
             CUBE => self.push(from, &object),
-            MIRROR => self.turn_mirror(object.id),
-            FROZEN_CHEST if self.tool() == DEMON_PICKAXE => self.ignite(object.id),
-            _ => self.twitch(object.id),
+            MIRROR => {
+                self.shake_mirror(object.id);
+            }
+            FROZEN_CHEST if self.carries(DEMON_PICKAXE) => {
+                self.ignite(object.id);
+            }
+            _ => {
+                self.twitch(object.id);
+            }
         }
     }
 
@@ -130,5 +196,20 @@ impl World {
 
         self.remember(monolith.id, |riddle| riddle.solved = true);
         self.reward(monolith.position + MONOLITH_CHEST);
+    }
+
+    /// Rune tablets over water go as soon as the game runs.
+    pub(super) fn drown_rune_tablets(&mut self) {
+        let drowned: Vec<u32> = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| object.name == RUNE_HINT && !self.map.walkable(object.position))
+            .map(|object| object.id)
+            .collect();
+
+        for id in drowned {
+            self.remove_object(id);
+        }
     }
 }

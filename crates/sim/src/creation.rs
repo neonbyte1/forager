@@ -171,6 +171,7 @@ impl World {
         self.dress_fresh(&mut object);
         dress(&mut object);
         object.door = self.map.door_for(name, position);
+        crate::weather_chest(&mut object, self.map.overworld_size());
 
         let structure = object.structure.is_some();
 

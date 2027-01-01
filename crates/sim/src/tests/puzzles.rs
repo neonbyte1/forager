@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    Area, BRAZIER, CHEST, CHEST_SMALL, CUBE, Clock, Door, EYE, ICE, Inventory, Kind, LAND_TILES,
-    MONOLITH, MUSHROOM, Object, PlayerId, RECEPTOR, Room, SOCKET, STATUE, TILE, Toolbar, Vec2,
-    World, buff, vec2,
+    Area, BRAZIER, CHEST, CHEST_SMALL, COIN, CUBE, Change, Clock, Door, EYE, ICE, Inventory, Kind,
+    LAND_TILES, MONOLITH, MUSHROOM, NOTHING, Object, PlayerId, RECEPTOR, Room, SOCKET, STATUE,
+    TILE, Toolbar, Vec2, World, buff, vec2,
 };
 
 use super::gathering::{PLAYER_AT, swing, tick, tree, world};
@@ -13,6 +13,7 @@ const LAND: f32 = LAND_TILES as f32 * TILE;
 const CORNER: Vec2 = vec2(LAND, LAND);
 const MIDDLE: Vec2 = vec2(LAND * 1.5, LAND * 1.5);
 const ROOM_AT: Vec2 = vec2(2000.0, 0.0);
+const ORB: &str = "Forager.spiritorb";
 
 fn thing(id: u32, name: &str, position: Vec2) -> Object {
     Object {
@@ -107,8 +108,49 @@ fn claim(world: &mut World, id: PlayerId) {
     assert!(world.use_object(id, chest));
 }
 
+fn pillar(id: u32, number: u32, position: Vec2) -> Object {
+    Object {
+        sprite: Some(format!("sprPushDownPillar{number}")),
+        ..thing(id, "objPushDownPillar", position)
+    }
+}
+
 fn frames(world: &World, count: u32) -> Vec<u8> {
     (0..count).map(|id| object(world, id).frame).collect()
+}
+
+#[test]
+fn four_pillars_rise_only_once_all_are_down_in_the_wrong_order() {
+    let pillars = (0..4).map(|i| pillar(i, i + 1, MIDDLE)).collect();
+    let (mut world, id) = puzzle(pillars, MIDDLE);
+
+    world.use_object(id, 0);
+    world.use_object(id, 2);
+
+    assert_eq!(
+        world.puzzles()[0],
+        1,
+        "the wrong one neither counts nor resets"
+    );
+    assert_eq!(frames(&world, 4), [5, 0, 5, 0]);
+
+    world.use_object(id, 1);
+    world.use_object(id, 3);
+
+    // 1, 3, 2, 4 counted only 1 and 2.
+    assert_eq!(world.puzzles()[0], 0);
+    assert_eq!(frames(&world, 4), [0; 4]);
+    assert!(chests(&world, CHEST).is_empty());
+
+    for number in 0..4 {
+        world.use_object(id, number);
+    }
+
+    world.use_object(id, 0);
+
+    assert_eq!(world.puzzles()[0], 4);
+    assert_eq!(frames(&world, 4), [5; 4]);
+    assert_eq!(chests(&world, CHEST), [MIDDLE + vec2(40.0, -40.0)]);
 }
 
 #[test]
@@ -643,6 +685,23 @@ fn a_demon_bow_arrow_lights_a_frozen_chest() {
 }
 
 #[test]
+fn the_obliterator_thaws_at_once_and_knocks_items_out() {
+    let frozen = thing(0, "objFrozenChest", MIDDLE);
+    let statue = thing(1, STATUE, MIDDLE + vec2(0.0, 8.0));
+    let (mut world, id) = puzzle(vec![frozen, statue], MIDDLE - vec2(16.0, 0.0));
+
+    carrying(&mut world, &["Forager.stone"]);
+    assert!(world.offer(id, 1, "Forager.stone"));
+    holding(&mut world, "Forager.Obliterator", "Forager.Obliterator");
+    strike(&mut world, id, MIDDLE);
+
+    assert_eq!(chests(&world, CHEST), [MIDDLE]);
+    // The statue drops what it held and is gone with it.
+    assert!(chests(&world, STATUE).is_empty());
+    assert_eq!(super::gathering::owned(&world, "Forager.stone"), 10);
+}
+
+#[test]
 fn the_last_hidden_dig_spot_pays() {
     let spot = |id, x| Object {
         hidden: true,
@@ -658,4 +717,138 @@ fn the_last_hidden_dig_spot_pays() {
     strike(&mut world, id, MIDDLE + vec2(24.0, 8.0));
 
     assert_eq!(chests(&world, CHEST), [MIDDLE + vec2(48.0, -62.0)]);
+}
+
+#[test]
+fn chests_are_opened_by_hand_within_reach() {
+    // Only this picture of a big chest opens without a key.
+    let big = Object {
+        sprite: Some("sprTreasureChestBLue".to_owned()),
+        ..thing(0, CHEST, MIDDLE)
+    };
+    let small = thing(1, CHEST_SMALL, MIDDLE);
+    let skull = Object {
+        sprite: Some("sprTreasureChestSkull".to_owned()),
+        ..thing(2, CHEST_SMALL, MIDDLE)
+    };
+    let (mut world, id) = puzzle(vec![big, small, skull], MIDDLE + vec2(60.0, 0.0));
+    let found = |world: &World, item: &str| super::gathering::lying(world, item);
+
+    assert!(!world.use_object(id, 0));
+    assert_eq!(world.map().objects().len(), 3);
+
+    world.place(id, MIDDLE);
+    assert!(world.use_object(id, 1));
+    // Five to ten coins for the one land.
+    assert!((5..=10).contains(&found(&world, COIN)));
+
+    assert!(world.use_object(id, 2));
+    assert_eq!(found(&world, ORB), 1);
+
+    assert!(world.use_object(id, 0));
+
+    let cosmetic = world.gear().any(|(_, item)| item != NOTHING);
+
+    assert_ne!(cosmetic, found(&world, ORB) == 2, "gear or an orb");
+    assert!(world.map().objects().is_empty());
+    assert!(
+        world
+            .take_changes()
+            .iter()
+            .any(|change| matches!(change, Change::Removed(0)))
+    );
+}
+
+#[test]
+fn a_lantern_turns_its_neighbours_and_darkness_earns_the_tower_seal() {
+    // A row of three: the middle one reaches both ends.
+    let lanterns = (0..3)
+        .map(|i| {
+            let at = ROOM_AT + vec2(672.0 + 16.0 * i as f32, 464.0);
+
+            thing(i, "objVolcanoPushDownPillar", at)
+        })
+        .collect();
+    let (mut world, id) = indoors(lanterns);
+
+    world.use_object(id, 1);
+
+    assert_eq!(frames(&world, 3), [3; 3]);
+    assert_eq!(chests(&world, CHEST).len(), 1);
+    assert_eq!(chests(&world, CHEST_SMALL).len(), 4);
+    assert!(!world.owns("Forager.SealEight"), "the seal is in the chest");
+    claim(&mut world, id);
+    assert!(world.owns("Forager.SealEight"));
+}
+
+#[test]
+fn terminals_solve_at_the_code_read_left_to_right() {
+    // Listed right to left, so that order of placement cannot pass for position.
+    let terminals = (0..5)
+        .map(|i| {
+            let at = ROOM_AT + vec2(708.0 - 8.0 * i as f32, 464.0);
+
+            thing(i, "objComputerTerminal", at)
+        })
+        .collect();
+    let (mut world, id) = indoors(terminals);
+    let code = [4, 2, 3, 1, 3];
+
+    for (terminal, presses) in (0..5).rev().zip(code) {
+        assert!(chests(&world, CHEST).is_empty());
+
+        for _ in 0..presses {
+            world.use_object(id, terminal);
+        }
+    }
+
+    claim(&mut world, id);
+    assert!(world.owns("Forager.SealSeven"));
+    world.place(id, PLAYER_AT);
+    world.use_object(id, 1);
+    assert!(chests(&world, CHEST).is_empty(), "a seal is earned once");
+}
+
+#[test]
+fn tower_sockets_take_anything_and_open_for_the_offerings() {
+    let items = [
+        "Forager.bottledwater",
+        "Forager.key",
+        "Forager.paper",
+        "Forager.fish",
+    ];
+    // Left, up, right and down of the room's middle, as the tower has them.
+    let places = [
+        (288.0, 384.0),
+        (368.0, 312.0),
+        (448.0, 384.0),
+        (368.0, 456.0),
+    ];
+    let at = |place: (f32, f32)| ROOM_AT + vec2(place.0, place.1);
+    let sockets = (0..)
+        .zip(places)
+        .map(|(id, place)| thing(id, SOCKET, at(place)))
+        .collect();
+    let (mut world, id) = indoors(sockets);
+
+    carrying(&mut world, &items);
+    world.place(id, at(places[0]));
+
+    assert!(world.offer(id, 0, items[1]));
+    assert_eq!(world.sockets()[0], items[1]);
+    assert_eq!(object(&world, 0).frame, 2);
+
+    world.use_object(id, 0);
+
+    assert_eq!(world.sockets()[0], NOTHING);
+    assert_eq!(object(&world, 0).frame, 0);
+    assert_eq!(world.stock(items[1]), 10);
+
+    for ((socket, place), item) in (0..).zip(places).zip(items) {
+        world.place(id, at(place));
+        assert!(world.offer(id, socket, item));
+    }
+
+    claim(&mut world, id);
+    assert!(world.owns("Forager.SealSix"));
 }
