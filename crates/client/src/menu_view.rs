@@ -6,6 +6,7 @@ use forager_assets::Assets;
 use forager_server::SlotInfo;
 use macroquad::prelude::*;
 
+use self::pages::{Community, Roadmap};
 use crate::Shell;
 use crate::audio::ui;
 use crate::extras::Extras;
@@ -19,6 +20,7 @@ use crate::options::{ConfigMenu, Outcome};
 use crate::sprite::Animation;
 
 mod modes;
+mod pages;
 
 const BACKGROUND_SPRITE: &str = "sprNewMainMenuBackground";
 const LOGO_SPRITE: &str = "sprForagerLogo";
@@ -28,6 +30,8 @@ const BLANK_FRAME: usize = 1;
 const GREEN_BUTTON: &str = "sprMainMenuPlay";
 const YELLOW_BUTTON: &str = "sprMainMenuExtras";
 const RED_BUTTON: &str = "sprMainMenuExit";
+const ROADMAP_BUTTON: &str = "sprMainMenuRoadmap";
+const COMMUNITY_BUTTON: &str = "sprMainMenuCommunity";
 const OPTIONS_BUTTON: &str = "sprMainMenuOptions";
 /// The shadow, highlight and face of the text on the green button.
 const GREEN_LABEL: [Color; 3] = [
@@ -113,6 +117,8 @@ impl Loading {
 enum Overlay {
     Options(Box<ConfigMenu>),
     Extras(Extras),
+    Roadmap(Roadmap),
+    Community(Community),
 }
 
 #[derive(Default)]
@@ -218,6 +224,8 @@ impl MenuView {
                 self.overlay = Some(Overlay::Options(Box::new(ConfigMenu::new(false))));
             }
             Action::Extras => self.overlay = Some(Overlay::Extras(Extras::default())),
+            Action::Roadmap => self.overlay = Some(Overlay::Roadmap(Roadmap::default())),
+            Action::Community => self.overlay = Some(Overlay::Community(Community::default())),
             _ => {}
         }
 
@@ -247,6 +255,10 @@ impl MenuView {
                 }
 
                 (open, Choice::Play)
+            }
+            Some(Overlay::Roadmap(roadmap)) => (roadmap.frame(gui, elapsed), Choice::Roadmap),
+            Some(Overlay::Community(community)) => {
+                (community.frame(gui, elapsed), Choice::Community)
             }
             None => return false,
         };
@@ -454,6 +466,18 @@ impl MenuView {
                     spot(60.0, 56.0),
                     YELLOW_BUTTON,
                     named("uiExtras"),
+                ),
+                (
+                    Choice::Roadmap,
+                    spot(60.0, 84.0),
+                    ROADMAP_BUTTON,
+                    named("uiRoadmap"),
+                ),
+                (
+                    Choice::Community,
+                    spot(60.0, 110.0),
+                    COMMUNITY_BUTTON,
+                    named("uiCommunity"),
                 ),
                 (
                     Choice::Options,

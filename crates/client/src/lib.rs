@@ -377,7 +377,11 @@ async fn choose(
         next_frame().await;
 
         match action {
-            Action::Stay | Action::Options | Action::Extras => {}
+            Action::Stay
+            | Action::Options
+            | Action::Extras
+            | Action::Roadmap
+            | Action::Community => {}
             Action::Quit => return Ok(None),
             Action::Paste => menu.paste(&shell.clipboard.text()),
             Action::Connect(code) => return Ok(Some(Chosen::Play(Request::Join(code)))),
