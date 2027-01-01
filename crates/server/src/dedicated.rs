@@ -52,7 +52,9 @@ impl Dedicated {
 
     /// Serves until `stop` is set, then saves.
     pub fn run(&mut self, stop: &AtomicBool) -> Result<(), StoreError> {
+        let tick = Duration::from_secs_f32(TICK);
         let mut last = Instant::now();
+        let mut due = last;
 
         while !stop.load(Ordering::Relaxed) {
             let now = Instant::now();
@@ -60,11 +62,15 @@ impl Dedicated {
             self.update(now.duration_since(last).as_secs_f32());
             last = now;
 
-            thread::sleep(if self.guests == 0 {
-                IDLE
+            if self.guests == 0 {
+                thread::sleep(IDLE);
+                due = Instant::now();
             } else {
-                Duration::from_secs_f32(TICK)
-            });
+                // By deadline: sleeping a whole tick after the work falls behind
+                // the ticks, and guests would get fewer states than there are.
+                due = (due + tick).max(now);
+                thread::sleep(due.saturating_duration_since(Instant::now()));
+            }
         }
 
         self.save()
