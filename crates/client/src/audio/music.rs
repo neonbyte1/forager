@@ -49,6 +49,14 @@ pub struct Director {
 }
 
 impl Director {
+    /// The track asked for last, or the one playing.
+    pub const fn track(&self) -> Option<u16> {
+        match self.next {
+            Some(next) => Some(next),
+            None => self.current,
+        }
+    }
+
     /// `PlayMusic`: nothing if it is the track that is on.
     pub fn play(&mut self, track: u16) -> Step {
         if self.current == Some(track) {

@@ -210,6 +210,11 @@ impl Audio {
         self.mixer().stop(voice);
     }
 
+    /// The track that plays or is about to.
+    pub fn playing(&self) -> Option<u16> {
+        self.director.track()
+    }
+
     /// `PlayMusic`.
     pub fn music(&mut self, track: u16) {
         let step = self.director.play(track);

@@ -33,6 +33,7 @@ mod combat;
 mod craft_panel;
 mod details;
 mod effects;
+mod extras;
 mod font;
 mod game;
 mod ground;
@@ -376,7 +377,7 @@ async fn choose(
         next_frame().await;
 
         match action {
-            Action::Stay | Action::Options => {}
+            Action::Stay | Action::Options | Action::Extras => {}
             Action::Quit => return Ok(None),
             Action::Paste => menu.paste(&shell.clipboard.text()),
             Action::Connect(code) => return Ok(Some(Chosen::Play(Request::Join(code)))),

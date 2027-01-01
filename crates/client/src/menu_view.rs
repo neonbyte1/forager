@@ -8,6 +8,7 @@ use macroquad::prelude::*;
 
 use crate::Shell;
 use crate::audio::ui;
+use crate::extras::Extras;
 use crate::font::Font;
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::{CHALK, wave};
@@ -111,6 +112,7 @@ impl Loading {
 /// What lies over the menu.
 enum Overlay {
     Options(Box<ConfigMenu>),
+    Extras(Extras),
 }
 
 #[derive(Default)]
@@ -211,8 +213,12 @@ impl MenuView {
 
         let action = menu.choose(choice);
 
-        if action == Action::Options {
-            self.overlay = Some(Overlay::Options(Box::new(ConfigMenu::new(false))));
+        match action {
+            Action::Options => {
+                self.overlay = Some(Overlay::Options(Box::new(ConfigMenu::new(false))));
+            }
+            Action::Extras => self.overlay = Some(Overlay::Extras(Extras::default())),
+            _ => {}
         }
 
         action
@@ -233,6 +239,15 @@ impl MenuView {
                 options.frame(gui, shell, elapsed) == Outcome::Open,
                 Choice::Options,
             ),
+            Some(Overlay::Extras(extras)) => {
+                let open = extras.frame(gui, shell);
+
+                if !open {
+                    Extras::leave(shell);
+                }
+
+                (open, Choice::Play)
+            }
             None => return false,
         };
 
@@ -433,6 +448,12 @@ impl MenuView {
                     spot(60.0, 24.0),
                     GREEN_BUTTON,
                     named("uiPlay"),
+                ),
+                (
+                    Choice::Extras,
+                    spot(60.0, 56.0),
+                    YELLOW_BUTTON,
+                    named("uiExtras"),
                 ),
                 (
                     Choice::Options,

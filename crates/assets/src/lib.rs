@@ -215,6 +215,14 @@ impl Assets {
         self.program_text(12, 0x6ff5_cdb6_a240_3bc5)
     }
 
+    /// The words under the pictures of the extras' story, which only the program
+    /// holds.
+    pub fn story_captions(&self) -> Option<Vec<String>> {
+        let program = std::fs::read(self.folder.join(PROGRAM)).ok()?;
+
+        credits::run_of(&program, 142, 0x9ca5_f3e6_e4ad_b62f, 20)
+    }
+
     /// The 108 names of droid skins in their order, which the program holds among
     /// its literals; `None` without it. Four of them it shares with other lists,
     /// so they do not lie among the rest.
