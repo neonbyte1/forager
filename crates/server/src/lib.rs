@@ -12,7 +12,7 @@ pub use crate::furnish::{
     prototypes, world_of,
 };
 pub use crate::library::{SlotInfo, delete_slot, leniency, slots};
-pub use crate::newgame::layouts;
+pub use crate::newgame::{NewGame, layouts, new_progress_slot, new_slot};
 pub use crate::session::{Hosting, MAX_GUESTS};
 pub use crate::slot::{Slot, SlotError, load_slot, read_slot};
 pub use crate::store::{Store, StoreError, check_slot, open_slot};
