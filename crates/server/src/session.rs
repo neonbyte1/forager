@@ -191,6 +191,14 @@ impl Hosting {
                 }
                 Event::Message {
                     peer,
+                    message: ClientMessage::Repair,
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.repair(guest.id);
+                    }
+                }
+                Event::Message {
+                    peer,
                     message: ClientMessage::Menu(action),
                 } => {
                     if let Some(guest) = self.guests.get(&peer) {

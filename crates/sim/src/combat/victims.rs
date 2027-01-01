@@ -134,11 +134,15 @@ impl World {
 
     /// Takes health from a structure, which gives back what it was built of once
     /// none is left.
-    pub(super) fn hurt_structure(&mut self, id: u32) {
+    pub(super) fn hurt_structure(&mut self, id: u32, amount: f32) {
         if self
             .map
             .object_by_id(id)
             .is_none_or(|object| !is_demolishable(object))
-        {}
+        {
+            return;
+        }
+
+        self.harm_structure(id, amount);
     }
 }

@@ -53,6 +53,7 @@ pub(super) fn building(save: &SaveFile, record: &[Field]) -> Building {
             .and_then(string)
             .unwrap_or_default(),
         stock,
+        harmed: 0,
         placed: matches!(save.value(record, "Placed"), Some(Value::Bool(1..))),
     }
 }

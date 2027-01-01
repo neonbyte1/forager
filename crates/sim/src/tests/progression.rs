@@ -5,7 +5,7 @@ use crate::{
     SKILL_HIDDEN, SKILL_LEARNED, SKILL_OPEN, Tile, Upkeep, Vec2, Vitals, World, vec2,
 };
 
-use super::gathering::{BODY, tick};
+use super::gathering::{BODY, swing, tick};
 
 /// The land a game starts on, and its first tile.
 const HOME: (usize, usize) = (3, 3);
@@ -16,6 +16,7 @@ const WOOD: &str = "Forager.wood";
 const STONE: &str = "Forager.stone";
 const BRIDGE: u8 = 11;
 const FURNACE: u8 = 1;
+const TORCH_ITEM: &str = "Forager.torch";
 const SLOTS: usize = 16;
 
 pub(super) fn layouts() -> Layouts {
@@ -276,6 +277,79 @@ fn only_bridges_go_over_water() {
     assert!(world.map().bridged(water));
     assert!(!world.can_place(BRIDGE, water));
     assert_eq!(world.stock(WOOD), 196);
+}
+
+#[test]
+fn a_demolished_structure_gives_back_what_was_paid() {
+    let (mut world, id) = island();
+    let corner = crate::cell(PLAYER_AT) + IVec2::new(1, -1);
+
+    assert!(world.build(id, FURNACE, corner));
+    rest(&mut world);
+
+    // Ten blows.
+    for _ in 0..600 {
+        let aim = PLAYER_AT + vec2(20.0, 0.0);
+
+        tick(&mut world, &swing(id, aim));
+
+        if world.map().objects().is_empty() {
+            break;
+        }
+    }
+
+    assert!(world.map().objects().is_empty());
+
+    let dropped: u32 = world
+        .drops()
+        .iter()
+        .filter(|drop| drop.item == STONE)
+        .map(|drop| drop.count)
+        .sum();
+
+    assert_eq!(dropped, 10);
+    assert_eq!(world.progress().scaling[usize::from(FURNACE)], 1.0);
+}
+
+#[test]
+fn a_repair_kit_mends_what_is_near_and_is_used_up() {
+    let (mut world, id) = island();
+
+    assert!(world.build(id, FURNACE, HOME_CORNER));
+
+    let furnace = world.map().objects()[0].id;
+
+    world.harm_structure(furnace, 4.0);
+
+    assert!(!world.repair(id));
+    assert_eq!(world.map().objects()[0].health, 6.0);
+
+    let mut inventory = world.inventory().clone();
+
+    assert!(inventory.add("Forager.repairkit", 1));
+    world.set_inventory(inventory);
+
+    assert!(world.repair(id));
+    assert_eq!(world.map().objects()[0].health, 10.0);
+    assert_eq!(world.stock("Forager.repairkit"), 0);
+}
+
+#[test]
+fn a_torch_put_down_comes_back_when_broken() {
+    let (mut world, id) = island();
+    let mut inventory = Inventory::empty(SLOTS);
+
+    assert!(inventory.add(TORCH_ITEM, 1));
+    world.set_inventory(inventory);
+    world.place_held(id, PLAYER_AT, PLAYER_AT + vec2(24.0, 0.0), TORCH_ITEM);
+
+    assert_eq!(world.stock(TORCH_ITEM), 0);
+
+    let torch = world.map().objects()[0].id;
+
+    world.harm_structure(torch, f32::INFINITY);
+
+    assert!(world.drops().iter().any(|drop| drop.item == TORCH_ITEM));
 }
 
 #[test]

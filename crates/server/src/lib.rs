@@ -112,6 +112,11 @@ impl Server {
         self.world.build(id, structure, IVec2::new(column, row));
     }
 
+    /// Uses a repair kit; see [`World::repair`].
+    pub fn repair(&mut self, id: PlayerId) {
+        self.world.repair(id);
+    }
+
     /// Does what a player's menu asked for.
     pub fn menu(&mut self, id: PlayerId, action: &MenuAction) {
         let world = &mut self.world;

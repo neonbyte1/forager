@@ -17,7 +17,10 @@ use crate::{PlayerId, TICKS_PER_SECOND, World};
 
 pub(crate) const VAULT: &str = "objVault";
 
+mod wear;
+
 const SPIKES: &str = "objSpikes";
+const DUMMY: &str = "objDummy";
 const SPRINKLER: &str = "objSprinkler";
 const MUSHROOM: &str = "objMushroom";
 /// Structures by number.
@@ -44,6 +47,17 @@ const BUILD_EXPERIENCE: (u32, u32) = (5, 15);
 const PLACE_ENERGY: f32 = 0.35;
 const VAULT_SLOTS: usize = 6;
 const ARCHITECT_SLOTS: usize = 3;
+/// Health a bridge has, and the share of it that comes back per tick once left
+/// alone for five seconds.
+const BRIDGE_HEALTH: f32 = 3.0;
+const BRIDGE_MEND: f32 = BRIDGE_HEALTH / 100.0;
+const LET_ALONE: u16 = 5 * TICKS_PER_SECOND as u16;
+/// The share of its health a repair hammer gives back with a blow, and autorepair
+/// per tick.
+const HAMMER_SHARE: f32 = 0.15;
+const AUTOREPAIR_SHARE: f32 = 0.001;
+const REPAIR_RADIUS: f32 = 128.0;
+const REPAIR_KIT: &str = "Forager.repairkit";
 /// Floors by the number of their list in a save; rails do not speed walking up.
 pub const FLOOR_KINDS: u8 = 13;
 
@@ -59,6 +73,8 @@ pub struct Building {
     pub message: String,
     /// What a market offers: item number, count and price.
     pub stock: Vec<(u16, u32, u32)>,
+    /// Ticks since it was last struck below which it does not mend.
+    pub harmed: u16,
     /// A signpost somebody put down, which can be written on and broken.
     pub placed: bool,
 }
@@ -636,11 +652,24 @@ impl World {
         }
 
         self.sound(Sfx::HitWood);
+
+        let (health, harmed) = self
+            .bridge_harm
+            .entry(at.into())
+            .or_insert((BRIDGE_HEALTH, 0));
+
+        *health -= 1.0;
+        *harmed = LET_ALONE;
+
+        if *health <= 0.0 {
+            self.break_bridge(at);
+        }
     }
 
     /// Removes a bridge, which leaves what it costs.
     pub(crate) fn break_bridge(&mut self, at: IVec2) {
         self.map.set_bridge(at, false);
+        self.bridge_harm.remove(&at.into());
         self.changes.push(Change::Bridge(at, false));
         self.sound(Sfx::BridgeDown);
 

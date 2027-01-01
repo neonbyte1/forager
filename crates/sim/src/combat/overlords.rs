@@ -143,7 +143,7 @@ impl World {
 
         for (id, built) in crushed {
             if built {
-                self.hurt_structure(id);
+                self.hurt_structure(id, SLAM_HARM);
             } else {
                 self.wear_down(id, SLAM_HARM);
             }

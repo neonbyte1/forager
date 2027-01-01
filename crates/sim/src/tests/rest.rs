@@ -64,6 +64,24 @@ fn only_the_venomous_poison_what_they_stand_by() {
 }
 
 #[test]
+fn live_spikes_hold_a_save_back_and_a_trap_of_ones_own_is_taken_apart() {
+    let spikes = |built| Object {
+        name: "objSpikes".to_owned(),
+        structure: built,
+        solid: false,
+        ..tree(BEET_ID, PLAYER_AT)
+    };
+    let (mut of_natural, id) = world(vec![spikes(None)]);
+
+    assert!(!of_natural.prepare_save(id, true));
+
+    let (mut world_of_built, id) = world(vec![spikes(Some(42))]);
+
+    assert!(world_of_built.prepare_save(id, true));
+    assert!(health(&world_of_built, BEET_ID).is_none());
+}
+
+#[test]
 fn invulnerable_animals_take_no_harm() {
     let cow = Object {
         name: "objCow".to_owned(),

@@ -402,7 +402,7 @@ impl World {
         let sfx = match self.tool_for(from, selected) {
             Tool::Pickaxe => Sfx::PickSwing,
             Tool::Shovel(_) | Tool::Sword(_) => Sfx::Swing,
-            Tool::Obliterator | Tool::Place => Sfx::HeavySwing,
+            Tool::Obliterator | Tool::Hammer | Tool::Place => Sfx::HeavySwing,
             Tool::Apply => match self.held_item(from, selected) {
                 Some(item) if item == registry::key(registry::id::BOTTLED_WATER) => Sfx::Swing,
                 _ => Sfx::HeavySwing,

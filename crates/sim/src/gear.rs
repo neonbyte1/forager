@@ -21,6 +21,7 @@ const BACKPACK: &str = "Forager.Backpack";
 const WALLET: &str = "Forager.Wallet";
 const TOP_HAT: &str = "Forager.TopHat";
 const OBLITERATOR: &str = "Forager.Obliterator";
+const HAMMER: &str = "Forager.Hammer";
 /// Its rod stays outdoors.
 const NECRO_ROD: &str = "Forager.NecroRod";
 /// What a new character wears; tiers of these categories count from them.
@@ -134,6 +135,8 @@ pub enum Tool {
     Obliterator,
     /// Put down when pressed.
     Bomb,
+    /// Mends the structure pointed at.
+    Hammer,
     /// A floor, a structure or landfill, put down when pressed.
     Place,
     /// Used on what is pointed at when pressed.
@@ -226,6 +229,7 @@ pub(crate) fn tool_in_hand(
         Some(item) if Some(item) == worn(gear, SWORD) => Tool::Sword(tier(item)),
         Some(item) if Some(item) == worn(gear, BOW) => Tool::Bow(tier(item)),
         Some(item) if Some(item) == worn(gear, OBLITERATOR) => Tool::Obliterator,
+        Some(item) if Some(item) == worn(gear, HAMMER) => Tool::Hammer,
         Some(BOMB | EMP) => Tool::Bomb,
         Some(item) if item == registry::key(id::ATOMIC_BOMB) => Tool::Bomb,
         Some(item) if build::placeable(item) => Tool::Place,

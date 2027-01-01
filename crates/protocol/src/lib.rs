@@ -102,6 +102,8 @@ pub enum ClientMessage {
         column: i32,
         row: i32,
     },
+    /// Use a repair kit.
+    Repair,
     /// Something done in a menu.
     Menu(MenuAction),
 }

@@ -91,6 +91,8 @@ impl World {
         }
 
         if object.structure.is_some() {
+            self.harm_structure(struck, force);
+
             return;
         }
 
@@ -181,6 +183,7 @@ impl World {
         };
 
         if self.map.objects()[index].structure.is_some() {
+            self.harm_structure(id, f32::INFINITY);
         } else {
             self.damage_object(index, f32::INFINITY, false);
         }

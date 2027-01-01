@@ -15,6 +15,8 @@ pub(crate) mod skill {
     pub const BUILDING: u16 = 0;
     /// Structures are cheaper and sturdier, and vaults hold more.
     pub const ARCHITECTURE: u16 = 23;
+    /// Structures mend by themselves.
+    pub const AUTOREPAIR: u16 = 27;
     /// Lands are cheaper.
     pub const COLONIZATION: u16 = 30;
     /// A tenth of what stations make comes out twice.

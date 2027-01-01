@@ -768,7 +768,7 @@ impl World {
         };
 
         if built {
-            self.hurt_structure(id);
+            self.hurt_structure(id, f32::from(shot.hearts));
         } else {
             self.hurt_animal(id, f32::from(shot.hearts));
         }

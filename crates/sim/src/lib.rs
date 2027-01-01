@@ -185,6 +185,8 @@ pub struct World {
     /// How many pictures each object's sprite has.
     frames: BTreeMap<String, u8>,
     wilds: natural::Wilds,
+    /// Health left of struck bridges, and ticks until it comes back.
+    bridge_harm: BTreeMap<(i32, i32), (f32, u16)>,
     /// Ticks until each struck giant beet starts growing back.
     wounded_beets: BTreeMap<u32, u16>,
     /// Structures whose scaling changed, and items unlocked, since the world was
@@ -223,6 +225,7 @@ impl World {
             sprouts: BTreeMap::new(),
             frames: BTreeMap::new(),
             wilds: natural::Wilds::default(),
+            bridge_harm: BTreeMap::new(),
             wounded_beets: BTreeMap::new(),
             rescaled: BTreeSet::new(),
             unlocked_items: BTreeSet::new(),
@@ -643,7 +646,7 @@ impl World {
             );
             let aim = aim.filter(|_| match tool {
                 Tool::Use | Tool::Bomb | Tool::Apply => usable.contains(&id),
-                Tool::Place => true,
+                Tool::Hammer | Tool::Place => true,
                 // Bows and the thunder rod follow the button itself.
                 Tool::Other | Tool::Bow(_) => false,
                 Tool::Rod(kind, _) => kind.swings() && player.fighter.charged(kind),
@@ -693,6 +696,7 @@ impl World {
                 tool @ (Tool::Sword(_) | Tool::Obliterator) => self.slash(id, from, aim, tool),
                 Tool::Bomb => self.drop_bomb(id),
                 Tool::Apply => {}
+                Tool::Hammer => self.hammer(id, from, aim),
                 Tool::Place => {
                     if let Some(item) = self.held_item(from, selected).map(str::to_owned) {
                         self.place_held(id, from, aim, &item);
@@ -731,6 +735,7 @@ impl World {
             *left > 0
         });
         self.grow_plants();
+        self.tend_structures();
         self.regrow_beets();
     }
 }

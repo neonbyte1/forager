@@ -251,7 +251,7 @@ impl World {
                 Target::Player(id) => {
                     self.hurt_player(id, damage);
                 }
-                Target::Structure(id) => self.hurt_structure(id),
+                Target::Structure(id) => self.hurt_structure(id, f32::from(damage)),
                 Target::None => {}
             }
         }

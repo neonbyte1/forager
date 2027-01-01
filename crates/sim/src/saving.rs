@@ -3,6 +3,7 @@
 
 use crate::{PlayerId, Species, World};
 
+const SPIKES: &str = "objSpikes";
 /// How near spikes have to be to matter.
 const SPIKE_REACH: f32 = 16.0;
 
@@ -26,6 +27,25 @@ impl World {
             enemy.species == Species::Spikes && enemy.position.distance(position) <= SPIKE_REACH
         });
 
-        !live
+        if live {
+            return false;
+        }
+
+        let trap = self
+            .map
+            .objects()
+            .iter()
+            .find(|object| {
+                object.name == SPIKES
+                    && object.structure.is_some()
+                    && object.position.distance(position) <= SPIKE_REACH
+            })
+            .map(|object| object.id);
+
+        if let Some(trap) = trap {
+            self.harm_structure(trap, f32::INFINITY);
+        }
+
+        true
     }
 }
