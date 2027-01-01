@@ -124,5 +124,22 @@ pub(crate) fn person(save: &SaveFile, record: &[Field], name: &str) -> Option<Pe
     Some(person)
 }
 
+/// What a trader offered, with nothing of how many are left: the game rolls that
+/// anew.
+pub(crate) fn offers(save: &SaveFile, record: &[Field]) -> Vec<(u16, u32)> {
+    list(save, record, "Items")
+        .iter()
+        .zip(list(save, record, "Values"))
+        .map(|(id, price)| {
+            let item = string(id)
+                .and_then(|key| registry::item_of(&key))
+                .map(|item| item.number);
+            let price = whole(price).and_then(|price| u32::try_from(price).ok());
+
+            (item.unwrap_or(0), price.unwrap_or(0))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests;

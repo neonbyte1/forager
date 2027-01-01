@@ -13,7 +13,7 @@ use crate::hud::CHALK;
 use crate::input::{self, action};
 use crate::lui;
 use crate::player_menu::Order;
-use crate::story::{FeatList, SignBox};
+use crate::story::{FeatList, SignBox, trader};
 use crate::strings::Strings;
 
 const SLOT_SPRITE: &str = "sprInventorySlot";
@@ -72,6 +72,10 @@ pub enum Screen {
     /// Forced: an orb that is used has to be spent.
     Orb,
     Fuel(u32),
+    Trader {
+        trader: u32,
+        age: f32,
+    },
     Feats(FeatList),
     Sign(SignBox),
 }
@@ -333,6 +337,11 @@ impl Panel {
                 true
             }
             Screen::Orb => orb_screen(gui, strings, world, orders),
+            Screen::Trader { trader: id, age } => {
+                *age += elapsed;
+
+                trader::screen(gui, strings, world, *id, *age, orders)
+            }
             Screen::Feats(list) => list.screen(gui, strings, world),
             Screen::Sign(sign) => sign.screen(gui, strings, orders),
             Screen::Fuel(station) => {

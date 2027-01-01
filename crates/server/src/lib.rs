@@ -144,6 +144,12 @@ impl Server {
             MenuAction::StopReel => world.stop_reel(id),
             &MenuAction::Heard(speaker) => world.heard(id, speaker),
             &MenuAction::Answer { speaker, choice } => world.answer(id, speaker, choice),
+            &MenuAction::TradeBuy { trader, offer, all } => {
+                world.buy_from_trader(id, trader, offer, all);
+            }
+            &MenuAction::TradeSell { trader, slot, all } => {
+                world.sell_to_trader(id, trader, slot, all);
+            }
             MenuAction::Write { sign, words } => world.write_on_sign(id, *sign, words),
             MenuAction::MenuClosed => world.menu_closed(id),
             &MenuAction::LockToolbar(lock) => world.lock_toolbar(lock),

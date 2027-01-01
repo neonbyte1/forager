@@ -163,6 +163,10 @@ pub(crate) fn stocked(slot: Slot) -> World {
         world.set_person(id, person);
     }
 
+    for (id, offers) in slot.traders {
+        world.restock_saved_trader(id, &offers);
+    }
+
     for (id, endured) in slot.bosses {
         world.set_boss_deaths(id, endured);
     }

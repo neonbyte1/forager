@@ -3,7 +3,7 @@
 use forager_protocol::MenuAction;
 use forager_sim::{
     ALTAR, BALLISTA, LOCOMOTIVE, MARKET, MINING_ROD, Map, POWER_PLANT, SHRINE, SLOT_MACHINE,
-    Station, TILE, WARDROBE, usable,
+    Station, TILE, TRADER, WARDROBE, usable,
 };
 use macroquad::prelude::*;
 
@@ -46,7 +46,7 @@ pub fn use_aimed(session: &mut Session, screens: &mut Screens, index: usize, aim
 
     let nuclear = [MINING_ROD, BALLISTA, POWER_PLANT].contains(&object.name.as_str())
         && object.upkeep.nuclear;
-    let heard = [WARDROBE].contains(&object.name.as_str());
+    let heard = [TRADER, WARDROBE].contains(&object.name.as_str());
 
     if object.name == SLOT_MACHINE
         && session.world().inventory().coins < f64::from(session.world().slot_price())
@@ -56,6 +56,10 @@ pub fn use_aimed(session: &mut Session, screens: &mut Screens, index: usize, aim
 
     let screen = match object.name.as_str() {
         MARKET => Some(panels::Screen::Market(id)),
+        TRADER => Some(panels::Screen::Trader {
+            trader: id,
+            age: 0.0,
+        }),
         VAULT => Some(panels::Screen::Vault(id)),
         SLOT_MACHINE
             if session.world().inventory().coins >= f64::from(session.world().slot_price()) =>

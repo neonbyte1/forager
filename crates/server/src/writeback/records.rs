@@ -2,7 +2,8 @@
 
 use forager_save::{Field, SaveFile, Value};
 use forager_sim::{
-    CHEST, CHEST_SMALL, DIG_SPOT, Enemy, ICE, Kind, Object, Species, World, is_entity, registry,
+    CHEST, CHEST_SMALL, DIG_SPOT, Enemy, ICE, Kind, Object, Species, TRADER, World, is_entity,
+    registry,
 };
 
 use super::{place, story};
@@ -203,6 +204,25 @@ pub(super) fn new_record(
         }
 
         creature_extras(&object.name, false, false, false, &mut values);
+    }
+
+    if object.name == TRADER {
+        let stock = world
+            .building(object.id)
+            .map_or(&[][..], |building| building.stock.as_slice());
+        let offered = stock
+            .iter()
+            .map(|&(item, count, _)| id(if count == 0 { NOTHING } else { key_of(item) }))
+            .collect();
+        let prices = stock
+            .iter()
+            .map(|&(_, _, price)| Value::U32(price))
+            .collect();
+
+        values.extend([
+            ("Items", array(id("").kind(), offered)),
+            ("Values", array(Value::U32(0).kind(), prices)),
+        ]);
     }
 
     if object.name == PET {

@@ -308,6 +308,11 @@ pub fn trivia_rounds() -> &'static [(u16, &'static [u16])] {
     npcs::TRIVIA_ROUNDS
 }
 
+/// The item numbers a trader's offers are drawn from.
+pub fn trader_pool() -> &'static [u16] {
+    npcs::TRADER_POOL
+}
+
 /// The item a save spells this way.
 pub fn item_of(key: &str) -> Option<&'static Item> {
     BY_KEY.get(key).copied()

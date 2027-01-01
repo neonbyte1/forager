@@ -208,6 +208,18 @@ pub enum MenuAction {
         speaker: u32,
         choice: u8,
     },
+    /// Buy one, or all that can be paid, of a trader's offer.
+    TradeBuy {
+        trader: u32,
+        offer: u8,
+        all: bool,
+    },
+    /// Sell one, or all, of an inventory slot to a trader.
+    TradeSell {
+        trader: u32,
+        slot: u8,
+        all: bool,
+    },
     /// Write on a blank signpost.
     Write {
         sign: u32,

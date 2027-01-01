@@ -22,6 +22,7 @@ pub mod feats;
 pub mod people;
 pub mod sign;
 mod toast;
+pub mod trader;
 
 const PLAYERS: usize = 2;
 

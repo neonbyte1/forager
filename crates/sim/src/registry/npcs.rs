@@ -782,3 +782,7 @@ pub(super) const TRIVIA_ROUNDS: &[(u16, &[u16])] = &[
     (22, &[23, 24]),
     (25, &[26, 27, 28, 29, 30]),
 ];
+/// What a trader's three offers are drawn from.
+pub(super) const TRADER_POOL: &[u16] = &[
+    191, 216, 217, 219, 211, 214, 210, 213, 192, 215, 313, 314, 316, 317,
+];

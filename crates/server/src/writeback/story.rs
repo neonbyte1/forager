@@ -1,14 +1,14 @@
 //! Writes the story back: people and traders into their records, and what is global.
 
 use forager_save::{Field, SaveFile, Value};
-use forager_sim::{HOP_FROG, Object, Person, World};
+use forager_sim::{HOP_FROG, Object, Person, TRADER, World, registry};
 
 use super::{field_mut, replace};
 use crate::slot::story::{
     FEATS_COMPLETED, FEATS_PROGRESS, FEATS_UNLOCKED, HINTS, NOBODY, PLAYTIME, QUEST, REQUIREMENT,
-    SCROLL_TIMER, SPOKEN, STATE, person, saga,
+    SCROLL_TIMER, SPOKEN, STATE, offers, person, saga,
 };
-use crate::slot::{GLOBALS, SlotError};
+use crate::slot::{GLOBALS, NOTHING, SlotError};
 
 /// How a person's fields are written.
 pub(super) fn fields(name: &str, person: &Person) -> [(&'static str, Value); 4] {
@@ -61,6 +61,48 @@ pub(super) fn record(
                     changed = true;
                 }
             }
+        }
+    }
+
+    if object.name == TRADER {
+        changed |= trader(original, record, object, world);
+    }
+
+    changed
+}
+
+fn trader(original: &SaveFile, record: &mut [Field], object: &Object, world: &World) -> bool {
+    let Some(building) = world.building(object.id) else {
+        return false;
+    };
+    // A sold out place keeps nothing.
+    let now: Vec<(u16, u32)> = building
+        .stock
+        .iter()
+        .map(|&(item, count, price)| (if count == 0 { 0 } else { item }, price))
+        .collect();
+
+    if offers(original, record) == now {
+        return false;
+    }
+
+    let items = now
+        .iter()
+        .map(|&(item, _)| {
+            let key = registry::item_number(item)
+                .filter(|_| item != 0)
+                .map_or(NOTHING, |item| item.key);
+
+            Value::Id(key.as_bytes().to_vec())
+        })
+        .collect();
+    let prices = now.iter().map(|&(_, price)| Value::U32(price)).collect();
+    let mut changed = false;
+
+    for (name, items) in [("Items", items), ("Values", prices)] {
+        if let Some(Value::Array { items: target, .. }) = field_mut(original, record, name) {
+            *target = items;
+            changed = true;
         }
     }
 

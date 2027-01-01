@@ -221,6 +221,34 @@ fn the_frogs_trivia_has_no_wrong_answer_and_ends_in_a_chest() {
 }
 
 #[test]
+fn the_trader_sells_what_can_be_paid_until_it_is_gone() {
+    let (mut world, id) = world(vec![object(0, "objTrader", AT + vec2(8.0, 0.0))]);
+    let orb = registry::item_number(192).unwrap();
+
+    world.apply(Change::Stock(0, vec![(192, 2, 10)]));
+
+    let mut inventory = world.inventory().clone();
+
+    inventory.coins = 15.0;
+    world.set_inventory(inventory);
+
+    world.buy_from_trader(id, 0, 0, true);
+    assert_eq!(world.stock(orb.key), 1);
+    assert_eq!(world.inventory().coins, 5.0);
+    assert_eq!(world.building(0).unwrap().stock[0].1, 1);
+
+    // Too far away to deal.
+    world.place(id, AT + vec2(100.0, 0.0));
+    world.sell_to_trader(id, 0, 0, true);
+    assert_eq!(world.stock(orb.key), 1);
+
+    world.place(id, AT);
+    world.sell_to_trader(id, 0, 0, true);
+    assert_eq!(world.stock(orb.key), 0);
+    assert!(!world.drops().is_empty(), "the coins fall to the ground");
+}
+
+#[test]
 fn only_a_blank_signpost_somebody_put_down_takes_words() {
     let (mut world, id) = world(vec![
         object(0, "objSignpost", AT + vec2(8.0, 0.0)),

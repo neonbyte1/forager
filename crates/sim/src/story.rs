@@ -13,6 +13,7 @@ pub use self::feats::{FEATS, Feats};
 pub use self::rooms::{BOOKCASE, FAIRY_POND, SIGNPOST_LETTERS, WARDROBE};
 pub(crate) use self::talk::GIANT_CRYSTAL;
 pub use self::talk::{GHOST_SIGHT, HOP_FROG, TRIVIA_LAST_ROUND};
+pub use self::trader::TRADER;
 
 mod barks;
 mod collecting;
@@ -21,6 +22,7 @@ mod foxmage;
 mod props;
 mod rooms;
 mod talk;
+mod trader;
 
 /// Where a person is in what they have to say.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -167,7 +169,8 @@ impl World {
             rooms::SIGNPOST => {
                 self.read_sign(player, &found);
             }
-            WARDROBE => self.sound(Sfx::UseStructure),
+            // Their menus are the player's own.
+            TRADER | WARDROBE => self.sound(Sfx::UseStructure),
             _ => {
                 self.talk(player, &found);
             }
@@ -198,6 +201,7 @@ impl World {
         self.story.playtime = self.story.playtime.saturating_add(1);
         self.run_rooms();
         self.run_foxes();
+        self.run_traders();
         self.run_barks();
         self.run_feats();
         self.run_finish();
@@ -268,5 +272,5 @@ impl World {
 /// Whether the interact key does something with an object of this name, besides
 /// what else can be used.
 pub(crate) fn interactive(name: &str) -> bool {
-    registry::npc(name).is_some() || [WARDROBE, BOOKCASE, rooms::SIGNPOST].contains(&name)
+    registry::npc(name).is_some() || [TRADER, WARDROBE, BOOKCASE, rooms::SIGNPOST].contains(&name)
 }
