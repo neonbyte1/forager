@@ -1,10 +1,16 @@
 //! What is open over a running game, and whom it keeps from acting.
 
+use forager_sim::Map;
 use macroquad::prelude::*;
 
 use crate::boon_panel::BoonPanel;
+use crate::camera::{self, Sight};
 use crate::craft_panel::Panel;
+use crate::session::Shown;
 use crate::socket_panel::SocketPanel;
+
+/// Chests nearer than this draw the camera's eye.
+const CHEST_SIGHT: f32 = 128.0;
 
 /// What is open over the game.
 #[derive(Default)]
@@ -52,5 +58,37 @@ impl Screens {
             && self.offering.take().is_none()
             && self.craft.take().is_none()
             && self.boons.take().is_none()
+    }
+}
+
+/// What the camera looks at.
+pub fn sight(
+    players: &[Shown],
+    map: &Map,
+    mouse: Option<Vec2>,
+    (indoors, zoom): (bool, f32),
+) -> Sight {
+    let mut local = players.iter().filter(|player| player.local);
+    let first = local.next().map_or(Vec2::ZERO, |player| player.position);
+    let region = map.region(first);
+    let together: Vec<Vec2> = std::iter::once(first)
+        .chain(local.map(|player| player.position))
+        .filter(|&position| region.contains(position))
+        .collect();
+    let player = together.iter().sum::<Vec2>() / together.len() as f32;
+    let chest = || {
+        map.objects()
+            .iter()
+            .filter(|object| object.name.starts_with("objTreasureChest"))
+            .map(|object| object.position)
+            .find(|at| at.distance(player) <= CHEST_SIGHT)
+    };
+    let zoom = if indoors { camera::ROOM_ZOOM } else { zoom };
+
+    Sight {
+        player,
+        other: chest(),
+        mouse,
+        zoom,
     }
 }

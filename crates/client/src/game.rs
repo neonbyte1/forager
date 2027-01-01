@@ -8,10 +8,10 @@ use macroquad::prelude::*;
 
 use self::controls::Hands;
 use self::overlays::{draw_death, draw_fps, draw_jobs};
-use self::screens::Screens;
+use self::screens::{Screens, sight};
 use crate::Shell;
-use crate::camera;
 use crate::camera::Lens;
+use crate::camera::{self, Camera};
 use crate::combat::Combat;
 use crate::effects::Effects;
 use crate::font::Font;
@@ -75,6 +75,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
     shell.speak(&mut gui)?;
 
     let mut screens = Screens::default();
+    let mut camera = Camera::default();
     let mut lens = Lens {
         view: Rect::default(),
         scale: 1.0,
@@ -176,7 +177,19 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         let world = session.world();
         let map = world.map();
         let players = session.players();
-        let (view, scale) = (camera::view(&players, map), camera::SCALE);
+        let indoors = players
+            .iter()
+            .find(|player| player.local)
+            .is_some_and(|player| {
+                map.rooms()
+                    .iter()
+                    .any(|room| room.area.contains(player.position))
+            });
+        let panned = mouse.filter(|_| shell.settings.flag(option::PAN));
+        let zoom = camera::zoom_of(shell.settings.config.number(option::ZOOM));
+
+        let sight = sight(&players, map, panned, (indoors, zoom));
+        let (view, scale) = camera.follow(&sight, map, elapsed);
 
         // Only what is drawn shakes; aiming goes by the steady view.
         lens = Lens { view, scale };
