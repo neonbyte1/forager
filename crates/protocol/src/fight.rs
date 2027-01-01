@@ -3,7 +3,7 @@
 
 use forager_sim::{
     Beam, BeamKind, Blast, Bobber, Bolt, Bomb, Enemy, PlayerId, Pose, Scene, Shot, ShotKind,
-    SlotGame, Species, Vec2, WEATHERS, vec2,
+    SlotGame, Species, Vec2, VoidView, WEATHERS, vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -64,6 +64,15 @@ struct BeamData {
     ticks: u16,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+struct VoidData {
+    level: u32,
+    /// Ticks left of the level.
+    left: u32,
+    prize: Option<(f32, f32)>,
+    over: bool,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct FightData {
     enemies: Vec<EnemyData>,
@@ -77,6 +86,7 @@ pub struct FightData {
     slot_games: Vec<SlotData>,
     /// Place of a falling atomic bomb and its ticks in the air.
     atomic: Option<(f32, f32, u16)>,
+    void: Option<VoidData>,
     /// Place and ticks left of each falling star.
     falling: Vec<(f32, f32, u16)>,
     /// Strength and rate of each kind of weather that is on.
@@ -214,6 +224,12 @@ impl FightData {
                 })
                 .collect(),
             atomic: scene.atomic.map(|(at, age)| (at.x, at.y, age)),
+            void: scene.void.map(|run| VoidData {
+                level: run.level,
+                left: run.left,
+                prize: run.prize.map(Into::into),
+                over: run.over,
+            }),
             falling: scene
                 .falling
                 .iter()
@@ -350,6 +366,18 @@ impl FightData {
             None => None,
         };
 
+        let void = match self.void {
+            Some(run) => Some(VoidView {
+                level: run.level,
+                left: run.left,
+                prize: match run.prize {
+                    Some((x, y)) => Some(finite(x, y)?),
+                    None => None,
+                },
+                over: run.over,
+            }),
+            None => None,
+        };
         let falling = self
             .falling
             .into_iter()
@@ -376,6 +404,7 @@ impl FightData {
         }
 
         Some(Scene {
+            void,
             falling,
             weather: self.weather,
             bolts,

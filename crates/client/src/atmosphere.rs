@@ -205,6 +205,7 @@ pub struct Atmosphere {
     falling: Vec<(Vec2, u16)>,
     /// The bolts already heard.
     bolts: BTreeSet<(u32, u32)>,
+    in_void: bool,
     /// Ticks not yet simulated.
     pending: f32,
 }
@@ -227,6 +228,7 @@ impl Atmosphere {
             washed: 0.0,
             falling: Vec::new(),
             bolts: BTreeSet::new(),
+            in_void: false,
             pending: 0.0,
         })
     }
@@ -245,6 +247,12 @@ impl Atmosphere {
         weather: bool,
         elapsed: f32,
     ) -> bool {
+        // Another room of the game keeps no particles.
+        if std::mem::replace(&mut self.in_void, world.in_void()) != world.in_void() {
+            self.particles.clear();
+            self.streams = [None; WEATHERS];
+        }
+
         let scene = world.scene();
         let landed = self
             .falling
@@ -281,7 +289,7 @@ impl Atmosphere {
 
         while self.pending >= 1.0 {
             self.pending -= 1.0;
-            self.tick(world, weather);
+            self.tick(world, weather && !world.in_void());
         }
 
         landed

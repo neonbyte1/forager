@@ -96,6 +96,12 @@ impl World {
             return;
         }
 
+        if object.name == crate::VOID_PORTAL {
+            self.take_portal_up(struck, position);
+
+            return;
+        }
+
         if object.structure.is_some() {
             self.harm_structure(struck, force);
 

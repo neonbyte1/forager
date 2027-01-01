@@ -186,6 +186,8 @@ pub fn usable(object: &Object) -> bool {
             crate::altar::ALTAR,
             crate::sleep::BED,
             crate::altar::SLIME_PORTAL,
+            crate::void::VOID_PORTAL,
+            crate::void::VOID_CHEST,
         ]
         .contains(&object.name.as_str())
 }

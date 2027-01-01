@@ -42,6 +42,7 @@ use crate::sights::Sights;
 use crate::skill_grid::SkillGrid;
 use crate::status::Status;
 use crate::story::{Costume, FeatList, SignBox, StoryUi, costume::Stance, museum};
+use crate::voidland::Voidland;
 use crate::{Shell, hear};
 
 pub mod screens;
@@ -96,6 +97,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
     let marks = Marks::load(assets)?;
     let sights = Sights::load(assets)?;
     let mut lighting = Lighting::load(assets)?;
+    let mut voidland = Voidland::load(assets)?;
     let mut atmosphere = Atmosphere::load(assets)?;
     let mut details = Details::load(assets)?;
     let mut bar_menu = BarMenu::new(assets.toolbar_lock_label());
@@ -316,6 +318,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         effects.update(session.world().drops().iter().map(|drop| drop.id), now);
         effects.poison(session.world(), elapsed);
         combat.mourn(session.world().enemies(), &mut effects, now);
+        voidland.update(session.world(), now);
         hud.update(
             session.world(),
             screens.menu.is_some(),
@@ -434,7 +437,9 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
             match thing {
                 Standing::Object(object) => {
-                    if details.draw_pet(object, friend, view, scale, now) {
+                    if voidland.draw_object(&scenery, object, view, scale, now)
+                        || details.draw_pet(object, friend, view, scale, now)
+                    {
                         continue;
                     }
 
@@ -572,6 +577,12 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             .map(|player| player.position)
             .collect();
 
+        voidland.draw_arrows(world, &places, view, scale, now);
+
+        let seeking = shell.settings.secrets.on(Secret::TheSeeker);
+
+        voidland.draw_pointers(world, &places, seeking, view, scale, now);
+
         for (index, (&aim, &at)) in hands.aims.iter().zip(&places).enumerate() {
             if screens.busy(index) {
                 continue;
@@ -693,6 +704,17 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         if screens.menu.is_none() && screens.craft.is_none() {
             pinned::draw(&mut gui, &shell.strings, world);
+        }
+
+        let keys = input::menu();
+        let confirmed = [action::MENU, action::INTERACT, action::ATTACK]
+            .iter()
+            .any(|&action| keys.pressed(action))
+            || is_key_pressed(KeyCode::Escape)
+            || gui::clicked();
+
+        if voidland.draw_hud(&mut gui, &shell.strings, world, confirmed, now) {
+            orders.push(Order::Menu(MenuAction::LeaveVoid));
         }
 
         if let Some(second) = players.iter().filter(|player| player.local).nth(1) {

@@ -74,6 +74,10 @@ pub(crate) mod feat {
     pub const SEALS: u8 = 81;
     pub const ARTIFACTS: u8 = 82;
     pub const FEATS: u8 = 83;
+    pub const VOID_5: u8 = 84;
+    pub const VOID_10: u8 = 85;
+    pub const VOID_20: u8 = 86;
+    pub const VOID_30: u8 = 87;
     pub const SKULL_LANTERNS: u8 = 88;
     pub const VOID_GEAR: u8 = 89;
     pub const COSMIC_GEAR: u8 = 90;
@@ -275,6 +279,17 @@ impl World {
 
                 (!self.map.walkable(centre) && !self.tile_taken(at)).then_some(centre)
             })
+    }
+
+    /// Where `theSeeker` points somebody at `from`: the nearest of the tiles the
+    /// waterproof feat still misses.
+    pub fn nearest_water(&self, from: crate::Vec2) -> Option<crate::Vec2> {
+        if self.in_void() || self.story.feats.unlocked[usize::from(feat::WATERPROOF)] {
+            return None;
+        }
+
+        self.waterless_gaps()
+            .min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)))
     }
 
     /// The progresses that are worked out, and unlocking what has reached the end.

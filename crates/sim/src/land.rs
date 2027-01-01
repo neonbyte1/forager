@@ -257,7 +257,7 @@ impl World {
     /// The lands that can be bought: those beside an owned one. None in a single
     /// island game.
     pub fn land_offers(&self) -> Vec<LandOffer> {
-        if self.character.is_single_island() {
+        if self.character.is_single_island() || self.in_void() {
             return Vec::new();
         }
 

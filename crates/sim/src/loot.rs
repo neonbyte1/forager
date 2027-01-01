@@ -50,6 +50,10 @@ const MINERALS: [&str; 7] = [
 const VOID_STONE: u16 = 212;
 const VOID_ROSE: u16 = 216;
 const URANIUM: u16 = 311;
+const ONYX_RELIC: u16 = 313;
+/// Percent of the dig spots of the Void that hold an onyx relic, and what
+/// prospecting adds.
+const ONYX_PERCENT: (u32, u32) = (10, 5);
 /// Percent more gems while lucky.
 const LUCKY_GEMS: u32 = 10;
 const ROCK_GEM_LANDS: u32 = 3;
@@ -215,7 +219,13 @@ pub(crate) fn resource(
 
 /// What is dug up at a dig spot: sand, and an artifact of the biome, a gem or
 /// something ordinary.
-pub(crate) fn dig(biome: Biome, character: &Character, luck: Luck, rng: &mut Rng) -> Loot {
+pub(crate) fn dig(
+    biome: Biome,
+    void: bool,
+    character: &Character,
+    luck: Luck,
+    rng: &mut Rng,
+) -> Loot {
     /// Artifacts only turn up once this many lands are owned.
     const ARTIFACT_LANDS: u32 = 4;
     let ordinary = [
@@ -239,9 +249,19 @@ pub(crate) fn dig(biome: Biome, character: &Character, luck: Luck, rng: &mut Rng
         Biome::Snow => id::FROZEN_RELIC,
         Biome::Volcano => id::DINO_EGG,
     };
+    // In the Void an onyx relic can take the place of what else was found, and
+    // there are no artifacts.
+    let onyx = if prospecting {
+        ONYX_PERCENT.0 + ONYX_PERCENT.1
+    } else {
+        ONYX_PERCENT.0
+    };
     // A single island has no lands to own, and gives the artifacts of every biome.
     let single = character.is_single_island();
-    let find = if rng.percent(artifact_chance) && (single || character.lands >= ARTIFACT_LANDS) {
+    let find = if void && rng.percent(onyx) {
+        Some(registry::key(ONYX_RELIC))
+    } else if !void && rng.percent(artifact_chance) && (single || character.lands >= ARTIFACT_LANDS)
+    {
         if single {
             rng.pick(&id::DUG_ARTIFACTS).map(registry::key)
         } else {

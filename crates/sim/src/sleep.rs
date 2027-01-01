@@ -35,7 +35,7 @@ impl World {
 
     /// Whether a bed takes somebody now: at night, and never in the Void.
     pub(crate) fn bed_open(&self, bed: &Object) -> bool {
-        self.clock.is_night() && self.outdoors(bed.position)
+        !self.in_void() && self.clock.is_night() && self.outdoors(bed.position)
     }
 
     pub(crate) fn lie_down(&mut self, id: PlayerId, bed: &Object) -> bool {

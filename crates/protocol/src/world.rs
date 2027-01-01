@@ -17,6 +17,8 @@ use crate::{
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub struct WorldData {
     pub(crate) size: (f32, f32),
+    /// A level of the Void, whose floor is all there is to draw.
+    pub(crate) void: bool,
     /// Ground and decoration of each tile; empty for open ground.
     pub(crate) tiles: Vec<(u8, u8)>,
     pub(crate) bridges: Vec<(i32, i32)>,
@@ -107,6 +109,7 @@ impl WorldData {
             pet_type: world.pet_type(),
             story: Box::new(StoryData::of(world)),
             size: map.overworld_size().into(),
+            void: map.is_void(),
             tiles: map
                 .tiles()
                 .iter()
@@ -237,6 +240,7 @@ impl WorldData {
 
     fn into_map(self) -> Option<Map> {
         let size = Vec2::from(self.size);
+        let void = self.void;
         let largest = MAP_TILES as f32 * TILE;
 
         if !size.is_finite() || size.min_element() <= 0.0 || size.max_element() > largest {
@@ -301,7 +305,9 @@ impl WorldData {
             .map(|(column, row)| (vec2(column as f32, row as f32) + 0.5) * TILE)
             .collect();
 
-        let map = Map::overworld(tiles, &bridges, objects)?;
+        let mut map = Map::overworld(tiles, &bridges, objects)?;
+
+        map.set_void(void);
 
         Some(map)
     }

@@ -220,7 +220,13 @@ impl World {
             multiplier: self.drop_multiplier(position),
             lucky: self.has_buff(buff::LUCKY),
         };
-        let loot = loot::dig(biome(position), &self.character, luck, &mut self.rng);
+        let loot = loot::dig(
+            biome(position),
+            self.in_void(),
+            &self.character,
+            luck,
+            &mut self.rng,
+        );
 
         self.feat_add(feat::DIGGING, DIG_WORTH);
 

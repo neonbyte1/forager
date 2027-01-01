@@ -48,18 +48,20 @@ pub(crate) fn written_back(
     position(&original.game, &mut out.game, CHARACTER, player)?;
 
     // Of a level of the Void nothing of the zone is kept.
-    position(&original.overworld, &mut out.overworld, ZONE_DATA, player)?;
+    if !world.in_void() {
+        position(&original.overworld, &mut out.overworld, ZONE_DATA, player)?;
 
-    let loaded = progress::death_count(&original.game)?;
+        let deaths = progress::death_count(&original.game)?;
 
-    objects(&original.overworld, &mut out.overworld, world, loaded)?;
-    no_save(&original.overworld, &mut out.overworld, world)?;
-    lands::terrain(&original.overworld, &mut out.overworld, world)?;
-    lands::bridges(&original.overworld, &mut out.overworld, world)?;
-    lands::floors(&original.overworld, &mut out.overworld, world)?;
-    drops(&original.overworld, &mut out.overworld, world)?;
-    bombs(&original.overworld, &mut out.overworld, world)?;
-    automation::dirt(&original.overworld, &mut out.overworld, world)?;
+        objects(&original.overworld, &mut out.overworld, world, deaths)?;
+        no_save(&original.overworld, &mut out.overworld, world)?;
+        lands::terrain(&original.overworld, &mut out.overworld, world)?;
+        lands::bridges(&original.overworld, &mut out.overworld, world)?;
+        lands::floors(&original.overworld, &mut out.overworld, world)?;
+        drops(&original.overworld, &mut out.overworld, world)?;
+        bombs(&original.overworld, &mut out.overworld, world)?;
+        automation::dirt(&original.overworld, &mut out.overworld, world)?;
+    }
 
     lands::bought(&original.game, &mut out.game, world)?;
     ritual(&original.game, &mut out.game, world)?;

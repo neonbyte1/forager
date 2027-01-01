@@ -32,7 +32,7 @@ fn dug(character: &Character) -> BTreeSet<&'static str> {
     let artifacts = id::DUG_ARTIFACTS.map(registry::key);
 
     (0..ROLLS)
-        .flat_map(|_| dig(Biome::Grass, character, luck, &mut rng))
+        .flat_map(|_| dig(Biome::Grass, false, character, luck, &mut rng))
         .filter_map(|(item, _)| artifacts.into_iter().find(|&key| key == item))
         .collect()
 }

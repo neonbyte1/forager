@@ -204,6 +204,12 @@ impl Assets {
         credits::supporters(&program)
     }
 
+    /// What the original warns of before the first level of the Void, which only
+    /// its program holds; `None` without it.
+    pub fn void_warning(&self) -> Option<String> {
+        self.program_text(44, 0xcdb8_98cc_95d1_4bef)
+    }
+
     /// The label of the box that locks the hotbar, which only the program holds.
     pub fn toolbar_lock_label(&self) -> Option<String> {
         self.program_text(12, 0x6ff5_cdb6_a240_3bc5)

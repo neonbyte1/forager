@@ -283,7 +283,7 @@ impl Session {
 
     pub fn fall(&self) -> Option<Fall> {
         // A run in the Void ends on its own screen.
-        let player = self.alone()?;
+        let player = self.alone().filter(|_| !self.world().in_void())?;
 
         (player.fighter.dead > 0).then(|| Fall {
             left: player.fighter.dead,
@@ -901,7 +901,9 @@ fn mirrored(world: WorldData, assets: &Assets) -> Result<Server> {
     furnish(world.map_mut(), assets);
 
     // The Void has no rooms.
-    add_rooms(world.map_mut(), assets);
+    if !world.in_void() {
+        add_rooms(world.map_mut(), assets);
+    }
 
     // Enemies come with every state; those just placed with the rooms are not them.
     world.muster();

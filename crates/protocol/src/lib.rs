@@ -233,6 +233,8 @@ pub enum MenuAction {
         sign: u32,
         words: String,
     },
+    /// Leave the screen of a run in the Void that is over.
+    LeaveVoid,
     /// Keep the hotbar as it is, or not any more.
     LockToolbar(bool),
     /// Give a gear category a place of the hotbar, or take it away.

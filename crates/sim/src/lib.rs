@@ -58,6 +58,7 @@ pub use crate::story::{
     MUSEUM_BUNDLE, Outfit, Person, SIGNPOST_LETTERS, Speech, TRADER, TRIVIA_LAST_ROUND, WARDROBE,
 };
 pub use crate::vitals::{BUFFS, Vitals, buff};
+pub use crate::void::{CHEST_EVERY, LEVEL_TICKS, VOID_CHEST, VOID_PORTAL, VoidView};
 pub use crate::weather::{
     Bolt, DUST, RAIN, SMOKE, SNOW, Sky, Spell, WEATHERS, region as weather_region,
 };
@@ -108,6 +109,7 @@ mod stats;
 mod story;
 mod strike;
 mod vitals;
+mod void;
 mod weather;
 
 /// Seconds simulated by one [`World::step`].
@@ -243,6 +245,10 @@ pub struct World {
 
     /// Ticks each structure a thunder rod shone on still works the harder.
     charged: BTreeMap<u32, u8>,
+    /// Where the players are to go once the world was saved.
+    travel: Option<void::Travel>,
+    /// The overworld, while the players are in the Void.
+    expedition: Option<Box<void::Expedition>>,
     sky: weather::Sky,
     /// The weather's own chance, so that it does not shift everything else's.
     sky_rng: Rng,
@@ -289,6 +295,8 @@ impl World {
             pet_type: 0,
             story: story::Story::default(),
             charged: BTreeMap::new(),
+            travel: None,
+            expedition: None,
             sky: weather::Sky::default(),
             sky_rng: Rng::new(0),
             next_object,
@@ -433,6 +441,12 @@ impl World {
         })
     }
 
+    /// Whether the item with this number is worn.
+    pub fn owns_item(&self, number: u16) -> bool {
+        registry::item_number(number)
+            .is_some_and(|item| self.gear().any(|(_, held)| held == item.key))
+    }
+
     /// The pickaxe, empty if there is none.
     pub fn tool(&self) -> &str {
         self.gear_in(PICKAXE).unwrap_or_default()
@@ -527,6 +541,12 @@ impl World {
             return true;
         }
 
+        if self.map.objects().iter().any(|found| {
+            found.id == object && found.name == VOID_CHEST && found.area().distance(from) <= REACH
+        }) {
+            return self.open_void_chest(object);
+        }
+
         let Some(found) = self.map.objects().iter().find(|found| {
             found.id == object
                 && if found.door.is_some() && !self.at_entrance(id, found) {
@@ -555,6 +575,12 @@ impl World {
             let bed = found.clone();
 
             return self.lie_down(id, &bed);
+        }
+
+        if found.name == VOID_PORTAL {
+            self.enter_portal();
+
+            return true;
         }
 
         if found.name == altar::ALTAR {
@@ -746,6 +772,7 @@ impl World {
                 (&self.toolbar, &self.gear, &self.inventory),
                 gear::Surroundings {
                     indoors,
+                    void: self.map.is_void(),
                     locked: self.locked_bar.as_deref(),
                 },
                 player.selected,
@@ -770,6 +797,10 @@ impl World {
 
         // Also in a mirror, so that progress is seen.
         self.clock.tick();
+
+        if self.in_void() {
+            self.clock.hold_night();
+        }
 
         self.run_timers();
     }
@@ -849,9 +880,12 @@ impl World {
         self.fight(commands);
 
         // The riddles and dungeons of the overworld are left behind with it.
-        self.run_puzzles();
-        self.run_dungeons();
+        if !self.in_void() {
+            self.run_puzzles();
+            self.run_dungeons();
+        }
 
+        self.run_void();
         self.run_weather();
         self.live();
         self.charged.retain(|_, left| {

@@ -65,6 +65,30 @@ impl Animation {
         );
     }
 
+    /// Draws the first frame to fill `area`, turned by `rotation` radians around
+    /// `pivot`, all in screen pixels.
+    pub fn draw_frame_rotated(
+        &self,
+        frame: usize,
+        area: Rect,
+        pivot: Vec2,
+        rotation: f32,
+        tint: Color,
+    ) {
+        draw_texture_ex(
+            &self.frames[frame % self.frames.len()],
+            area.x,
+            area.y,
+            tint,
+            DrawTextureParams {
+                dest_size: Some(area.size()),
+                rotation,
+                pivot: Some(pivot),
+                ..Default::default()
+            },
+        );
+    }
+
     /// Draws a frame to fill `area`, in screen pixels.
     pub fn draw_stretched(&self, frame: usize, area: Rect, tint: Color) {
         draw_texture_ex(

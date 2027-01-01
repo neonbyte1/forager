@@ -96,6 +96,11 @@ impl Clock {
         self.hurried = true;
     }
 
+    /// It is always night in the Void.
+    pub(crate) fn hold_night(&mut self) {
+        self.state = NIGHT;
+    }
+
     /// How far the present part of the day has gone, from 0 to 1.
     pub fn share(self) -> f32 {
         (self.timer as f32 / LENGTHS[usize::from(self.state)] as f32).min(1.0)

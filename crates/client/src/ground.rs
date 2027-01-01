@@ -9,6 +9,9 @@ use macroquad::prelude::*;
 
 use crate::sprite::{Animation, texture};
 
+/// The sky the floor of the Void floats in, and the floor's tilesets.
+const STARS_SPRITE: &str = "sprStarryBackground";
+const VOID_TILES: [&str; 3] = ["tilesVoid", "tilesVoid2", "tilesDetailsVoid"];
 const BRIDGE_SPRITE: &str = "sprBridge";
 const WATER_SPRITE: &str = "sprWaterTile";
 /// Without and with water.
@@ -59,6 +62,8 @@ pub struct Ground {
     /// In the order of [`DRAWN`].
     biomes: Vec<Tilesets>,
     floors: Vec<Vec<Texture2D>>,
+    void: Tilesets,
+    stars: Texture2D,
     water: Texture2D,
     bridge: Animation,
     dirt: Vec<Animation>,
@@ -85,12 +90,26 @@ impl Ground {
             .iter()
             .map(|name| load(name))
             .collect::<Result<_>>()?;
+        let [ground, cliff, detail] = VOID_TILES.map(|name| {
+            assets
+                .tiles(name)
+                .map(|tiles| tiles.iter().map(texture).collect())
+        });
+        let void = Tilesets {
+            ground: ground?,
+            cliff: cliff?,
+            detail: detail?,
+        };
+        let (stars, _) = assets.frames(STARS_SPRITE)?;
+        let stars = texture(stars.first().ok_or_else(|| anyhow::anyhow!("no sky"))?);
         let (water, _) = assets.frames(WATER_SPRITE)?;
         let water = texture(water.first().ok_or_else(|| anyhow::anyhow!("no water"))?);
 
         Ok(Self {
             biomes,
             floors,
+            void,
+            stars,
             water,
             bridge: Animation::load(assets, BRIDGE_SPRITE)?,
             dirt: DIRT_SPRITES
@@ -108,10 +127,15 @@ impl Ground {
         let rows = tile_range(view.y, view.h);
         let at = |column: i32, row: i32| vec2(column as f32, row as f32) * TILE - view.point();
 
-        for (biome, set) in DRAWN.iter().zip(&self.biomes) {
-            let own = |column, row| biome_of(column, row) == Some(*biome);
+        if map.is_void() {
+            self.draw_stars(scale);
+            draw_layers(&self.void, map, &columns, &rows, view, scale, |_, _| true);
+        } else {
+            for (biome, set) in DRAWN.iter().zip(&self.biomes) {
+                let own = |column, row| biome_of(column, row) == Some(*biome);
 
-            draw_layers(set, map, &columns, &rows, view, scale, own);
+                draw_layers(set, map, &columns, &rows, view, scale, own);
+            }
         }
 
         for (cell, kind) in map.floors() {
@@ -144,7 +168,7 @@ impl Ground {
         }
 
         // Nothing but the sky lies around the floor of the Void.
-        let columns = { columns };
+        let columns = if map.is_void() { 0..0 } else { columns };
 
         let mut water = Mesh {
             vertices: Vec::new(),
@@ -178,6 +202,26 @@ impl Ground {
 
             self.bridge
                 .draw(0, centre - view.point(), scale, false, WHITE);
+        }
+    }
+
+    /// The sky stays where it is as the view moves.
+    fn draw_stars(&self, scale: f32) {
+        let size = self.stars.size() * scale;
+
+        for across in 0..(screen_width() / size.x).ceil() as i32 {
+            for down in 0..(screen_height() / size.y).ceil() as i32 {
+                draw_texture_ex(
+                    &self.stars,
+                    across as f32 * size.x,
+                    down as f32 * size.y,
+                    WHITE,
+                    DrawTextureParams {
+                        dest_size: Some(size),
+                        ..Default::default()
+                    },
+                );
+            }
         }
     }
 }

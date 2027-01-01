@@ -103,6 +103,8 @@ impl World {
     /// One tick of the weather. In the Void the countdowns run on but spells neither
     /// pass nor are seen.
     pub(crate) fn run_weather(&mut self) {
+        let void = self.in_void();
+
         self.run_bolts();
 
         for kind in 0..WEATHERS {
@@ -117,6 +119,10 @@ impl World {
 
                 continue;
             };
+
+            if void {
+                continue;
+            }
 
             spell.left = spell.left.saturating_sub(1);
 
@@ -139,10 +145,11 @@ impl World {
 
         let scene = &mut self.arena.scene;
 
-        scene.weather = self
-            .sky
-            .spells
-            .map(|spell| spell.map(|spell| (spell.strength, spell.rate)));
+        scene.weather = self.sky.spells.map(|spell| {
+            spell
+                .filter(|_| !void)
+                .map(|spell| (spell.strength, spell.rate))
+        });
     }
 
     fn break_out(&mut self, kind: usize) {

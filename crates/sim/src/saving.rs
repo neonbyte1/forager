@@ -17,6 +17,11 @@ impl World {
             return true;
         };
 
+        // Of the Void only the character is written.
+        if self.in_void() {
+            return true;
+        }
+
         if self.is_asleep(id) || alone && !self.outdoors(position) {
             return false;
         }

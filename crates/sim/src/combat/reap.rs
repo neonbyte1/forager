@@ -133,7 +133,7 @@ impl World {
         }
 
         // In the Void bosses leave their drops but no chests.
-        if enemy.species.is_overlord() {
+        if enemy.species.is_overlord() && !self.in_void() {
             self.overlord_chests(enemy.position);
         }
     }

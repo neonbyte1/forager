@@ -171,7 +171,7 @@ impl World {
     /// now and then.
     pub(crate) fn populate(&mut self) {
         // Nothing turns up by itself in the Void.
-        if self.map.tiles().is_empty() {
+        if self.map.tiles().is_empty() || self.in_void() {
             return;
         }
 

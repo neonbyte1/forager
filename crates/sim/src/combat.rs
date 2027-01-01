@@ -23,6 +23,8 @@ use crate::{Command, PlayerId, World, gather, vec2};
 mod ai;
 mod bestiary;
 
+pub(crate) use self::path::route;
+
 mod casters;
 mod elements;
 mod life;
@@ -256,6 +258,8 @@ pub enum Impact {
 /// What is in the fight and changes all the time. Guests are sent all of it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
+    /// The run in the Void, while one is on.
+    pub void: Option<crate::VoidView>,
     pub enemies: Vec<Enemy>,
     pub shots: Vec<Shot>,
     pub beams: Vec<Beam>,

@@ -267,6 +267,8 @@ pub struct Map {
     dirt: BTreeMap<(i32, i32), Dirt>,
     /// Cells with a floor on them, and which: the number of its list in a save.
     floors: BTreeMap<(i32, i32), u8>,
+    /// A level of the Void, not the overworld of the save.
+    void: bool,
 }
 
 impl Map {
@@ -281,7 +283,27 @@ impl Map {
             entrances: Vec::new(),
             dirt: BTreeMap::new(),
             floors: BTreeMap::new(),
+            void: false,
         }
+    }
+
+    /// A level of the Void with this floor.
+    pub fn void_zone(tiles: Vec<Tile>) -> Self {
+        Self {
+            size: Vec2::splat(MAP_TILES as f32 * TILE),
+            tiles,
+            void: true,
+            ..Self::open(Vec2::ZERO)
+        }
+    }
+
+    pub const fn is_void(&self) -> bool {
+        self.void
+    }
+
+    /// For a mirror, which is told what kind of zone it is in.
+    pub const fn set_void(&mut self, void: bool) {
+        self.void = void;
     }
 
     /// The overworld from its tiles, or `None` if there are not exactly
@@ -300,6 +322,7 @@ impl Map {
             entrances: Vec::new(),
             dirt: BTreeMap::new(),
             floors: BTreeMap::new(),
+            void: false,
         })
     }
 

@@ -126,7 +126,7 @@ impl Store {
 
         // The Void is kept in no file; the overworld on disk is the one left by the
         // save on the way down.
-        let kept = { files.len() };
+        let kept = if world.in_void() { 1 } else { files.len() };
 
         for (file, bytes) in files.into_iter().take(kept) {
             replace_file(&self.destination.join(file), &bytes)?;

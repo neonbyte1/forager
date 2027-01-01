@@ -178,7 +178,7 @@ impl World {
         self.feat_add(feat::DEATHS, DEATH_WORTH);
 
         // A lone player's game is over for as long as `objGameOver` stays.
-        let out = if self.players.len() == 1 {
+        let out = if self.players.len() == 1 && !self.in_void() {
             GAME_OVER_TICKS + GAME_OVER_LEAD
         } else {
             RESPAWN_TICKS
@@ -203,7 +203,9 @@ impl World {
             .iter()
             .find(|room| room.area.contains(position))
             .map(|room| room.entry)
-            .or(self.arena.home);
+            .or(self.arena.home)
+            // In the Void somebody comes round where they fell.
+            .filter(|_| !self.in_void());
 
         if let Some(back) = back {
             if self.outdoors(back) {
@@ -222,6 +224,8 @@ impl World {
 
     /// Timers of the players run down.
     pub(super) fn tend_players(&mut self) {
+        // Those who fell stay down once their run in the Void is over.
+        let stay_down = self.void_view().is_some_and(|run| run.over);
         let mut back = Vec::new();
 
         for (&id, player) in &mut self.players {
@@ -230,7 +234,7 @@ impl World {
             fighter.safe = fighter.safe.saturating_sub(1);
             fighter.frozen = fighter.frozen.saturating_sub(1);
 
-            if fighter.dead > 0 {
+            if fighter.dead > 0 && !stay_down {
                 fighter.dead -= 1;
 
                 if fighter.dead == 0 {

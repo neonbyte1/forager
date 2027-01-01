@@ -154,6 +154,7 @@ impl Server {
             &MenuAction::Wear(number) => world.wear_cosmetic(number),
             MenuAction::Write { sign, words } => world.write_on_sign(id, *sign, words),
             MenuAction::MenuClosed => world.menu_closed(id),
+            MenuAction::LeaveVoid => world.leave_void(),
             &MenuAction::LockToolbar(lock) => world.lock_toolbar(lock),
             MenuAction::ToggleGear(category) => world.toggle_gear(category),
             &MenuAction::Pin(pin) => world.set_pin(pin.map(Into::into)),
@@ -168,6 +169,7 @@ impl Server {
     /// Goes where a portal or the end of a run sent the players; see
     /// [`World::travel`]. The owner saves first.
     pub fn travel(&mut self) {
+        self.world.travel();
         self.previous.clear();
     }
 

@@ -67,6 +67,7 @@ mod sprite;
 mod status;
 mod story;
 mod strings;
+mod voidland;
 
 const WINDOW_TITLE: &str = "forager-rs";
 const FAILURE_EXIT_CODE: i32 = 1;

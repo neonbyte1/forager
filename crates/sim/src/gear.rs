@@ -158,6 +158,7 @@ fn worn<'a>(gear: &'a [(String, String)], category: &str) -> Option<&'a str> {
 #[derive(Clone, Copy)]
 pub(crate) struct Surroundings<'a> {
     pub(crate) indoors: bool,
+    pub(crate) void: bool,
     /// The hotbar as it was when it was locked, which nothing changes.
     pub(crate) locked: Option<&'a [String]>,
 }
@@ -168,7 +169,11 @@ fn hotbar<'a>(
     toolbar: &'a Toolbar,
     gear: &'a [(String, String)],
     inventory: &'a Inventory,
-    Surroundings { indoors, locked }: Surroundings<'a>,
+    Surroundings {
+        indoors,
+        void,
+        locked,
+    }: Surroundings<'a>,
 ) -> impl Iterator<Item = &'a str> {
     let shown = move |category: &&String| !(indoors && category.as_str() == NECRO_ROD);
     let geared = toolbar
@@ -179,6 +184,7 @@ fn hotbar<'a>(
     let places = HOTBAR_PLACES.saturating_sub(geared.clone().count());
     let kept = move |item: &&str| {
         toolbar.items.iter().any(|flagged| flagged == item)
+            && !(void && *item == registry::key(crate::void::BARRED_ITEM))
             && !(indoors
                 && registry::item_of(item).is_some_and(|item| {
                     matches!(
@@ -257,6 +263,7 @@ impl World {
     pub(crate) fn surroundings(&self, at: Vec2) -> Surroundings<'_> {
         Surroundings {
             indoors: !self.outdoors(at),
+            void: self.in_void(),
             locked: self.locked_bar.as_deref(),
         }
     }
@@ -281,6 +288,7 @@ impl World {
         let bar = lock.then(|| {
             let around = Surroundings {
                 indoors: false,
+                void: self.in_void(),
                 locked: None,
             };
 

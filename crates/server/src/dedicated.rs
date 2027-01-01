@@ -80,6 +80,16 @@ impl Dedicated {
     fn update(&mut self, elapsed: f32) {
         self.hosting.receive(&mut self.server);
 
+        // A portal or the end of a run asks for the world to be written before
+        // the players go on.
+        if self.server.world().travel_pending() {
+            if let Err(error) = self.save() {
+                eprintln!("Error: {error}: {:?}", std::error::Error::source(&error));
+            }
+
+            self.server.travel();
+        }
+
         let ticks = self.server.advance(elapsed);
         let changes = self.server.take_changes();
 

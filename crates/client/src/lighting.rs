@@ -21,6 +21,9 @@ const DAY_COLORS: [Color; 4] = [
     WHITE,
     Color::from_rgba(186, 61, 117, 255),
 ];
+const VOID_COLOR: Color = Color::from_rgba(246, 71, 224, 255);
+/// The tint of the glows in the Void, and of the finished picture anywhere.
+const VOID_GLOW: Color = Color::from_rgba(128, 0, 128, 255);
 const COMPOSITE: Color = Color::from_rgba(240, 255, 255, 255);
 const DAY: u8 = 1;
 const DUSK: u8 = 2;
@@ -176,15 +179,20 @@ impl Lighting {
         let own = players.iter().find(|player| player.local);
         let middle = own.map_or_else(|| view.center(), |own| own.position);
 
-        if !world.map().region(middle).contains(middle) {
+        if !world.in_void() && !world.map().region(middle).contains(middle) {
             return;
         }
 
-        if middle.x > world.map().overworld_size().x {
+        if !world.in_void() && middle.x > world.map().overworld_size().x {
             return;
         }
 
         let (mut color, mut strength) = ambient(world);
+
+        if world.in_void() {
+            color = VOID_COLOR;
+            strength = 1.0;
+        }
 
         if let Some(shade) = star_shade(world, middle) {
             color = mix(color, DAY_COLORS[0], shade);
@@ -215,7 +223,7 @@ impl Lighting {
         clear_background(color);
         gl_use_material(&self.add);
 
-        let tint = { WHITE };
+        let tint = if world.in_void() { VOID_GLOW } else { WHITE };
         let glow = |at: Vec2, size: f32, alpha: f32| {
             let size = size * macroquad::rand::gen_range(FLICKER, 1.0);
             let side = GLOW_SIDE * size;
