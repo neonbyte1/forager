@@ -5,8 +5,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 pub use image::RgbaImage;
+pub use sound::SoundAsset;
 
 mod credits;
+mod sound;
 
 use anyhow::{Context, Result, ensure};
 use image::imageops;
@@ -234,6 +236,12 @@ impl Assets {
         let program = std::fs::read(self.folder.join(PROGRAM)).ok()?;
 
         credits::text_of(&program, length, hash)
+    }
+
+    /// Every sound of the game in the order of its number, with the recording it
+    /// holds.
+    pub fn sounds(&self) -> Result<Vec<SoundAsset>> {
+        sound::read(&self.data, &self.folder)
     }
 
     /// The name of the sprite with this number.
