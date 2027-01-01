@@ -19,6 +19,7 @@ pub use crate::value::{Field, Key, Value};
 
 use crate::reader::Reader;
 
+pub mod config;
 pub mod gm;
 
 mod error;
