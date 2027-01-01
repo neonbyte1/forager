@@ -1,6 +1,7 @@
 //! Guests of a hosted world: who may join, what they send and what they are told.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use forager_net::{Error, Event, Host, Identity, Outbox, Reach};
 use forager_protocol::{
@@ -177,14 +178,26 @@ impl Hosting {
             return;
         }
 
-        let changes = changes.iter().map(WireChange::from).collect();
-        let Ok(bytes) = encode(&ServerMessage::Changes(changes)) else {
+        // Another zone is a world of its own, which holds all that happened to it; only
+        // what is to be told besides still goes as changes.
+        let moved = changes.contains(&Change::Zone);
+        let told = changes
+            .iter()
+            .filter(|_| !moved)
+            .map(WireChange::from)
+            .collect::<Vec<_>>();
+        let zone = moved.then(|| ServerMessage::Zone(Box::new(WorldData::of(server.world()))));
+        let Some(bytes) = zone
+            .iter()
+            .chain(std::iter::once(&ServerMessage::Changes(told)))
+            .map(|message| encode(message).ok().map(Arc::<[u8]>::from))
+            .collect::<Option<Vec<_>>>()
+        else {
             return;
         };
-        let bytes: std::sync::Arc<[u8]> = bytes.into();
 
         self.guests.retain(|_, guest| {
-            let sent = guest.outbox.send(bytes.clone());
+            let sent = bytes.iter().all(|bytes| guest.outbox.send(bytes.clone()));
 
             if !sent {
                 server.leave(guest.id);

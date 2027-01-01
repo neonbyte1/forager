@@ -105,6 +105,12 @@ impl Server {
         }
     }
 
+    /// Goes where a portal or the end of a run sent the players; see
+    /// [`World::travel`]. The owner saves first.
+    pub fn travel(&mut self) {
+        self.previous.clear();
+    }
+
     /// Puts a droid into a structure or takes it out; see [`World::toggle_droid`].
     pub fn toggle_droid(&mut self, id: PlayerId, structure: u32) {
         self.world.toggle_droid(id, structure);

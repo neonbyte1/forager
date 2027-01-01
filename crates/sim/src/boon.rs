@@ -158,6 +158,8 @@ impl World {
         for object in self.map.objects_mut() {
             let upkeep = &mut object.upkeep;
 
+            upkeep.rainbow = upkeep.rainbow.saturating_sub(1);
+
             if upkeep.cooldown > 0 {
                 let speed = 1 + u32::from(upkeep.boost > 0) + u32::from(upkeep.droid.is_some());
 

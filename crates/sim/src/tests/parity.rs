@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    COIN, Command, Droid, Inventory, Job, Kind, NOTHING, Object, PlayerId, REACH, Station, Toolbar,
-    Vec2, World, cell, vec2,
+    Biome, COIN, Command, Droid, Inventory, Job, Kind, NOTHING, Object, PlayerId, REACH, Station,
+    Toolbar, Vec2, World, cell, vec2,
 };
 
 use super::gathering::{PLAYER_AT, TREE_AT, lying, owned, swing, tick, tree, world};
@@ -37,6 +37,28 @@ fn carrying(items: &[(&str, u32)]) -> Inventory {
 
 fn job(world: &World, index: usize) -> &Job {
     world.map().objects()[index].job.as_ref().unwrap()
+}
+
+#[test]
+fn every_land_has_the_biome_the_game_gives_it() {
+    use Biome::{Desert as D, Grass as G, Graveyard as Y, Snow as S, Volcano as V};
+
+    // Rows from north to south.
+    let rows = [
+        [S, S, S, S, S, S, S],
+        [Y, Y, S, S, S, D, D],
+        [Y, Y, G, G, G, D, D],
+        [Y, Y, G, G, G, D, D],
+        [Y, Y, G, G, G, D, D],
+        [Y, Y, V, V, V, D, D],
+        [V, V, V, V, V, V, V],
+    ];
+
+    for (row, lands) in rows.iter().enumerate() {
+        for (column, &biome) in lands.iter().enumerate() {
+            assert_eq!(Biome::of_land(column, row), biome, "{column} {row}");
+        }
+    }
 }
 
 #[test]

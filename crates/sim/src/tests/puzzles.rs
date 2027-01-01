@@ -366,7 +366,7 @@ fn night_starts_halfway_into_dusk_and_ends_halfway_into_dawn() {
     world.set_clock(Clock::new(3, 7199).unwrap());
     world.step(&BTreeMap::new());
 
-    assert_eq!(world.clock(), Clock::new(0, 0).unwrap());
+    assert_eq!(world.clock(), Clock::new(0, 0).unwrap().with_run(1, false));
 }
 
 #[test]

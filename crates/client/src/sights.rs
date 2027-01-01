@@ -81,7 +81,7 @@ impl Sights {
 
     /// Darkens the overworld at night, with the monolith shining through.
     pub fn draw_night(world: &World, map: &Map, view: Rect, scale: f32, now: f64) {
-        let darkness = world.clock().darkness();
+        let darkness = if world.clock().is_night() { 1.0 } else { 0.0 };
 
         if darkness <= 0.0 || view.center().x >= map.overworld_size().x {
             return;

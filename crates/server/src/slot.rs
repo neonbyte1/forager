@@ -280,6 +280,7 @@ pub(crate) fn riddle(save: &SaveFile, record: &[Field]) -> Riddle {
             _ => 0.0,
         },
         burn: 0,
+        frozen: 0,
     }
 }
 
@@ -347,7 +348,7 @@ fn dig_marks(save: &SaveFile, zone: &[Field], map: &mut Map) -> Result<(), SlotE
         }
     }
 
-    for list in FLOORS {
+    for (kind, list) in (0..).zip(FLOORS) {
         let Some(Value::Array { items, .. }) = save.value(zone, list) else {
             continue;
         };
@@ -358,7 +359,7 @@ fn dig_marks(save: &SaveFile, zone: &[Field], map: &mut Map) -> Result<(), SlotE
                 let [row, column, ..] = packed.to_le_bytes();
 
                 if usize::from(row.max(column)) < MAP_TILES {
-                    map.set_floor((i32::from(column), i32::from(row)).into());
+                    map.set_floor((i32::from(column), i32::from(row)).into(), Some(kind));
                 }
             }
         }

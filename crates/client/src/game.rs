@@ -283,7 +283,7 @@ pub async fn run(
             }
         }
 
-        session.update(get_frame_time(), &commands);
+        session.update(get_frame_time(), &commands, assets);
 
         let now = get_time();
 

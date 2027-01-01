@@ -6,9 +6,11 @@ const SECOND: u32 = TICKS_PER_SECOND as u32;
 /// Ticks of dawn, day, dusk and night, in the order the save numbers them.
 const LENGTHS: [u32; 4] = [60 * SECOND, 180 * SECOND, 60 * SECOND, 120 * SECOND];
 const DAWN: u8 = 0;
-const DAY: u8 = 1;
+pub(crate) const DAY: u8 = 1;
 const DUSK: u8 = 2;
-const NIGHT: u8 = 3;
+pub(crate) const NIGHT: u8 = 3;
+/// Ticks a slept tick counts for.
+const HURRY: u32 = 35;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clock {
@@ -16,6 +18,12 @@ pub struct Clock {
     state: u8,
     /// Ticks into it.
     timer: u32,
+    /// Ticks the game has run, which the timed modes show.
+    run: u32,
+    /// Whether the run of a timed mode is over, which stops its time.
+    finished: bool,
+    /// Set while a night is slept through, until day comes.
+    hurried: bool,
 }
 
 impl Default for Clock {
@@ -24,6 +32,9 @@ impl Default for Clock {
         Self {
             state: DAY,
             timer: 0,
+            run: 0,
+            finished: false,
+            hurried: false,
         }
     }
 }
@@ -31,7 +42,29 @@ impl Default for Clock {
 impl Clock {
     /// `None` for a state the game does not have.
     pub fn new(state: u8, timer: u32) -> Option<Self> {
-        (usize::from(state) < LENGTHS.len()).then_some(Self { state, timer })
+        (usize::from(state) < LENGTHS.len()).then_some(Self {
+            state,
+            timer,
+            run: 0,
+            finished: false,
+            hurried: false,
+        })
+    }
+
+    /// The same time of day in a game that has run for `run` ticks.
+    pub const fn with_run(mut self, run: u32, finished: bool) -> Self {
+        self.run = run;
+        self.finished = finished;
+
+        self
+    }
+
+    pub const fn run(self) -> u32 {
+        self.run
+    }
+
+    pub const fn finished(self) -> bool {
+        self.finished
     }
 
     pub const fn state(self) -> u8 {
@@ -43,12 +76,24 @@ impl Clock {
     }
 
     pub(crate) fn tick(&mut self) {
-        self.timer = self.timer.saturating_add(1);
+        self.timer = self
+            .timer
+            .saturating_add(if self.hurried { HURRY } else { 1 });
+
+        if !self.finished {
+            self.run = self.run.saturating_add(1);
+        }
 
         if self.timer >= LENGTHS[usize::from(self.state)] {
             self.timer = 0;
             self.state = (self.state + 1) % LENGTHS.len() as u8;
+            self.hurried &= self.state != DAY;
         }
+    }
+
+    /// How far the present part of the day has gone, from 0 to 1.
+    pub fn share(self) -> f32 {
+        (self.timer as f32 / LENGTHS[usize::from(self.state)] as f32).min(1.0)
     }
 
     /// The later half of dusk, the night and the earlier half of dawn.
@@ -60,18 +105,6 @@ impl Clock {
             DUSK => self.timer > half,
             DAWN => self.timer <= half,
             _ => false,
-        }
-    }
-
-    /// From 0 in daylight to 1 in the night, changing through dusk and dawn.
-    pub fn darkness(self) -> f32 {
-        let share = self.timer as f32 / LENGTHS[usize::from(self.state)] as f32;
-
-        match self.state {
-            NIGHT => 1.0,
-            DUSK => share.min(1.0),
-            DAWN => (1.0 - share).max(0.0),
-            _ => 0.0,
         }
     }
 }

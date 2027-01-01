@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use forager_assets::Assets;
 use forager_sim::{
     Area, Biome, Door, Droid, Kind, LAND_TILES, LANTERN_DOWN, Layer, Map, Object, ROOM_OBJECTS,
-    Room, SPAWNABLE, TILE, Upkeep, Vec2, World, ZONE, dress, registry, vec2,
+    Room, TILE, Upkeep, Vec2, World, ZONE, dress, registry, spawnable, vec2,
 };
 
 use crate::Slot;
@@ -368,9 +368,8 @@ pub fn furnish(map: &mut Map, assets: &Assets) {
 
 /// An example of everything a world may spawn, for [`World::set_prototypes`].
 pub fn prototypes(assets: &Assets) -> Vec<Object> {
-    SPAWNABLE
-        .iter()
-        .filter_map(|&name| {
+    spawnable()
+        .filter_map(|name| {
             let info = assets.object(name)?;
             let shape = info.mask.or(info.sprite);
 

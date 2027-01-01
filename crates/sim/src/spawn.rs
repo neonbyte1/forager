@@ -5,8 +5,10 @@ use glam::IVec2;
 
 use crate::combat::{Blow, Species, Weapon};
 use crate::consume::{Scroll, around};
+use crate::creation::{CRITTERS, PEOPLE};
 use crate::gather::{Change, DIG_SPOT};
-use crate::map::{Biome, Kind, LAND_TILES, MAP_TILES, Object, ROOM_OBJECTS, TILE, cell};
+use crate::map::{Biome, Kind, MAP_TILES, Object, ROOM_OBJECTS, TILE, cell};
+use crate::registry;
 use crate::vitals::buff;
 use crate::{CHEST, CHEST_SMALL, Vec2, World, vec2};
 
@@ -21,11 +23,11 @@ const ENEMIES: [Species; 4] = [
     Species::Demon,
 ];
 
-/// Every kind of object that can be spawned. The world needs an example of each,
-/// with what the game's data says about it.
-pub const SPAWNABLE: [&str; 39] = [
+/// Of what can turn up, what no other list names: scrolls, boons and enemies.
+const SPAWNABLE: [&str; 40] = [
     CHEST,
     CHEST_SMALL,
+    crate::MUSHROOM,
     "objBush",
     "objFlower",
     "objWheat",
@@ -66,6 +68,63 @@ pub const SPAWNABLE: [&str; 39] = [
     Species::DemonBoss.object_name(),
 ];
 
+/// What lands are laid out with, and what turns up by itself.
+const SCENERY: [&str; 38] = [
+    "objTreasureChestVoid",
+    "objVoidRose",
+    "objVoidstoneRock",
+    "objWizardTower",
+    "objSkullBrazier",
+    "objPushDownPillar",
+    "objEyeStatue",
+    "objObelisk",
+    "objFrozenChest",
+    "objSleepingStatue",
+    "objDruidTree",
+    "objReceptorBig",
+    "objBonePile",
+    "objGemSocketPillar",
+    "objGiantBeet",
+    "objBloodAltar",
+    "objBell",
+    "objFairyPond",
+    "objGiantBeetSmaller",
+    "objAncientTombEntrance",
+    "objSkullMazeEntrance",
+    "objCrystalCaveEntrance",
+    "objFireTempleEntrance",
+    "objRunicPillar",
+    "objGiantCrystal",
+    "objDontSaveHere",
+    "objSpaceTower",
+    "objMuseum",
+    "objPictographMonolith",
+    "objVolcanoPushDownPillar",
+    "objRainbow",
+    "objRunicHint",
+    "objTreeSapling",
+    "objVolcanoRockBig",
+    "objGrave",
+    "objUraniumRock",
+    "objMagicDeer",
+    "objWizard",
+];
+
+/// Every kind of object that can be put into the world. It needs an example of
+/// each, with what the game's data says about it.
+pub fn spawnable() -> impl Iterator<Item = &'static str> {
+    SPAWNABLE
+        .into_iter()
+        .chain(SCENERY)
+        .chain(PEOPLE)
+        .chain(CRITTERS)
+        .chain(
+            registry::structures()
+                .iter()
+                .map(|structure| structure.object),
+        )
+}
+
 /// What the druid scroll grows; a name listed twice comes up twice as often.
 const fn plants(biome: Biome) -> &'static [&'static str] {
     match biome {
@@ -105,29 +164,6 @@ const ROCK_FRAMES: u32 = 8;
 /// A crop that is fully grown.
 const GROWN_FRAME: u8 = 2;
 
-/// Lowest and highest health of a fresh one, from what saves hold.
-fn health_of(name: &str) -> (u32, u32) {
-    match name {
-        CHEST | CHEST_SMALL => (10, 10),
-        TREE | "objRock" => (8, 10),
-        "objDesertRock" => (12, 16),
-        "objCrystal" => (40, 60),
-        "objVolcanoRock" => (40, 56),
-        "objObsidianRock" => (60, 75),
-        "objCactus" => (4, 8),
-        STARFALL => (10, 10),
-        "objCow" | "objSheep" => (4, 4),
-        "objChicken" => (3, 3),
-        _ => (1, 1),
-    }
-}
-
-fn biome_at(position: Vec2) -> Biome {
-    let land = (position / (LAND_TILES as f32 * TILE)).as_uvec2();
-
-    Biome::of_land(land.x as usize, land.y as usize)
-}
-
 impl World {
     /// Gives the world the example of each object it may spawn, as `data.win` has it.
     pub fn set_prototypes(&mut self, prototypes: Vec<Object>) {
@@ -143,33 +179,7 @@ impl World {
 
     /// Places a fresh object, as a change a mirror can take over.
     pub(crate) fn spawn(&mut self, name: &str, position: Vec2, frame: u8) {
-        let Some(prototype) = self.prototypes.get(name) else {
-            return;
-        };
-        let mut object = prototype.clone();
-        let (low, high) = health_of(name);
-        let health = self.rng.range(low, high);
-
-        object.id = self.next_object;
-        object.position = position;
-        object.frame = frame;
-        object.health = health as f32;
-        object.max_health = health;
-        object.xp = if object.kind == Kind::Plant {
-            1
-        } else if ANIMALS.contains(&name) {
-            self.rng.range(4, 7)
-        } else {
-            health / 2
-        };
-
-        if [DIG_SPOT, CHEST, CHEST_SMALL].contains(&name) {
-            object.xp = 0;
-        }
-
-        self.next_object += 1;
-        self.changes.push(Change::Spawned(Box::new(object.clone())));
-        self.map.add_object(object);
+        self.spawn_with(name, position, frame, |_| {});
     }
 
     /// Takes over an object spawned in the world this one mirrors.
@@ -185,6 +195,9 @@ impl World {
         object.health = spawned.health;
         object.max_health = spawned.max_health;
         object.xp = spawned.xp;
+        object.sprite = spawned.sprite;
+        object.riddle = spawned.riddle;
+        object.door = self.map.door_for(&object.name, object.position);
         self.map.add_object(object);
     }
 
@@ -235,7 +248,7 @@ impl World {
     fn sow(&mut self, position: Vec2, pick: impl Fn(Biome) -> &'static [&'static str]) {
         for at in self.fill(position) {
             let middle = (at.as_vec2() + 0.5) * TILE;
-            let biome = biome_at(middle);
+            let biome = Biome::at(middle);
 
             if let Some(name) = self.rng.pick(pick(biome)) {
                 let frame = self.frame_for(name, biome);
@@ -257,7 +270,7 @@ impl World {
                 .map
                 .objects()
                 .iter()
-                .find(|object| object.name == TREE && biome_at(object.position) == biome)
+                .find(|object| object.name == TREE && Biome::at(object.position) == biome)
                 .map_or(0, |object| object.frame);
         }
 
@@ -303,6 +316,7 @@ impl World {
 
         for number in 0..RING {
             let turn = std::f32::consts::TAU * f32::from(number) / f32::from(RING);
+
             let blow = Blow {
                 weapon: Weapon::Other,
                 by: None,

@@ -2,8 +2,9 @@
 
 use glam::{IVec2, Vec2};
 
+use crate::PlayerId;
 use crate::craft::{Job, Storage};
-use crate::map::{Area, Dirt, Kind, Object, Riddle, Upkeep};
+use crate::map::{Area, Dirt, Kind, Object, Riddle, Tile, Upkeep};
 use crate::registry;
 use crate::stats::{Character, skill};
 
@@ -98,6 +99,8 @@ pub enum Change {
     Switched(u32, u8),
     /// An object was struck and still stands.
     Struck(u32),
+    /// A training dummy took a blow of this much, which leaves it as it was.
+    Harmed(u32, f32),
     Removed(u32),
     Dropped(Drop),
     Taken(u32),
@@ -124,15 +127,34 @@ pub enum Change {
     Solved(Vec2),
     /// The dungeon room of this number is as on entering again.
     Reset(u32),
+    /// The players went to another zone, whose world a mirror is given anew.
+    Zone,
+    /// Tiles of the overworld changed, by column times 84 plus row.
+    Tiles(Vec<(u16, Tile)>),
+    /// A floor was laid, or taken up.
+    Floor(IVec2, Option<u8>),
+    /// A bridge was built, or broke.
+    Bridge(IVec2, bool),
+    /// The items that cannot be crafted yet.
+    Unlocked(Vec<u16>),
     /// The gear categories of the hotbar, and what a locked one holds.
     Bar(Vec<String>, Option<Vec<String>>),
     /// An item takes a place of the hotbar while carried, or not any more.
     Flagged(String, bool),
+    /// Dirt went away.
+    Undug(IVec2),
+    /// An object looks different now.
+    Dressed(u32, String),
+    /// What each slot of a vault is kept for.
+    Locks(u32, Vec<Option<String>>),
+    /// A player is to write on this blank signpost.
+    Prompt(PlayerId, u32),
 }
 
 /// Whether [`World::use_object`](crate::World::use_object) does something with it.
 pub fn usable(object: &Object) -> bool {
     object.door.is_some()
+        || crate::World::handles(object)
         || crate::puzzle::is_switch(&object.name)
         || [crate::boon::OBELISK, crate::boon::SHRINE].contains(&object.name.as_str())
 }

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Change, Character, Command, Droid, Inventory, Job, Kind, NOTHING, Object, PlayerId, TICK,
+    Change, Character, Command, Droid, Inventory, Job, Kind, NOTHING, Object, PlayerId, TICK, TILE,
     Toolbar, Vec2, Vitals, World, buff, vec2,
 };
 
@@ -370,7 +370,9 @@ fn a_scroll_spawns_on_free_ground_with_ids_of_their_own() {
         ..tree(0, Vec2::ZERO)
     };
 
-    // The player stands in the graveyard.
+    let graveyard = PLAYER_AT + vec2(0.0, 12.0 * TILE);
+
+    world.place(id, graveyard);
     world.set_prototypes(vec![grown("objPumpkin"), grown("objNightshade")]);
     press(&mut world, id);
 
@@ -382,7 +384,7 @@ fn a_scroll_spawns_on_free_ground_with_ids_of_their_own() {
     assert!(
         spawned
             .iter()
-            .all(|object| object.position.distance(PLAYER_AT) > 8.0)
+            .all(|object| object.position.distance(graveyard) > 8.0)
     );
     assert!(
         world

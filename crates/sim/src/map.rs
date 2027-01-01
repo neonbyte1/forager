@@ -9,6 +9,8 @@ use glam::{IVec2, Vec2};
 
 use crate::craft::{Job, Storage};
 
+/// Floors by the number of their list in a save; rails do not speed walking up.
+pub const FLOOR_KINDS: u8 = 13;
 /// Pixels along the side of a tile.
 pub const TILE: f32 = 16.0;
 /// Tiles along the side of a land.
@@ -28,24 +30,25 @@ pub enum Biome {
 }
 
 impl Biome {
-    /// Which biome a land belongs to. Inferred from the objects in real saves; the
-    /// game keeps the table in its code, and the southern lands are unconfirmed.
-    pub const fn of_land(column: usize, row: usize) -> Self {
-        const WEST_END: usize = 2;
-        const EAST_START: usize = 5;
-        const NORTH_END: usize = 2;
-        const SOUTH_START: usize = 5;
+    /// The biome of the land a position is in.
+    pub fn at(position: Vec2) -> Self {
+        let land = (position / (LAND_TILES as f32 * TILE)).as_uvec2();
 
-        if column < WEST_END {
-            Self::Graveyard
-        } else if column >= EAST_START {
-            Self::Desert
-        } else if row < NORTH_END {
-            Self::Snow
-        } else if row >= SOUTH_START {
-            Self::Volcano
-        } else {
-            Self::Grass
+        Self::of_land(land.x as usize, land.y as usize)
+    }
+
+    /// Which biome a land belongs to, as the game's `GetBiome` has it.
+    pub const fn of_land(column: usize, row: usize) -> Self {
+        let middle = column > 1 && column < 5;
+
+        match (column, row) {
+            (_, 0) => Self::Snow,
+            (_, 1) if middle => Self::Snow,
+            (_, 6) => Self::Volcano,
+            (_, 5) if middle => Self::Volcano,
+            (0 | 1, _) => Self::Graveyard,
+            (5 | 6, _) => Self::Desert,
+            _ => Self::Grass,
         }
     }
 }
@@ -171,6 +174,20 @@ pub struct Upkeep {
     pub fuel_cells: u16,
     /// Ticks the cell in use still lasts; below zero when none is left.
     pub fuel_timer: i32,
+    /// Ticks until an animal can be collected from again.
+    pub pet: u32,
+    /// The colour it was dyed, if it was.
+    pub dye: Option<u32>,
+    /// Ticks it still shimmers from bottled rainbow.
+    pub rainbow: u32,
+    /// Coins lying in a bank.
+    pub stored: u32,
+    /// Work towards a bank's next coin or a quarry's next rocks.
+    pub work: u32,
+    /// The fish in a trap, by item number.
+    pub catch: Option<u16>,
+    /// Whether the pet was told to stay.
+    pub sitting: bool,
 }
 
 /// What a puzzle object remembers besides the picture it shows.
@@ -183,6 +200,8 @@ pub struct Riddle {
     pub thawed: f32,
     /// Ticks it still burns.
     pub burn: u16,
+    /// Ticks a bolt's ice still holds it.
+    pub frozen: u16,
 }
 
 /// Something placed in the world.
@@ -244,10 +263,12 @@ pub struct Map {
     bridges: BTreeSet<(i32, i32)>,
     objects: Vec<Object>,
     rooms: Vec<Room>,
+    /// The room each kind of entrance leads into, some only in one biome.
+    entrances: Vec<(String, Option<Biome>, usize)>,
     /// Cells that were dug up.
     dirt: BTreeMap<(i32, i32), Dirt>,
-    /// Cells with a floor on them.
-    floors: BTreeSet<(i32, i32)>,
+    /// Cells with a floor on them, and which: the number of its list in a save.
+    floors: BTreeMap<(i32, i32), u8>,
 }
 
 impl Map {
@@ -259,8 +280,9 @@ impl Map {
             bridges: BTreeSet::new(),
             objects: Vec::new(),
             rooms: Vec::new(),
+            entrances: Vec::new(),
             dirt: BTreeMap::new(),
-            floors: BTreeSet::new(),
+            floors: BTreeMap::new(),
         }
     }
 
@@ -277,8 +299,9 @@ impl Map {
             bridges: bridges.iter().map(|&at| cell(at).into()).collect(),
             objects,
             rooms: Vec::new(),
+            entrances: Vec::new(),
             dirt: BTreeMap::new(),
-            floors: BTreeSet::new(),
+            floors: BTreeMap::new(),
         })
     }
 
@@ -295,6 +318,29 @@ impl Map {
         self.size = self.size.max(room.area.max);
         self.rooms.push(room);
         self.objects.extend(objects);
+    }
+
+    /// Makes every object of this name, of `biome` only where given, lead into a
+    /// room: those standing now and those to come.
+    pub fn add_entrance(&mut self, object: &str, biome: Option<Biome>, room: usize) {
+        self.entrances.push((object.to_owned(), biome, room));
+
+        for found in &mut self.objects {
+            if found.name == object && biome.is_none_or(|biome| biome == Biome::at(found.position))
+            {
+                found.door = Some(Door::Into(room));
+            }
+        }
+    }
+
+    /// Where an object of this name placed at `position` leads.
+    pub(crate) fn door_for(&self, object: &str, position: Vec2) -> Option<Door> {
+        self.entrances
+            .iter()
+            .find(|(name, biome, _)| {
+                name == object && biome.is_none_or(|biome| biome == Biome::at(position))
+            })
+            .map(|&(.., room)| Door::Into(room))
     }
 
     /// The area a position belongs to: a room, else the overworld.
@@ -381,16 +427,66 @@ impl Map {
         self.dirt.get(&at.into()).copied()
     }
 
+    pub fn remove_dirt(&mut self, at: IVec2) {
+        self.dirt.remove(&at.into());
+    }
+
     pub fn set_dirt(&mut self, at: IVec2, dirt: Dirt) {
         self.dirt.insert(at.into(), dirt);
     }
 
-    pub fn set_floor(&mut self, at: IVec2) {
-        self.floors.insert(at.into());
+    /// Lays a floor of this kind on a cell, or takes it up with `None`.
+    pub fn set_floor(&mut self, at: IVec2, kind: Option<u8>) {
+        match kind {
+            Some(kind) => self.floors.insert(at.into(), kind),
+            None => self.floors.remove(&at.into()),
+        };
+    }
+
+    /// Cells with a floor on them, and which.
+    pub fn floors(&self) -> impl Iterator<Item = (IVec2, u8)> {
+        self.floors.iter().map(|(&at, &kind)| (at.into(), kind))
+    }
+
+    pub fn floor_at(&self, at: IVec2) -> Option<u8> {
+        self.floors.get(&at.into()).copied()
+    }
+
+    /// The tile of a cell; water outside the map.
+    pub(crate) fn tile_at(&self, at: IVec2) -> Tile {
+        usize::try_from(at.x)
+            .ok()
+            .zip(usize::try_from(at.y).ok())
+            .and_then(|(column, row)| self.tile(column, row))
+            .unwrap_or_default()
+    }
+
+    /// Changes a tile of the overworld; cells outside it are ignored.
+    pub fn set_tile(&mut self, at: IVec2, tile: Tile) {
+        let side = MAP_TILES as i32;
+
+        if (0..side).contains(&at.x)
+            && (0..side).contains(&at.y)
+            && let Some(held) = self.tiles.get_mut((at.x * side + at.y) as usize)
+        {
+            *held = tile;
+        }
+    }
+
+    pub fn bridged(&self, at: IVec2) -> bool {
+        self.bridges.contains(&at.into())
+    }
+
+    pub fn set_bridge(&mut self, at: IVec2, built: bool) {
+        if built {
+            self.bridges.insert(at.into());
+        } else {
+            self.bridges.remove(&at.into());
+        }
     }
 
     pub fn floored(&self, at: IVec2) -> bool {
-        self.floors.contains(&at.into())
+        self.floors.contains_key(&at.into())
     }
 
     pub fn walkable(&self, position: Vec2) -> bool {
@@ -400,13 +496,8 @@ impl Map {
         }
 
         let at = cell(position);
-        let ground = usize::try_from(at.x)
-            .ok()
-            .zip(usize::try_from(at.y).ok())
-            .and_then(|(column, row)| self.tile(column, row))
-            .is_some_and(|tile| tile.ground != 0);
 
-        ground || self.bridges.contains(&at.into())
+        self.tile_at(at).ground != 0 || self.bridged(at)
     }
 }
 

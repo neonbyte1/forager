@@ -7,7 +7,7 @@ use anyhow::{Result, anyhow, bail};
 use forager_assets::Assets;
 use forager_net::{Identity, Link, Reach};
 use forager_protocol::{
-    ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange,
+    ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange, WorldData,
 };
 use forager_server::{
     Hosting, MAX_GUESTS, Server, Slot, Store, add_rooms, furnish, player_body, prototypes, world_of,
@@ -425,7 +425,7 @@ impl Session {
     }
 
     /// Advances by `elapsed` seconds. `inputs` belong to the local players in order.
-    pub fn update(&mut self, elapsed: f32, inputs: &[Command]) {
+    pub fn update(&mut self, elapsed: f32, inputs: &[Command], assets: &Assets) {
         self.unsaved += elapsed;
 
         // What a death would undo is not written in the meantime.
@@ -444,6 +444,8 @@ impl Session {
                 local,
                 hosting,
             } => {
+                server.travel();
+
                 if let Some(hosting) = hosting {
                     hosting.receive(server);
                 }
@@ -519,6 +521,18 @@ impl Session {
                             for change in changes.into_iter().filter_map(WireChange::into_change) {
                                 self.hits.extend(hit(&change));
                                 prediction.apply(change);
+                            }
+
+                            continue;
+                        }
+                        // Nothing plays them yet.
+                        ServerMessage::Zone(world) => {
+                            match mirrored(*world, assets) {
+                                Ok(zone) => {
+                                    *me = enter(prediction, *me, zone);
+                                    *placed = false;
+                                }
+                                Err(error) => eprintln!("Error: {error:#}"),
                             }
 
                             continue;
@@ -689,6 +703,39 @@ const fn hit(change: &Change) -> Option<Hit> {
     }
 }
 
+/// Replaces the copy of the world with that of another zone, where this player still
+/// has in hand what they had.
+fn enter(prediction: &mut Server, me: PlayerId, zone: Server) -> PlayerId {
+    let selected = prediction
+        .world()
+        .player(me)
+        .map_or(0, |player| player.selected);
+
+    *prediction = zone;
+
+    let me = prediction.join(Vec2::ZERO);
+
+    prediction.world_mut().restore_selection(me, selected);
+
+    me
+}
+
+/// A copy of the host's world, which follows what it is told.
+fn mirrored(world: WorldData, assets: &Assets) -> Result<Server> {
+    let mut world = world
+        .into_world()
+        .ok_or_else(|| anyhow!("the host sent a broken world"))?;
+
+    furnish(world.map_mut(), assets);
+    add_rooms(world.map_mut(), assets);
+    // Enemies come with every state; those just placed with the rooms are not them.
+    world.muster();
+    world.set_body(player_body(assets));
+    world.set_prototypes(prototypes(assets));
+
+    Ok(Server::mirror(world))
+}
+
 fn join(code: &str, reach: Reach, game: GameId, assets: &Assets) -> Result<Role> {
     let hello = ClientMessage::Hello {
         version: VERSION,
@@ -704,22 +751,11 @@ fn join(code: &str, reach: Reach, game: GameId, assets: &Assets) -> Result<Role>
             bail!("the host's data.win differs from yours")
         }
         ServerMessage::Refused(Refusal::Full) => bail!("the host's world is full"),
-        ServerMessage::State { .. } | ServerMessage::Changes(_) => {
+        ServerMessage::State { .. } | ServerMessage::Changes(_) | ServerMessage::Zone(_) => {
             bail!("the host answered out of turn")
         }
     };
-    let mut world = world
-        .into_world()
-        .ok_or_else(|| anyhow!("the host sent a broken world"))?;
-
-    furnish(world.map_mut(), assets);
-    add_rooms(world.map_mut(), assets);
-    // Enemies come with every state; those just placed with the rooms are not them.
-    world.muster();
-    world.set_body(player_body(assets));
-    world.set_prototypes(prototypes(assets));
-
-    let mut prediction = Server::mirror(world);
+    let mut prediction = mirrored(world, assets)?;
     let me = prediction.join(Vec2::ZERO);
 
     Ok(Role::Guest {

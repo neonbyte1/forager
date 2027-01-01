@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use crate::helpers::{free, roll_impulse, take_from};
 use crate::rng::Rng;
 
-pub use glam::{Vec2, vec2};
+pub use glam::{IVec2, Vec2, vec2};
 
 pub use crate::boon::SHRINE;
 pub use crate::clock::Clock;
@@ -15,6 +15,7 @@ pub use crate::combat::{
     GAME_OVER_TICKS, Impact, Pose, RodKind, Scene, Shot, ShotKind, Species, Weapon,
 };
 pub use crate::craft::{Job, NOTHING, Offer, Station, Storage};
+pub use crate::creation::is_entity;
 pub use crate::dig::{dig_reach, dig_size};
 pub use crate::droid::{Droid, tends};
 pub use crate::dungeon::{
@@ -24,8 +25,8 @@ pub use crate::dungeon::{
 pub use crate::gather::{COIN, Change, DIG_SPOT, Drop, Inventory, REACH, damage, usable};
 pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
 pub use crate::map::{
-    Area, Biome, Dirt, Door, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object, ROOM_OBJECTS,
-    Riddle, Room, TILE, Tile, Upkeep, cell,
+    Area, Biome, Dirt, Door, FLOOR_KINDS, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object,
+    ROOM_OBJECTS, Riddle, Room, TILE, Tile, Upkeep, cell,
 };
 pub use crate::mask::{ENEMY_SPRITES, Mask, Outline, Shape, Silhouette};
 pub use crate::player::{Player, Swing};
@@ -33,15 +34,17 @@ pub use crate::puzzle::{
     BRAZIER, CHEST, CHEST_SMALL, CUBE, EYE, ICE, LANTERN_DOWN, MONOLITH, MUSHROOM, PROGRESS,
     RAINBOW, RECEPTOR, SOCKET, STATUE, offered, shows_state,
 };
-pub use crate::spawn::SPAWNABLE;
+pub use crate::spawn::spawnable;
 pub use crate::stats::Character;
 pub use crate::vitals::{BUFFS, Vitals, buff};
 
+mod apply;
 mod boon;
 mod clock;
 mod combat;
 mod consume;
 mod craft;
+mod creation;
 mod dig;
 mod droid;
 mod drops;
@@ -53,11 +56,13 @@ mod items;
 mod loot;
 mod map;
 mod mask;
+mod mirror;
 mod player;
 mod procs;
 mod puzzle;
 pub mod registry;
 mod rng;
+mod saving;
 mod spawn;
 mod stats;
 mod vitals;
@@ -83,6 +88,11 @@ const STRUCTURE_REACH: f32 = 8.0;
 pub struct PlayerId(u32);
 
 impl PlayerId {
+    /// The player a message names.
+    pub const fn from_number(number: u32) -> Self {
+        Self(number)
+    }
+
     /// What stands for this player in messages.
     pub const fn number(self) -> u32 {
         self.0
@@ -139,6 +149,7 @@ pub struct World {
     /// The id the next spawned object gets; ids are never reused.
     next_object: u32,
     arena: combat::Arena,
+    save_wanted: bool,
 }
 
 impl World {
@@ -153,6 +164,7 @@ impl World {
 
         let mut world = Self {
             arena: combat::Arena::default(),
+            save_wanted: false,
             next_object,
             vitals: Vitals::default(),
             droids: Vec::new(),
@@ -358,6 +370,17 @@ impl World {
             return false;
         };
 
+        // Nothing under ice can be used.
+        if found.riddle.frozen > 0 {
+            return false;
+        }
+
+        if World::handles(found) {
+            let target = found.id;
+
+            return self.operate(target);
+        }
+
         if puzzle::is_switch(&found.name) {
             let switch = found.clone();
 
@@ -396,6 +419,9 @@ impl World {
                 let Some(outside) = self.outside.remove(&id) else {
                     return false;
                 };
+
+                // Leaving a building, the game keeps what was done in it.
+                self.request_save();
 
                 outside
             }
@@ -438,70 +464,6 @@ impl World {
     /// What changed since the last call.
     pub fn take_changes(&mut self) -> Vec<Change> {
         std::mem::take(&mut self.changes)
-    }
-
-    /// Takes over a change made to the world this one mirrors.
-    pub fn apply(&mut self, change: Change) {
-        match change {
-            Change::Bar(gear, locked) => {
-                let mut toolbar = self.toolbar().clone();
-
-                toolbar.gear = gear;
-                self.set_toolbar(toolbar);
-                self.set_locked_bar(locked);
-            }
-            Change::Struck(_) | Change::Solved(_) => {}
-            Change::Flagged(item, flagged) => {
-                self.flag_item(&item, flagged);
-                // A mirror has nobody to tell.
-                self.changes
-                    .pop_if(|change| matches!(change, Change::Flagged(..)));
-            }
-            Change::Reset(room) => self.refill_room(room),
-            Change::Moved(id, position) => {
-                if let Some(object) = self.map.object_by_id(id) {
-                    object.position = position;
-                }
-            }
-            Change::Riddle(id, riddle) => {
-                if let Some(object) = self.map.object_by_id(id) {
-                    object.riddle = riddle;
-                }
-            }
-            Change::Switched(id, frame) => {
-                if let Some(object) = self.map.object_by_id(id) {
-                    object.frame = frame;
-                    dungeon::reframed(object);
-                }
-            }
-            Change::Removed(id) => self.map.remove(id),
-            Change::Dropped(drop) => self.drops.push(drop),
-            Change::Stacked(id, count) => {
-                if let Some(drop) = self.drops.iter_mut().find(|drop| drop.id == id) {
-                    drop.count = count;
-                }
-            }
-            Change::Taken(id) => self.drops.retain(|drop| drop.id != id),
-            Change::Inventory(inventory) => self.inventory = inventory,
-            Change::Station(id, job) => {
-                if let Some(object) = self.map.object_by_id(id) {
-                    object.job = Some(job);
-                }
-            }
-            Change::Storage(id, storage) => {
-                if let Some(object) = self.map.object_by_id(id) {
-                    object.storage = storage;
-                }
-            }
-            Change::Dug(at, dirt) => self.map.set_dirt(at, dirt),
-            Change::Equipped(category, item) => self.wear(&category, &item),
-            Change::Spawned(object) => self.take_over(*object),
-            Change::Upkeep(id, upkeep) => {
-                if let Some(object) = self.map.object_by_id(id) {
-                    object.upkeep = upkeep;
-                }
-            }
-        }
     }
 
     /// Players without an entry in `commands` stand still.
@@ -719,8 +681,7 @@ impl World {
             self.scatter(item, count, position, None, collect);
         }
 
-        self.map.remove(id);
-        self.changes.push(Change::Removed(id));
+        self.remove_object(id);
 
         if experience > 0.0 {
             self.gain_experience(experience);

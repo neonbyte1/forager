@@ -151,6 +151,7 @@ fn what_puzzles_keep_arrives_and_nonsense_is_refused() {
         socket: Some("Forager.ruby".to_owned()),
         thawed: 12.0,
         burn: 30,
+        frozen: 0,
     };
 
     map.objects_mut()[0].riddle = riddle.clone();

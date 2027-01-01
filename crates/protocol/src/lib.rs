@@ -3,16 +3,17 @@
 //! Everything received is from another machine and is checked before it is used.
 
 pub use crate::fight::FightData;
+pub use crate::world::WorldData;
 
 use forager_sim::{
-    Area, BUFFS, Change, Character, Clock, Dirt, Droid, Drop, Inventory, Job, MAP_TILES, Map,
-    Object, PROGRESS, ROOM_OBJECTS, Riddle, Storage, TILE, Tile, Toolbar, Upkeep, Vec2, Vitals,
-    World, vec2,
+    Area, BUFFS, Change, Clock, Dirt, Droid, Drop, FLOOR_KINDS, IVec2, Inventory, Job, MAP_TILES,
+    Object, PlayerId, Riddle, Storage, Tile, Upkeep, Vec2, Vitals, World, vec2,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 mod fight;
+mod world;
 
 /// Raised whenever a message changes. Stays the first field of [`ClientMessage::Hello`],
 /// so that any two versions can tell that they differ.
@@ -111,6 +112,8 @@ pub enum ServerMessage {
         world: WorldData,
     },
     Refused(Refusal),
+    /// The players went to another zone, which this world is of.
+    Zone(Box<WorldData>),
     /// Every player in the world, and what changes all the time.
     State {
         players: Vec<PlayerState>,
@@ -128,6 +131,7 @@ pub enum ServerMessage {
 pub enum WireChange {
     Switched(u32, u8),
     Struck(u32),
+    Harmed(u32, f32),
     Removed(u32),
     Dropped(DropData),
     Taken(u32),
@@ -143,8 +147,18 @@ pub enum WireChange {
     Moved(u32, f32, f32),
     Solved(f32, f32),
     Reset(u32),
+    Zone,
+    /// Tiles by their number, with ground and decoration.
+    Tiles(Vec<(u16, u8, u8)>),
+    Floor(i32, i32, Option<u8>),
+    Bridge(i32, i32, bool),
+    Unlocked(Vec<u16>),
     Flagged(String, bool),
     Bar(Vec<String>, Option<Vec<String>>),
+    Undug(i32, i32),
+    Dressed(u32, String),
+    Locks(u32, Vec<Option<String>>),
+    Prompt(u32, u32),
 }
 
 /// The shared character on the wire.
@@ -265,32 +279,36 @@ impl DroidsData {
 pub struct SpawnData {
     id: u32,
     name: String,
+    sprite: Option<String>,
     x: f32,
     y: f32,
     frame: u8,
+    riddle: RiddleData,
 }
 
 impl SpawnData {
     fn into_object(self) -> Option<Object> {
         let position = vec2(self.x, self.y);
 
+        let riddle = self.riddle.into_riddle()?;
+
         position.is_finite().then(|| Object {
+            silhouette: None,
             id: self.id,
             name: self.name,
-            sprite: None,
+            sprite: self.sprite,
             frame: self.frame,
             position,
             health: 0.0,
             kind: forager_sim::Kind::Other,
             extent: Area::default(),
-            silhouette: None,
             solid: false,
             job: None,
             storage: Storage::new(),
             locks: Vec::new(),
             door: None,
             hidden: false,
-            riddle: Default::default(),
+            riddle,
             upkeep: Upkeep::default(),
             xp: 0,
             max_health: 0,
@@ -308,6 +326,13 @@ pub struct UpkeepData {
     nuclear: bool,
     fuel_cells: u16,
     fuel_timer: i32,
+    pet: u32,
+    dye: Option<u32>,
+    rainbow: u32,
+    stored: u32,
+    work: u32,
+    catch: Option<u16>,
+    sitting: bool,
 }
 
 impl From<Upkeep> for UpkeepData {
@@ -320,6 +345,13 @@ impl From<Upkeep> for UpkeepData {
             nuclear: upkeep.nuclear,
             fuel_cells: upkeep.fuel_cells,
             fuel_timer: upkeep.fuel_timer,
+            pet: upkeep.pet,
+            dye: upkeep.dye,
+            rainbow: upkeep.rainbow,
+            stored: upkeep.stored,
+            work: upkeep.work,
+            catch: upkeep.catch,
+            sitting: upkeep.sitting,
         }
     }
 }
@@ -334,6 +366,13 @@ impl From<UpkeepData> for Upkeep {
             nuclear: data.nuclear,
             fuel_cells: data.fuel_cells,
             fuel_timer: data.fuel_timer,
+            pet: data.pet,
+            dye: data.dye,
+            rainbow: data.rainbow,
+            stored: data.stored,
+            work: data.work,
+            catch: data.catch,
+            sitting: data.sitting,
         }
     }
 }
@@ -343,6 +382,8 @@ impl From<UpkeepData> for Upkeep {
 pub struct ClockData {
     state: u8,
     timer: u32,
+    run: u32,
+    finished: bool,
 }
 
 impl From<Clock> for ClockData {
@@ -350,6 +391,8 @@ impl From<Clock> for ClockData {
         Self {
             state: clock.state(),
             timer: clock.timer(),
+            run: clock.run(),
+            finished: clock.finished(),
         }
     }
 }
@@ -357,7 +400,7 @@ impl From<Clock> for ClockData {
 impl ClockData {
     /// `None` if the values make no sense.
     pub fn into_clock(self) -> Option<Clock> {
-        Clock::new(self.state, self.timer)
+        Clock::new(self.state, self.timer).map(|clock| clock.with_run(self.run, self.finished))
     }
 }
 
@@ -368,6 +411,7 @@ pub struct RiddleData {
     socket: Option<String>,
     thawed: f32,
     burn: u16,
+    frozen: u16,
 }
 
 impl From<&Riddle> for RiddleData {
@@ -377,6 +421,7 @@ impl From<&Riddle> for RiddleData {
             socket: riddle.socket.clone(),
             thawed: riddle.thawed,
             burn: riddle.burn,
+            frozen: riddle.frozen,
         }
     }
 }
@@ -388,6 +433,7 @@ impl RiddleData {
             socket: self.socket,
             thawed: self.thawed,
             burn: self.burn,
+            frozen: self.frozen,
         })
     }
 }
@@ -511,6 +557,7 @@ impl From<&Change> for WireChange {
     fn from(change: &Change) -> Self {
         match change {
             Change::Struck(id) => Self::Struck(*id),
+            Change::Harmed(id, amount) => Self::Harmed(*id, *amount),
             Change::Switched(id, frame) => Self::Switched(*id, *frame),
             Change::Removed(id) => Self::Removed(*id),
             Change::Dropped(drop) => Self::Dropped(drop.into()),
@@ -529,17 +576,33 @@ impl From<&Change> for WireChange {
             Change::Spawned(object) => Self::Spawned(SpawnData {
                 id: object.id,
                 name: object.name.clone(),
+                sprite: object.sprite.clone(),
                 x: object.position.x,
                 y: object.position.y,
                 frame: object.frame,
+                riddle: (&object.riddle).into(),
             }),
             Change::Upkeep(id, upkeep) => Self::Upkeep(*id, (*upkeep).into()),
             Change::Riddle(id, riddle) => Self::Riddle(*id, riddle.into()),
             Change::Moved(id, at) => Self::Moved(*id, at.x, at.y),
             Change::Solved(at) => Self::Solved(at.x, at.y),
             Change::Reset(room) => Self::Reset(*room),
+            Change::Zone => Self::Zone,
+            Change::Tiles(tiles) => Self::Tiles(
+                tiles
+                    .iter()
+                    .map(|&(index, tile)| (index, tile.ground, tile.detail))
+                    .collect(),
+            ),
+            Change::Floor(at, kind) => Self::Floor(at.x, at.y, *kind),
+            Change::Bridge(at, built) => Self::Bridge(at.x, at.y, *built),
+            Change::Unlocked(locked) => Self::Unlocked(locked.clone()),
             Change::Flagged(item, flagged) => Self::Flagged(item.clone(), *flagged),
             Change::Bar(gear, locked) => Self::Bar(gear.clone(), locked.clone()),
+            Change::Undug(at) => Self::Undug(at.x, at.y),
+            Change::Dressed(id, sprite) => Self::Dressed(*id, sprite.clone()),
+            Change::Locks(id, locks) => Self::Locks(*id, locks.clone()),
+            Change::Prompt(player, sign) => Self::Prompt(player.number(), *sign),
         }
     }
 }
@@ -549,6 +612,7 @@ impl WireChange {
     pub fn into_change(self) -> Option<Change> {
         Some(match self {
             Self::Struck(id) => Change::Struck(id),
+            Self::Harmed(id, amount) => Change::Harmed(id, amount.is_finite().then_some(amount)?),
             Self::Reset(room) => Change::Reset(room),
             Self::Switched(id, frame) => Change::Switched(id, frame),
             Self::Removed(id) => Change::Removed(id),
@@ -579,6 +643,20 @@ impl WireChange {
 
                 Change::Solved(at.is_finite().then_some(at)?)
             }
+            Self::Tiles(tiles) => {
+                Change::Tiles((tiles.len() <= MAP_TILES * MAP_TILES).then(|| {
+                    tiles
+                        .into_iter()
+                        .map(|(index, ground, detail)| (index, Tile { ground, detail }))
+                        .collect()
+                })?)
+            }
+            Self::Floor(column, row, kind) => {
+                let kind_known = kind.is_none_or(|kind| kind < FLOOR_KINDS);
+
+                Change::Floor(cell_within(column, row).filter(|_| kind_known)?, kind)
+            }
+            Self::Bridge(column, row, built) => Change::Bridge(cell_within(column, row)?, built),
             Self::Flagged(item, flagged) => Change::Flagged(item, flagged),
             Self::Bar(gear, locked) => {
                 let long = gear.len() > MAX_GEAR
@@ -586,8 +664,24 @@ impl WireChange {
 
                 Change::Bar((!long).then_some(gear)?, locked)
             }
+            Self::Undug(column, row) => Change::Undug(cell_within(column, row)?),
+            Self::Zone => Change::Zone,
+            Self::Dressed(id, sprite) => Change::Dressed(id, sprite),
+            Self::Locks(id, locks) => {
+                Change::Locks(id, (locks.len() <= MAX_VAULT).then_some(locks)?)
+            }
+            Self::Prompt(player, sign) => Change::Prompt(PlayerId::from_number(player), sign),
+            Self::Unlocked(locked) => {
+                Change::Unlocked((locked.len() <= MAX_ITEMS).then_some(locked)?)
+            }
         })
     }
+}
+
+fn cell_within(column: i32, row: i32) -> Option<IVec2> {
+    let within = |index| (0..MAP_TILES as i32).contains(&index);
+
+    (within(column) && within(row)).then_some(IVec2::new(column, row))
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -618,247 +712,6 @@ pub struct PlayerState {
     pub draw: u16,
     /// Sits in a minecart.
     pub riding: bool,
-}
-
-/// A [`World`] without its players, on the wire. Guests look up what `data.win` says
-/// about the objects themselves.
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
-pub struct WorldData {
-    size: (f32, f32),
-    /// Ground and decoration of each tile; empty for open ground.
-    tiles: Vec<(u8, u8)>,
-    bridges: Vec<(i32, i32)>,
-    objects: Vec<ObjectData>,
-    drops: Vec<DropData>,
-    inventory: InventoryData,
-    dirt: Vec<DirtData>,
-    /// Every gear category and what is in it.
-    gear: Vec<(String, String)>,
-    /// The gear categories and items of the hotbar.
-    toolbar: (Vec<String>, Vec<String>),
-    /// What a locked hotbar holds.
-    locked_bar: Option<Vec<String>>,
-    /// Ticks a swing takes, walking speed, acceleration and friction.
-    stats: [f32; 4],
-    skills: Vec<u16>,
-    locked: Vec<u16>,
-    puzzles: [u8; PROGRESS],
-    clock: ClockData,
-}
-
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
-struct ObjectData {
-    id: u32,
-    job: Option<JobData>,
-    storage: Storage,
-    locks: Vec<Option<String>>,
-    name: String,
-    sprite: Option<String>,
-    frame: u8,
-    hidden: bool,
-    upkeep: UpkeepData,
-    riddle: RiddleData,
-    x: f32,
-    y: f32,
-}
-
-impl WorldData {
-    pub fn of(world: &World) -> Self {
-        let map = world.map();
-
-        Self {
-            drops: world.drops().iter().map(DropData::from).collect(),
-            inventory: world.inventory().into(),
-            dirt: map
-                .dirt()
-                .map(|(at, dirt)| DirtData {
-                    column: at.x,
-                    row: at.y,
-                    irrigated: dirt.irrigated,
-                    frame: dirt.frame,
-                })
-                .collect(),
-            gear: world
-                .gear()
-                .map(|(category, item)| (category.to_owned(), item.to_owned()))
-                .collect(),
-            toolbar: (world.toolbar().gear.clone(), world.toolbar().items.clone()),
-            locked_bar: world.locked_bar().map(<[String]>::to_vec),
-            stats: {
-                let character = world.character();
-
-                [
-                    character.attack_ticks,
-                    character.max_speed,
-                    character.acceleration,
-                    character.friction,
-                ]
-            },
-            skills: world.character().skills.iter().copied().collect(),
-            locked: world.character().locked.iter().copied().collect(),
-            puzzles: world.puzzles(),
-            clock: world.clock().into(),
-            size: map.overworld_size().into(),
-            tiles: map
-                .tiles()
-                .iter()
-                .map(|tile| (tile.ground, tile.detail))
-                .collect(),
-            bridges: map.bridges().map(Into::into).collect(),
-            objects: map
-                .objects()
-                .iter()
-                // Guests build the rooms and what is in them from their own game.
-                .filter(|object| object.id < ROOM_OBJECTS)
-                .map(|object| ObjectData {
-                    id: object.id,
-                    job: object.job.as_ref().map(JobData::from),
-                    storage: object.storage.clone(),
-                    locks: object.locks.clone(),
-                    name: object.name.clone(),
-                    sprite: object.sprite.clone(),
-                    frame: object.frame,
-                    hidden: object.hidden,
-                    riddle: (&object.riddle).into(),
-                    upkeep: object.upkeep.into(),
-                    x: object.position.x,
-                    y: object.position.y,
-                })
-                .collect(),
-        }
-    }
-
-    /// `None` if the data does not describe a world.
-    pub fn into_world(mut self) -> Option<World> {
-        let drops = std::mem::take(&mut self.drops);
-        let dirt = std::mem::take(&mut self.dirt);
-        let gear = std::mem::take(&mut self.gear);
-        let (bar_gear, bar_items) = std::mem::take(&mut self.toolbar);
-        let stats = self.stats;
-        let locked_bar = std::mem::take(&mut self.locked_bar);
-        let skills = std::mem::take(&mut self.skills);
-        let locked = std::mem::take(&mut self.locked);
-        let inventory = std::mem::replace(&mut self.inventory, (&Inventory::default()).into());
-        let (puzzles, clock) = (self.puzzles, self.clock.into_clock()?);
-        let mut world = World::new(self.into_map()?);
-
-        if !stats.iter().all(|stat| stat.is_finite() && *stat > 0.0)
-            || skills.len() > MAX_SKILLS
-            || locked.len() > MAX_ITEMS
-            || gear.len() > MAX_GEAR
-            || bar_gear.len() > MAX_GEAR
-            || bar_items.len() > MAX_ITEMS
-        {
-            return None;
-        }
-
-        let [attack_ticks, max_speed, acceleration, friction] = stats;
-
-        world.set_puzzles(puzzles);
-        world.set_clock(clock);
-        world.set_inventory(inventory.into_inventory()?);
-        world.set_character(Character {
-            attack_ticks,
-            max_speed,
-            acceleration,
-            friction,
-            skills: skills.into_iter().collect(),
-            locked: locked.into_iter().collect(),
-            ..Character::default()
-        });
-        world.set_toolbar(Toolbar {
-            gear: bar_gear,
-            items: bar_items,
-            selected: 0,
-        });
-
-        world.set_locked_bar(locked_bar.filter(|bar| bar.len() <= MAX_ITEMS));
-
-        for (category, item) in gear {
-            world.set_gear(&category, &item);
-        }
-
-        for tile in dirt {
-            let (at, dirt) = tile.into_dirt()?;
-
-            world.apply(Change::Dug(at.into(), dirt));
-        }
-
-        for drop in drops {
-            world.apply(Change::Dropped(drop.into_drop()?));
-        }
-
-        Some(world)
-    }
-
-    fn into_map(self) -> Option<Map> {
-        let size = Vec2::from(self.size);
-        let largest = MAP_TILES as f32 * TILE;
-
-        if !size.is_finite() || size.min_element() <= 0.0 || size.max_element() > largest {
-            return None;
-        }
-
-        if self.tiles.is_empty() {
-            return Some(Map::open(size));
-        }
-
-        let objects = self
-            .objects
-            .into_iter()
-            .map(|object| {
-                let position = vec2(object.x, object.y);
-
-                if !position.is_finite()
-                    || object.storage.len() > MAX_VAULT
-                    || object.locks.len() > MAX_VAULT
-                {
-                    return None;
-                }
-
-                let job = match object.job {
-                    Some(job) => Some(job.into_job()?),
-                    None => None,
-                };
-
-                Some(Object {
-                    id: object.id,
-                    job,
-                    storage: object.storage,
-                    locks: object.locks,
-                    door: None,
-                    hidden: object.hidden,
-                    riddle: object.riddle.into_riddle()?,
-                    upkeep: object.upkeep.into(),
-                    xp: 0,
-                    max_health: 0,
-                    structure: None,
-                    health: 0.0,
-                    kind: forager_sim::Kind::Other,
-                    extent: Area::default(),
-                    silhouette: None,
-                    solid: false,
-                    name: object.name,
-                    sprite: object.sprite,
-                    frame: object.frame,
-                    position,
-                })
-            })
-            .collect::<Option<_>>()?;
-        let tiles = self
-            .tiles
-            .into_iter()
-            .map(|(ground, detail)| Tile { ground, detail })
-            .collect();
-        // The centre of each cell.
-        let bridges: Vec<Vec2> = self
-            .bridges
-            .into_iter()
-            .map(|(column, row)| (vec2(column as f32, row as f32) + 0.5) * TILE)
-            .collect();
-
-        Map::overworld(tiles, &bridges, objects)
-    }
 }
 
 pub fn encode<T: Serialize>(message: &T) -> Result<Vec<u8>, postcard::Error> {
