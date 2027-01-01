@@ -1,10 +1,13 @@
 //! The original's screen space and how its functions draw into it: 720 units high,
 //! at least 1280 wide, whatever the window's size.
 
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
 use forager_assets::Assets;
 use macroquad::prelude::*;
+
+use crate::input::Route;
 
 pub use self::text::{Align, Face};
 
@@ -14,6 +17,8 @@ use crate::sprite::texture;
 mod text;
 
 const DESIGN: Vec2 = vec2(1280.0, 720.0);
+const NINE_CELLS: f32 = 3.0;
+const CURSOR_SPRITE: &str = "sprCursor";
 
 struct Sprite {
     frames: Vec<Texture2D>,
@@ -39,9 +44,61 @@ pub fn size() -> Vec2 {
     vec2(screen_width(), screen_height()) / unit()
 }
 
-/// Where the mouse is, in units.
+/// What stands in for the mouse where a screen is used with a pad.
+#[derive(Clone, Copy, Debug)]
+pub struct Pointer {
+    pub at: Vec2,
+    pub pressed: bool,
+    /// What it is on.
+    pub focus: Option<Rect>,
+}
+
+thread_local! {
+    static POINTER: Cell<Option<Pointer>> = const { Cell::new(None) };
+    /// What was asked about since they were last taken: where a pad can go.
+    static SPOTS: RefCell<Vec<Rect>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn set_pointer(pointer: Option<Pointer>) {
+    POINTER.set(pointer);
+}
+
+pub fn pointer() -> Option<Pointer> {
+    POINTER.get()
+}
+
+thread_local! {
+    static ROUTES: RefCell<Vec<Route>> = const { RefCell::new(Vec::new()) };
+}
+
+thread_local! {
+    /// How far lists have moved under a pad's cursor since it was last taken.
+    static SCROLLED: Cell<f32> = const { Cell::new(0.0) };
+}
+
+pub fn take_scrolled() -> f32 {
+    SCROLLED.take()
+}
+
+pub fn take_spots() -> Vec<Rect> {
+    SPOTS.take()
+}
+
+pub fn take_routes() -> Vec<Route> {
+    ROUTES.take()
+}
+
 pub fn mouse() -> Vec2 {
-    Vec2::from(mouse_position()) / unit()
+    POINTER
+        .get()
+        .map_or_else(|| Vec2::from(mouse_position()) / unit(), |held| held.at)
+}
+
+pub fn clicked() -> bool {
+    POINTER.get().map_or_else(
+        || is_mouse_button_pressed(MouseButton::Left),
+        |held| held.pressed,
+    )
 }
 
 /// An alpha over a colour.
@@ -85,6 +142,14 @@ impl<'a> Gui<'a> {
         }
 
         self.sprites.get(name)?.as_ref()
+    }
+
+    /// The size and origin of a sprite; zero if there is none.
+    pub fn measure(&mut self, name: &str) -> (Vec2, Vec2) {
+        self.sprite_data(name)
+            .map_or((Vec2::ZERO, Vec2::ZERO), |sprite| {
+                (sprite.frames[0].size(), sprite.origin)
+            })
     }
 
     /// `draw_sprite_ext`: the origin lands on `at`; a negative scale mirrors.
@@ -135,6 +200,74 @@ impl<'a> Gui<'a> {
 
     pub fn sprite(&mut self, name: &str, frame: usize, at: Vec2, scale: f32, tint: Color) {
         self.sprite_ext(name, frame, at, Vec2::splat(scale), 0.0, tint);
+    }
+
+    /// `draw_sprite_part`: a piece of a frame with its corner on `at`.
+    pub fn part(&mut self, name: &str, frame: usize, source: Rect, area: Rect, tint: Color) {
+        if source.w <= 0.0 || source.h <= 0.0 {
+            return;
+        }
+
+        let Some(sprite) = self.sprite_data(name) else {
+            return;
+        };
+        let texture = &sprite.frames[frame % sprite.frames.len()];
+        let unit = unit();
+        let corner = (area.point() * unit).round();
+        let end = ((area.point() + area.size()) * unit).round();
+
+        draw_texture_ex(
+            texture,
+            corner.x,
+            corner.y,
+            tint,
+            DrawTextureParams {
+                source: Some(source),
+                dest_size: Some(end - corner),
+                ..Default::default()
+            },
+        );
+    }
+
+    /// `DrawBox`: a sprite of three by three cells stretched over `area`.
+    pub fn nine(&mut self, name: &str, frame: usize, area: Rect, tint: Color) {
+        let cell = self.measure(name).0.x / NINE_CELLS;
+
+        if cell <= 0.0 {
+            return;
+        }
+
+        let columns = [area.x, area.x + cell, area.right() - cell, area.right()];
+        let rows = [area.y, area.y + cell, area.bottom() - cell, area.bottom()];
+
+        for column in 0..3 {
+            for row in 0..3 {
+                let from = |place: usize| {
+                    // The stretched cells are sampled from one line of the middle.
+                    let width = if place == 1 { 1.0 } else { cell };
+
+                    (place as f32 * cell, width)
+                };
+                let ((x, w), (y, h)) = (from(column), from(row));
+                let target = Rect::new(
+                    columns[column],
+                    rows[row],
+                    columns[column + 1] - columns[column],
+                    rows[row + 1] - rows[row],
+                );
+
+                if target.w > 0.0 && target.h > 0.0 {
+                    self.part(name, frame, Rect::new(x, y, w, h), target, tint);
+                }
+            }
+        }
+    }
+
+    /// The frame around what a pad's cursor is on.
+    pub fn focus_frame(&mut self) {
+        if let Some(area) = pointer().and_then(|held| held.focus) {
+            self.nine(CURSOR_SPRITE, 0, area, WHITE);
+        }
     }
 
     /// An item's picture with its own origin on `at`.

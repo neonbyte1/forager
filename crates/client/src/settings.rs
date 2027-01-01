@@ -116,6 +116,11 @@ impl Settings {
         self.config.text(option::LANGUAGE)
     }
 
+    /// Whether the first player plays with a controller.
+    pub fn controller(&self) -> bool {
+        self.config.flag(option::INPUT)
+    }
+
     pub fn flag(&self, place: usize) -> bool {
         self.config.flag(place)
     }

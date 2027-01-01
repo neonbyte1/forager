@@ -208,6 +208,10 @@ impl Session {
         std::mem::take(&mut self.hits)
     }
 
+    pub fn take_sounds(&mut self) -> Vec<Sfx> {
+        std::mem::take(&mut self.sounds)
+    }
+
     /// The player of a game for one, whose death ends it.
     fn alone(&self) -> Option<&Player> {
         let Role::Owner {
@@ -274,6 +278,18 @@ impl Session {
                     toward: toward.map(|way| (way.x, way.y)),
                 });
             }
+        }
+    }
+
+    /// Has the local player `index` let go of a drawn bow.
+    pub fn slacken(&mut self, index: usize) {
+        match &mut self.role {
+            Role::Owner { server, local, .. } => {
+                if let Some(&id) = local.get(index) {
+                    server.slacken(id);
+                }
+            }
+            Role::Guest { link, .. } => link.send(&ClientMessage::Slacken),
         }
     }
 

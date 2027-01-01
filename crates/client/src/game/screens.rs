@@ -34,6 +34,17 @@ impl Screens {
         self.craft.is_some() || self.boons.is_some() || self.offering.is_some()
     }
 
+    /// The local player the front screen belongs to.
+    pub fn owner(&self) -> usize {
+        self.craft.as_ref().map(|craft| craft.player).unwrap_or(0)
+    }
+
+    /// Whether a pad moves a cursor over what is open. The other screens take its
+    /// directions themselves.
+    pub fn wants_cursor(&self) -> bool {
+        self.craft.is_some()
+    }
+
     /// Esc or `B`: closes what is in front. `true` if there was nothing to close,
     /// which leaves the game.
     pub fn escape(&mut self) -> bool {

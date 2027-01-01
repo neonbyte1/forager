@@ -7,6 +7,7 @@ use macroquad::prelude::*;
 use crate::camera::Lens;
 use crate::gui::{self, Align, Face, Gui, faded};
 use crate::hud::elastic;
+use crate::input::{Controls, action};
 use crate::lui;
 use crate::session::Fall;
 use crate::strings::Strings;
@@ -27,11 +28,11 @@ const OVER_POP_TICKS: f32 = 60.0;
 const OVER_LINE_SCALE: f32 = 0.4;
 
 /// Whether a press asks the game over screen to leave.
-pub(super) fn skipped() -> bool {
-    [KeyCode::Escape, KeyCode::E, KeyCode::Space, KeyCode::Enter]
+pub(super) fn skipped(controls: Controls) -> bool {
+    [action::MENU, action::INTERACT, action::ATTACK, action::MISC]
         .into_iter()
-        .any(is_key_pressed)
-        || is_mouse_button_pressed(MouseButton::Left)
+        .any(|action| controls.pressed(action))
+        || !controls.pad && gui::clicked()
 }
 
 /// `objGameOver` for a lone player, with how often each boss of a sigil can still

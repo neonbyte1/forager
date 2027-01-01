@@ -6,6 +6,7 @@ use macroquad::prelude::*;
 
 use crate::font::Font;
 use crate::hud::Icons;
+use crate::input::{self, action};
 
 /// Screen pixels per place.
 const SLOT: f32 = 52.0;
@@ -47,14 +48,15 @@ impl SocketPanel {
         let items = carried(world);
         let last = items.len().checked_sub(1)?;
         let steps = [
-            (KeyCode::Left, KeyCode::A, -1),
-            (KeyCode::Right, KeyCode::D, 1),
-            (KeyCode::Up, KeyCode::W, -(COLUMNS as isize)),
-            (KeyCode::Down, KeyCode::S, COLUMNS as isize),
+            (action::LEFT, -1),
+            (action::RIGHT, 1),
+            (action::UP, -(COLUMNS as isize)),
+            (action::DOWN, COLUMNS as isize),
         ];
+        let controls = input::menu();
 
-        for (arrow, letter, step) in steps {
-            if is_key_pressed(arrow) || is_key_pressed(letter) {
+        for (direction, step) in steps {
+            if controls.stepped(direction) {
                 self.selected = self.selected.saturating_add_signed(step);
             }
         }
@@ -62,10 +64,12 @@ impl SocketPanel {
         self.selected = self.selected.min(last);
 
         let mouse = Vec2::from(mouse_position());
-        let mut chosen = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space);
+        let mut chosen = is_key_pressed(KeyCode::Enter)
+            || is_key_pressed(KeyCode::Space)
+            || controls.pad && controls.pressed(action::INTERACT);
 
         for place in 0..items.len() {
-            if slot(place, items.len()).contains(mouse) {
+            if !controls.pad && slot(place, items.len()).contains(mouse) {
                 self.selected = place;
                 chosen |= is_mouse_button_pressed(MouseButton::Left);
             }

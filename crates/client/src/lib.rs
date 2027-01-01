@@ -15,6 +15,7 @@ pub use crate::launch::{Request, SlotChoice};
 use crate::clipboard::Clipboard;
 use crate::game::Left;
 use crate::gui::Gui;
+use crate::input::Input;
 use crate::launch::launch;
 use crate::menu::{Action, Menu, Mode};
 use crate::menu_view::MenuView;
@@ -33,6 +34,7 @@ mod game;
 mod gui;
 mod held;
 mod hud;
+mod input;
 mod interact;
 mod launch;
 mod living;
@@ -72,6 +74,7 @@ pub struct Config {
 struct Shell {
     settings: Settings,
     strings: Strings,
+    input: Input,
     clipboard: Clipboard,
     /// The language the texts are in, and whether the window fills the screen.
     language: String,
@@ -79,8 +82,22 @@ struct Shell {
 }
 
 impl Shell {
-    /// The start of a frame: puts the options into effect.
-    fn frame(&mut self) {
+    /// The start of a frame: reads the devices and puts the options into effect.
+    /// `owner` is the local player whose screen is open, and `pointer` whether
+    /// that screen is one a pad moves a cursor over.
+    fn frame(&mut self, players: usize, owner: usize, pointer: bool) {
+        let plugged = self
+            .input
+            .poll(&self.settings, players, owner, pointer, get_frame_time());
+
+        // `WorldControl`'s system event: a pad that turns up is taken, and the
+        // keyboard once the last is gone.
+        if plugged.found && !self.settings.controller() {
+            self.settings.config.set_number(option::INPUT, 1.0);
+        } else if plugged.lost && self.input.pads() == 0 {
+            self.settings.config.set_number(option::INPUT, 0.0);
+        }
+
         let fullscreen = self.settings.flag(option::FULLSCREEN);
 
         if fullscreen != self.fullscreen {
@@ -142,6 +159,7 @@ async fn app(config: Config, settings: Settings) -> Result<()> {
     let language = settings.language().to_owned();
     let mut shell = Shell {
         strings: Strings::load(&assets, &language)?,
+        input: Input::new(),
         clipboard: Clipboard::new(),
         language,
         fullscreen: settings.flag(option::FULLSCREEN),

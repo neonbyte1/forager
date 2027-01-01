@@ -2,7 +2,7 @@ use anyhow::Result;
 use forager_assets::Assets;
 use forager_save::config::{Secret, option};
 use forager_sim::{
-    Drop, Enemy, GAME_OVER_LEAD, Object, PICKAXE, TILE, Tool, dig_size, offered, usable,
+    Drop, Enemy, GAME_OVER_LEAD, Object, PICKAXE, Sfx, TILE, Tool, dig_size, offered, usable,
 };
 use macroquad::prelude::*;
 
@@ -18,12 +18,13 @@ use crate::font::Font;
 use crate::gui::{self, Align, Face, Gui};
 use crate::held::Held;
 use crate::hud::Icons;
+use crate::input::{self};
 use crate::interact::VAULT;
 use crate::living;
 use crate::machines::Machines;
 use crate::marks::Marks;
 use crate::scenery::Scenery;
-use crate::session::{Session, Shown};
+use crate::session::{Hit, Session, Shown};
 use crate::sights::Sights;
 use crate::status::Status;
 
@@ -34,6 +35,8 @@ mod overlays;
 
 /// Seconds from a press on the game over screen until it leaves.
 const GAME_OVER_SKIP: f32 = 0.5;
+/// How long a quake and its rumble last, and those of putting something down.
+const SHAKE_SECONDS: f32 = 0.25;
 /// Frames per second of a working station.
 const WORKING_FRAMES_PER_SECOND: f64 = 8.0;
 
@@ -90,7 +93,11 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             break Left::Quit;
         }
 
-        shell.frame();
+        shell.frame(
+            session.local_players(),
+            screens.owner(),
+            screens.wants_cursor(),
+        );
 
         if hands.act(&mut session, &mut screens) {
             break Left::ToMenu;
@@ -100,7 +107,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         let mouse = (hands.mouse_aims && !screens.pointing()).then(|| lens.in_world(gui::mouse()));
         let shown = session.players();
-        let commands = hands.commands(&session, &screens, &shown, mouse);
+        let commands = hands.commands(&session, &screens, shell, &shown, mouse);
 
         // Standing still only while there is something to choose from.
         if let Some(open) = &mut screens.boons
@@ -123,9 +130,23 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         session.set_menu_open(screens.pointing());
         session.update(elapsed, &commands, gui.assets);
 
+        let sounds = session.take_sounds();
+
+        if let Some(seconds) = sounds
+            .iter()
+            .filter_map(|&sfx| shaking(sfx))
+            .reduce(f32::max)
+        {
+            shell.input.vibrate(&shell.settings, 1.0, seconds);
+        }
+
         let now = get_time();
 
         for hit in session.take_hits() {
+            if hit == Hit::Solved {
+                shell.input.vibrate(&shell.settings, 1.0, SHAKE_SECONDS);
+            }
+
             effects.hit(hit, session.world().map().objects(), &scenery, now);
         }
 
@@ -136,7 +157,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
 
         if fall.is_none() {
             leaving_in = None;
-        } else if leaving_in.is_some() || overlays::skipped() {
+        } else if leaving_in.is_some() || overlays::skipped(input::player(0)) {
             let left = leaving_in.get_or_insert(GAME_OVER_SKIP);
 
             *left -= elapsed;
@@ -371,6 +392,8 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             );
         }
 
+        gui.focus_frame();
+
         if shell.settings.flag(option::FPS) {
             draw_fps(&mut gui);
         }
@@ -406,4 +429,14 @@ fn opens(object: &Object) -> bool {
 /// `v431`: what bobs where it stands.
 fn floats(object: &Object) -> bool {
     ["objFishTrap", "objFloatingSkull", "objRainbow"].contains(&object.name.as_str())
+}
+
+/// `Vibrate` and the quake that goes with it: how long for what is heard.
+const fn shaking(sfx: Sfx) -> Option<f32> {
+    match sfx {
+        Sfx::Secret | Sfx::Explosion | Sfx::AtomicBoom | Sfx::ShrineBoon | Sfx::BridgeDown => {
+            Some(SHAKE_SECONDS)
+        }
+        _ => None,
+    }
 }

@@ -1,19 +1,17 @@
-//! What the local players press: the first has the mouse and `WASD`, the second,
-//! if there is one, the arrows.
+//! What the local players do with their keys, mice and pads.
 
-use forager_sim::{Command, TILE, tends};
+use forager_save::config::Secret;
+use forager_sim::{Command, TILE, Tool, World, tends};
 use macroquad::prelude::*;
 
 use super::screens::Screens;
+use crate::Shell;
+use crate::input::{self, action};
 use crate::interact::use_aimed;
 use crate::session::{Session, Shown};
 
-/// Keys in the order up, left, down and right.
-type Keys = [KeyCode; 4];
-
-const LETTERS: Keys = [KeyCode::W, KeyCode::A, KeyCode::S, KeyCode::D];
-const ARROWS: Keys = [KeyCode::Up, KeyCode::Left, KeyCode::Down, KeyCode::Right];
-/// The keys of the first places of the hotbar.
+/// What the original's stick has to leave before it rolls.
+const ROLL_STICK: f32 = 0.1;
 const NUMBER_KEYS: [KeyCode; 10] = [
     KeyCode::Key1,
     KeyCode::Key2,
@@ -35,6 +33,8 @@ pub struct Hands {
     pub aims: [Vec2; 2],
     /// Whether the mouse rather than the keys aims for the first.
     pub mouse_aims: bool,
+    /// The secret `singleClickAttack` has the first swinging on.
+    swinging: bool,
 }
 
 impl Default for Hands {
@@ -43,23 +43,35 @@ impl Default for Hands {
             headings: [Vec2::X; 2],
             aims: [Vec2::ZERO; 2],
             mouse_aims: false,
+            swinging: false,
         }
     }
 }
 
-/// The direction held on any of `keysets`.
-fn direction(keysets: &[Keys]) -> Vec2 {
-    let held = |direction: usize| {
-        let down = keysets.iter().any(|keys| is_key_down(keys[direction]));
-
-        f32::from(u8::from(down))
-    };
-    let [up, left, down, right] = std::array::from_fn(held);
-
-    vec2(right - left, down - up)
+/// Whether what the player holds is aimed with the right stick.
+fn aimed_by_stick(world: &World, player: &Shown, selected: u8) -> bool {
+    matches!(
+        world.tool_for(player.position, selected),
+        Tool::Bow(_) | Tool::Rod(..) | Tool::Obliterator
+    )
 }
 
-/// Number keys and the wheel for the first player, comma and period for the second.
+/// Moves the hotbar on or back by a place.
+fn cycle(session: &mut Session, index: usize, at: Vec2, on: bool) {
+    let count = session
+        .world()
+        .hotbar(at)
+        .count()
+        .min(usize::from(u8::MAX) + 1);
+
+    if count > 0 {
+        let now = usize::from(session.selected(index)).min(count - 1);
+        let next = if on { now + 1 } else { now + count - 1 } % count;
+
+        session.select(index, next as u8);
+    }
+}
+
 fn hotbar(session: &mut Session) {
     let places: Vec<Vec2> = session
         .players()
@@ -68,34 +80,24 @@ fn hotbar(session: &mut Session) {
         .map(|player| player.position)
         .collect();
 
-    if let Some(slot) = (0..)
-        .zip(NUMBER_KEYS)
-        .find_map(|(slot, key)| is_key_pressed(key).then_some(slot))
+    if !input::player(0).pad
+        && let Some(slot) = (0..)
+            .zip(NUMBER_KEYS)
+            .find_map(|(slot, key)| is_key_pressed(key).then_some(slot))
     {
         session.select(0, slot);
     }
 
     let wheel = mouse_wheel().1;
-    let steps = [
-        (wheel < 0.0, wheel > 0.0),
-        (
-            is_key_pressed(KeyCode::Period),
-            is_key_pressed(KeyCode::Comma),
-        ),
-    ];
 
-    for (index, ((on, back), at)) in steps.into_iter().zip(places).enumerate() {
-        let count = session
-            .world()
-            .hotbar(at)
-            .count()
-            .min(usize::from(u8::MAX) + 1);
+    for (index, &at) in places.iter().enumerate() {
+        let controls = input::player(index);
+        let rolled = index == 0 && !controls.pad;
+        let on = controls.cycles && controls.pressed(action::AFTER) || rolled && wheel < 0.0;
+        let back = controls.cycles && controls.pressed(action::BEFORE) || rolled && wheel > 0.0;
 
-        if (on || back) && count > 0 {
-            let now = usize::from(session.selected(index)).min(count - 1);
-            let next = if on { now + 1 } else { now + count - 1 } % count;
-
-            session.select(index, next as u8);
+        if on || back {
+            cycle(session, index, at, on);
         }
     }
 }
@@ -104,14 +106,42 @@ impl Hands {
     /// What happens at once: screens, using things, droids, the hotbar and rolls.
     /// `true` if the game is to be left.
     pub fn act(&mut self, session: &mut Session, screens: &mut Screens) -> bool {
-        // Closes what is open first.
-        let leaves = is_key_pressed(KeyCode::Escape) && screens.escape();
+        let mut leaves = false;
+        let local = session.local_players();
+        let shown = session.players();
+        let drawing = |index: usize| {
+            shown
+                .iter()
+                .filter(|player| player.local)
+                .nth(index)
+                .is_some_and(|player| player.draw > 0)
+        };
 
-        if (is_key_pressed(KeyCode::E) || is_mouse_button_pressed(MouseButton::Right))
-            && !close_by_use(screens)
-            && !screens.busy(0)
-        {
-            use_aimed(session, screens, 0, self.aims[0]);
+        for (index, aim) in self.aims.into_iter().enumerate().take(local) {
+            let controls = input::player(index);
+            let drawn = drawing(index);
+            let right = index == 0 && !controls.pad && is_mouse_button_pressed(MouseButton::Right);
+
+            // Only the first player leaves the game.
+            if controls.pressed(action::MENU) && screens.escape() && index == 0 {
+                leaves = true;
+            }
+
+            // The right button and `B` let go of a drawn bow.
+            if drawn && (controls.pressed(action::CANCEL) || right) {
+                session.slacken(index);
+            }
+
+            let used = controls.pressed(action::INTERACT) || right && !drawn;
+
+            if used {
+                if !screens.busy(index) {
+                    use_aimed(session, screens, index, aim);
+                } else if !controls.pad {
+                    // A pad presses what its cursor is on; `B` closes for it.
+                    close_by_use(screens, index);
+                }
+            }
         }
 
         if is_key_pressed(KeyCode::R) {
@@ -133,15 +163,20 @@ impl Hands {
 
         hotbar(session);
 
-        let rolls: &[&[KeyCode]] = if session.local_players() > 1 {
-            &[&[KeyCode::LeftShift], &[KeyCode::RightShift]]
-        } else {
-            &[&[KeyCode::LeftShift, KeyCode::RightShift]]
-        };
+        for (index, player) in session
+            .players()
+            .iter()
+            .filter(|player| player.local)
+            .enumerate()
+        {
+            let controls = input::player(index);
+            // The right stick rolls, unless it is what aims the weapon held.
+            let flicked = (controls.right.abs().max_element() > ROLL_STICK
+                && !aimed_by_stick(session.world(), player, session.selected(index)))
+            .then_some(controls.right);
 
-        for (index, keys) in rolls.iter().enumerate() {
-            if keys.iter().any(|&key| is_key_pressed(key)) {
-                session.roll(index, None);
+            if flicked.is_some() || controls.pressed(action::DODGE) {
+                session.roll(index, flicked);
             }
         }
 
@@ -153,26 +188,34 @@ impl Hands {
         &mut self,
         session: &Session,
         screens: &Screens,
+        shell: &Shell,
         shown: &[Shown],
         mouse: Option<Vec2>,
     ) -> Vec<Command> {
-        let controls: &[(&[Keys], KeyCode)] = if session.local_players() > 1 {
-            &[(&[LETTERS], KeyCode::Space), (&[ARROWS], KeyCode::Enter)]
-        } else {
-            &[(&[LETTERS, ARROWS], KeyCode::Space)]
-        };
-        let hands = self.headings.iter_mut().zip(&mut self.aims);
-        let mut commands = Vec::with_capacity(controls.len());
+        let single_click = shell.settings.secrets.on(Secret::SingleClickAttack);
+        let mut commands = Vec::with_capacity(session.local_players());
 
-        for (index, (&(keys, button), (heading, aim))) in controls.iter().zip(hands).enumerate() {
-            let direction = direction(keys);
+        let hands = self.headings.iter_mut().zip(&mut self.aims);
+
+        for (index, (heading, aim)) in hands.take(session.local_players()).enumerate() {
+            let controls = input::player(index);
+            let direction = controls.direction();
 
             if direction != Vec2::ZERO {
                 *heading = direction.normalize();
             }
 
             if let Some(player) = shown.iter().filter(|player| player.local).nth(index) {
-                *aim = player.position + *heading * TILE;
+                let stick = controls.pad
+                    && controls.right != Vec2::ZERO
+                    && aimed_by_stick(session.world(), player, session.selected(index));
+                let way = if stick {
+                    controls.right.normalize()
+                } else {
+                    *heading
+                };
+
+                *aim = player.position + way * TILE;
             }
 
             // The mouse belongs to the first player.
@@ -180,14 +223,21 @@ impl Hands {
                 *aim = mouse;
             }
 
-            // Somebody at a screen stands still.
+            // Somebody at a menu stands still.
             if screens.busy(index) {
                 commands.push(Command::default());
 
                 continue;
             }
 
-            let held = is_key_down(button) || index == 0 && is_mouse_button_down(MouseButton::Left);
+            if index == 0 && single_click && !screens.pointing() {
+                self.swinging ^= controls.pressed(action::ATTACK);
+            }
+
+            let clicked = !controls.by_mouse(action::ATTACK) || !screens.pointing();
+            let held = controls.down(action::ATTACK) && clicked
+                || controls.pad && controls.down(action::RIGHT_TRIGGER)
+                || index == 0 && single_click && self.swinging;
 
             commands.push(Command {
                 direction,
@@ -200,25 +250,34 @@ impl Hands {
     }
 
     /// Whether the mouse aims: once it is moved or pressed, until keys are walked
-    /// with.
+    /// with; never with a pad.
     pub fn watch_mouse(&mut self) {
-        let walking = direction(&[LETTERS, ARROWS]) != Vec2::ZERO;
+        let first = input::player(0);
 
         if mouse_delta_position() != Vec2::ZERO || is_mouse_button_down(MouseButton::Left) {
             self.mouse_aims = true;
         }
 
-        if walking && !is_mouse_button_down(MouseButton::Left) {
+        if first.direction() != Vec2::ZERO && !is_mouse_button_down(MouseButton::Left) {
+            self.mouse_aims = false;
+        }
+
+        if first.pad {
             self.mouse_aims = false;
         }
     }
 }
 
-/// E at a screen that it opened closes it again. Says whether one was open.
-fn close_by_use(screens: &mut Screens) -> bool {
-    let craft = screens.craft.take().is_some();
-    let boons = screens.boons.take().is_some();
-    let offering = screens.offering.take().is_some();
-
-    craft || boons || offering
+/// E at a screen that it opened closes it again.
+fn close_by_use(screens: &mut Screens, index: usize) {
+    if screens
+        .craft
+        .as_ref()
+        .is_some_and(|craft| craft.player == index)
+    {
+        screens.craft = None;
+    } else if index == 0 {
+        screens.boons = None;
+        screens.offering = None;
+    }
 }

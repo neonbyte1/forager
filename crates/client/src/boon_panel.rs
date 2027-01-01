@@ -1,9 +1,10 @@
 //! The choice between the two boons of a shrine.
 
-use forager_sim::{World, buff};
+use forager_sim::{ALTAR, ALTAR_BOONS, World, buff};
 use macroquad::prelude::*;
 
 use crate::font::Font;
+use crate::input::{self, action};
 use crate::status::Status;
 
 const CARD: Vec2 = vec2(250.0, 170.0);
@@ -29,6 +30,18 @@ const BOONS: [(&str, &str); 8] = [
     ("MERCHANT", "sell for double"),
 ];
 
+/// Name and what it gives of the blood altar's boons, which all cost a heart.
+const BLOOD: [(&str, &str); ALTAR_BOONS as usize] = [
+    ("GLUTTONY", "a bunch of food"),
+    ("AVARICE", "coins and gems"),
+    ("WRATH", "more damage for good"),
+    ("MADNESS", "three levels"),
+    ("TERMINATION", "a droid and grenades"),
+    ("DOOM", "demonic scrolls"),
+    ("HERMETICS", "a bunch of potions"),
+    ("CHALLENGE", "challenging enemies"),
+];
+
 pub struct BoonPanel {
     pub shrine: u32,
     selected: usize,
@@ -40,6 +53,15 @@ impl BoonPanel {
             shrine,
             selected: 0,
         }
+    }
+
+    /// Whether the altar offers them, not a shrine.
+    fn of_blood(&self, world: &World) -> bool {
+        world
+            .map()
+            .objects()
+            .iter()
+            .any(|object| object.id == self.shrine && object.name == ALTAR)
     }
 
     /// The two boons offered, once the host has said which.
@@ -57,19 +79,23 @@ impl BoonPanel {
     pub fn input(&mut self, world: &World) -> Option<u8> {
         let offer = self.offer(world)?;
 
-        if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
+        let controls = input::menu();
+
+        if controls.stepped(action::LEFT) {
             self.selected = 0;
         }
 
-        if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
+        if controls.stepped(action::RIGHT) {
             self.selected = 1;
         }
 
         let mouse = Vec2::from(mouse_position());
-        let mut chosen = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space);
+        let mut chosen = is_key_pressed(KeyCode::Enter)
+            || is_key_pressed(KeyCode::Space)
+            || controls.pad && controls.pressed(action::INTERACT);
 
         for place in 0..offer.len() {
-            if card(place).contains(mouse) {
+            if !controls.pad && card(place).contains(mouse) {
                 self.selected = place;
                 chosen |= is_mouse_button_pressed(MouseButton::Left);
             }
@@ -83,8 +109,15 @@ impl BoonPanel {
             return;
         };
 
+        let blood = self.of_blood(world);
+        let title = if blood {
+            "LOSE 1 MAX HEART FOR"
+        } else {
+            "CHOOSE A BOON"
+        };
+
         font.draw(
-            "CHOOSE A BOON",
+            title,
             vec2(screen_width() * 0.5, card(0).y - LINE),
             TITLE_SCALE,
             YELLOW,
@@ -100,15 +133,19 @@ impl BoonPanel {
                 draw_rectangle_lines(card.x, card.y, card.w, card.h, SELECTED, YELLOW);
             }
 
-            status.draw_buff(
-                id.into(),
-                vec2(centre - ICON * 0.5, card.y + PADDING),
-                ICON_SCALE,
-            );
+            let known = if blood {
+                BLOOD.get(usize::from(id))
+            } else {
+                status.draw_buff(
+                    id.into(),
+                    vec2(centre - ICON * 0.5, card.y + PADDING),
+                    ICON_SCALE,
+                );
 
-            let known = usize::from(id)
-                .checked_sub(buff::HOARDER)
-                .and_then(|index| BOONS.get(index));
+                usize::from(id)
+                    .checked_sub(buff::HOARDER)
+                    .and_then(|index| BOONS.get(index))
+            };
 
             if let Some((name, does)) = known {
                 let below = card.y + PADDING * 2.0 + ICON;
