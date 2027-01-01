@@ -8,12 +8,14 @@ use forager_assets::Assets;
 use forager_net::{Identity, Link, Reach};
 use forager_protocol::{
     ClientMessage, GameId, PlayerState, Refusal, ServerMessage, VERSION, WireChange, WorldData,
+    heard,
 };
 use forager_server::{
-    Hosting, MAX_GUESTS, Server, Slot, Store, add_rooms, furnish, player_body, prototypes, world_of,
+    Hosting, MAX_GUESTS, Server, Slot, Store, add_rooms, drop_box, enemy_silhouettes, frame_counts,
+    furnish, player_body, player_middle, prototypes, world_of,
 };
 use forager_sim::{
-    Change, Command, Door, FighterState, Object, Player, PlayerId, Vec2, World, vec2,
+    Change, Command, Door, FighterState, Leniency, Object, Player, PlayerId, Sfx, Vec2, World, vec2,
 };
 
 /// How far from the first local player the second appears.
@@ -45,7 +47,7 @@ pub enum Game {
 }
 
 /// Something that happened to an object, for the eyes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
     Struck(u32),
     Broke(u32),
@@ -56,10 +58,7 @@ pub enum Hit {
 
 /// A player as it should be drawn.
 pub struct Shown {
-    pub number: u32,
     pub position: Vec2,
-    pub facing_left: bool,
-    pub walking: bool,
     /// Whether this machine controls it.
     pub local: bool,
     /// Seconds left of its swing, and the direction.
@@ -68,9 +67,6 @@ pub struct Shown {
     /// The place in the hotbar of what is in hand.
     pub selected: u8,
     pub hp: u8,
-    /// Ticks left of being safe from harm, of being frozen and until being back.
-    pub safe: u16,
-    pub frozen: u16,
     pub dead: u16,
     /// Ticks the bow has been drawn.
     pub draw: u16,
@@ -112,6 +108,8 @@ pub struct Session {
     role: Role,
     /// Objects hit since they were last asked for.
     hits: Vec<Hit>,
+    /// What is to be heard and was not asked for yet.
+    sounds: Vec<Sfx>,
     store: Option<Store>,
     /// Seconds since the world was last written.
     unsaved: f32,
@@ -160,27 +158,43 @@ impl Session {
         Ok(Self {
             role,
             hits: Vec::new(),
+            sounds: Vec::new(),
             store,
             unsaved: 0.0,
             save_failed: false,
         })
     }
 
-    /// Writes the world's progress, if it has somewhere to go.
+    /// Writes the world's progress, if it has somewhere to go and the game would
+    /// save now.
     pub fn save(&mut self) -> Result<()> {
-        self.unsaved = 0.0;
+        let alone = self.alone().is_some();
 
         // The first player on this machine is the one of the save.
-        if let (Some(store), Role::Owner { server, local, .. }) = (&mut self.store, &self.role)
+        if let (Some(store), Role::Owner { server, local, .. }) = (&mut self.store, &mut self.role)
             && let Some(&id) = local.first()
-            && let Some(position) = server.world().position_outside(id)
         {
-            let selected = server.world().player(id).map(|player| player.selected);
+            if !server.world_mut().prepare_save(id, alone) {
+                return Ok(());
+            }
 
-            store.save(server.world(), position, selected)?;
+            if let Some(position) = server.world().position_outside(id) {
+                let selected = server.world().player(id).map(|player| player.selected);
+
+                store.save(server.world(), position, selected)?;
+            }
         }
 
+        self.unsaved = 0.0;
+
         Ok(())
+    }
+
+    /// Takes the mercies of the owner's `secretSettings.ini`.
+    pub fn set_leniency(&mut self, leniency: Leniency) {
+        if let Role::Owner { server, .. } = &mut self.role {
+            server.world_mut().set_leniency(leniency);
+        }
     }
 
     pub const fn world(&self) -> &World {
@@ -223,6 +237,7 @@ impl Session {
     }
 
     pub fn fall(&self) -> Option<Fall> {
+        // A run in the Void ends on its own screen.
         let player = self.alone()?;
 
         (player.fighter.dead > 0).then(|| Fall {
@@ -231,23 +246,21 @@ impl Session {
         })
     }
 
-    /// Where the local player `index` stands.
-    pub fn position(&self, index: usize) -> Vec2 {
-        let (server, id) = match &self.role {
-            Role::Owner { server, local, .. } => (server, local.get(index).copied()),
-            Role::Guest { prediction, me, .. } => (prediction, Some(*me)),
-        };
+    /// Notes whether a menu is open, which only matters to a lone player.
+    pub fn set_menu_open(&mut self, open: bool) {
+        let alone = self.alone().is_some();
 
-        id.and_then(|id| server.world().player(id))
-            .map_or(Vec2::ZERO, |player| player.position)
+        if let Role::Owner { server, .. } = &mut self.role {
+            server.set_menu_open(open && alone);
+        }
     }
 
-    /// Has the local player `index` roll.
-    pub fn roll(&mut self, index: usize) {
+    /// Has the local player `index` roll, `toward` a direction if a stick gave one.
+    pub fn roll(&mut self, index: usize, toward: Option<Vec2>) {
         match &mut self.role {
             Role::Owner { server, local, .. } => {
                 if let Some(&id) = local.get(index) {
-                    server.roll(id, None);
+                    server.roll(id, toward);
                 }
             }
             Role::Guest {
@@ -256,32 +269,29 @@ impl Session {
                 me,
                 ..
             } => {
-                prediction.roll(*me, None);
-                link.send(&ClientMessage::Roll { toward: None });
+                prediction.roll(*me, toward);
+                link.send(&ClientMessage::Roll {
+                    toward: toward.map(|way| (way.x, way.y)),
+                });
             }
         }
     }
 
-    /// Whether the object leads into a dungeon.
-    fn enters_dungeon(&self, object: u32) -> bool {
-        let map = self.world().map();
-
-        map.objects()
+    /// Whether using `object` leads into a building.
+    fn enters_building(&self, object: u32) -> bool {
+        self.world()
+            .map()
+            .objects()
             .iter()
-            .find(|found| found.id == object)
-            .and_then(|found| match found.door {
-                Some(Door::Into(room)) => map.rooms().get(room),
-                _ => None,
-            })
-            .is_some_and(|room| !room.zones.is_empty())
+            .any(|found| found.id == object && matches!(found.door, Some(Door::Into(_))))
     }
 
     /// Has the local player `index` use a door or switch.
     pub fn use_object(&mut self, index: usize, object: u32) {
-        // The game saves on the way into a dungeon, which is what dying there
-        // goes back to.
+        // The game saves on the way into a building, which is what dying in a
+        // dungeon goes back to.
         if self.alone().is_some()
-            && self.enters_dungeon(object)
+            && self.enters_building(object)
             && let Err(error) = self.save()
         {
             eprintln!("Error: {error:#}");
@@ -342,17 +352,17 @@ impl Session {
     }
 
     /// Asks for items to be crafted at a station by the local player `index`.
-    pub fn order(&mut self, index: usize, station: u32, item: &str, amount: u32) {
+    pub fn order(&mut self, index: usize, station: u32, item: &str, amount: Option<u32>) {
         match &mut self.role {
             Role::Owner { server, local, .. } => {
                 if let Some(&id) = local.get(index) {
-                    server.order(id, station, item, Some(amount));
+                    server.order(id, station, item, amount);
                 }
             }
             Role::Guest { link, .. } => link.send(&ClientMessage::Order {
                 station,
                 item: item.to_owned(),
-                amount: Some(amount),
+                amount,
             }),
         }
     }
@@ -428,8 +438,15 @@ impl Session {
     pub fn update(&mut self, elapsed: f32, inputs: &[Command], assets: &Assets) {
         self.unsaved += elapsed;
 
+        // The game saves at once after a chest or a boon outdoors, and on the way
+        // into or out of the Void.
+        let asked = match &mut self.role {
+            Role::Owner { server, .. } => server.world_mut().take_save_request(),
+            Role::Guest { .. } => false,
+        };
+
         // What a death would undo is not written in the meantime.
-        if self.unsaved >= AUTOSAVE_SECONDS
+        if (asked || self.unsaved >= AUTOSAVE_SECONDS)
             && !self.in_dungeon_alone()
             && self.fall().is_none()
             && let Err(error) = self.save()
@@ -455,6 +472,7 @@ impl Session {
                 }
 
                 let ticks = server.advance(elapsed);
+
                 let changes = server.take_changes();
                 let sounds = server.take_sounds();
 
@@ -468,6 +486,8 @@ impl Session {
                         hosting.send_state(server);
                     }
                 }
+
+                self.sounds.extend(sounds);
             }
             Role::Guest {
                 link,
@@ -527,8 +547,11 @@ impl Session {
 
                             continue;
                         }
-                        // Nothing plays them yet.
-                        ServerMessage::Sounds(_) => continue,
+                        ServerMessage::Sounds(numbers) => {
+                            self.sounds.extend(heard(&numbers));
+
+                            continue;
+                        }
                         ServerMessage::Zone(world) => {
                             match mirrored(*world, assets) {
                                 Ok(zone) => {
@@ -599,17 +622,12 @@ impl Session {
                 .players()
                 .filter_map(|(id, player)| {
                     Some(Shown {
-                        number: id.number(),
                         position: server.shown_position(id)?,
-                        facing_left: player.facing_left,
-                        walking: player.walking,
                         local: local.contains(&id),
                         swing_left: player.swing.left,
                         swing_angle: player.swing.angle,
                         selected: player.selected,
                         hp: player.fighter.hp,
-                        safe: player.fighter.safe,
-                        frozen: player.fighter.frozen,
                         dead: player.fighter.dead,
                         draw: player.fighter.draw,
                     })
@@ -627,17 +645,12 @@ impl Session {
                     let player = prediction.world().player(*me)?;
 
                     Some(Shown {
-                        number: *number,
                         position: prediction.shown_position(*me)?,
-                        facing_left: player.facing_left,
-                        walking: player.walking,
                         local: true,
                         swing_left: player.swing.left,
                         swing_angle: player.swing.angle,
                         selected: player.selected,
                         hp: player.fighter.hp,
-                        safe: player.fighter.safe,
-                        frozen: player.fighter.frozen,
                         dead: player.fighter.dead,
                         draw: player.fighter.draw,
                     })
@@ -647,17 +660,12 @@ impl Session {
                     .values()
                     .filter(|remote| remote.state.number != *number)
                     .map(|remote| Shown {
-                        number: remote.state.number,
                         position: remote.shown,
-                        facing_left: remote.state.facing_left,
-                        walking: remote.state.walking,
                         local: false,
                         swing_left: remote.state.swing_left,
                         swing_angle: remote.state.swing_angle,
                         selected: remote.state.selected,
                         hp: remote.state.hp,
-                        safe: remote.state.safe,
-                        frozen: remote.state.frozen,
                         dead: remote.state.dead,
                         draw: remote.state.draw,
                     })
@@ -730,11 +738,18 @@ fn mirrored(world: WorldData, assets: &Assets) -> Result<Server> {
         .ok_or_else(|| anyhow!("the host sent a broken world"))?;
 
     furnish(world.map_mut(), assets);
+
+    // The Void has no rooms.
     add_rooms(world.map_mut(), assets);
+
     // Enemies come with every state; those just placed with the rooms are not them.
     world.muster();
     world.set_body(player_body(assets));
+    world.set_middle(player_middle(assets));
+    world.set_drop_box(drop_box(assets));
     world.set_prototypes(prototypes(assets));
+    world.set_enemy_silhouettes(enemy_silhouettes(assets));
+    world.set_frame_counts(frame_counts(assets));
 
     Ok(Server::mirror(world))
 }

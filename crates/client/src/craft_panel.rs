@@ -33,6 +33,8 @@ pub struct Order {
 
 pub struct Panel {
     pub station: u32,
+    /// Which local player opened it.
+    pub player: usize,
     kind: Station,
     selected: usize,
     amount: u32,
@@ -40,7 +42,7 @@ pub struct Panel {
 
 impl Panel {
     /// Opens on what the station made last.
-    pub fn open(station: u32, kind: Station, last: &str, world: &World) -> Self {
+    pub fn open(station: u32, kind: Station, player: usize, last: &str, world: &World) -> Self {
         let selected = world
             .offers(kind)
             .iter()
@@ -49,6 +51,7 @@ impl Panel {
 
         Self {
             station,
+            player,
             kind,
             selected,
             amount: 1,

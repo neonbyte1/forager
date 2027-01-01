@@ -30,11 +30,13 @@ glam = "0.27"
 iroh = "1.7"
 iroh-tickets = "1.0"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+gilrs = "0.11.2"
 libgm = "0.8.2"
 macroquad = "0.4.16"
 postcard = { version = "1", features = ["use-std"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sys-locale = "0.3"
 thiserror = "2.0.27"
 tokio = { version = "1.55", features = ["io-util", "rt-multi-thread", "sync", "time"] }
 

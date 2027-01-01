@@ -6,6 +6,7 @@ use std::thread;
 use anyhow::{Result, anyhow};
 use forager_assets::Assets;
 use forager_net::Reach;
+use forager_save::config::{Secret, option};
 use forager_server::{SlotInfo, slots};
 use macroquad::prelude::*;
 
@@ -13,33 +14,45 @@ pub use crate::launch::{Request, SlotChoice};
 
 use crate::clipboard::Clipboard;
 use crate::game::Left;
+use crate::gui::Gui;
 use crate::launch::launch;
 use crate::menu::{Action, Menu, Mode};
 use crate::menu_view::MenuView;
+use crate::settings::Settings;
+use crate::strings::Strings;
+use forager_sim::Leniency;
 
 mod boon_panel;
+mod camera;
 mod clipboard;
 mod combat;
 mod craft_panel;
 mod effects;
 mod font;
 mod game;
+mod gui;
 mod held;
 mod hud;
+mod interact;
 mod launch;
+mod living;
+mod lui;
 mod machines;
 mod marks;
 mod menu;
 mod menu_view;
 mod scenery;
 mod session;
+mod settings;
 mod sights;
 mod socket_panel;
 mod sprite;
 mod status;
+mod strings;
 
 const WINDOW_TITLE: &str = "forager-rs";
 const FAILURE_EXIT_CODE: i32 = 1;
+const WINDOW_SIZE: (i32, i32) = (1280, 720);
 const WAITING_SCALE: f32 = 3.0;
 
 pub struct Config {
@@ -55,18 +68,67 @@ pub struct Config {
     pub request: Option<Request>,
 }
 
+/// What lasts from screen to screen: the options, and what follows from them.
+struct Shell {
+    settings: Settings,
+    strings: Strings,
+    clipboard: Clipboard,
+    /// The language the texts are in, and whether the window fills the screen.
+    language: String,
+    fullscreen: bool,
+}
+
+impl Shell {
+    /// The start of a frame: puts the options into effect.
+    fn frame(&mut self) {
+        let fullscreen = self.settings.flag(option::FULLSCREEN);
+
+        if fullscreen != self.fullscreen {
+            self.fullscreen = fullscreen;
+            set_fullscreen(fullscreen);
+        }
+
+        hud::set_bouncing(self.settings.flag(option::BOUNCE));
+        self.strings.abbreviates = self.settings.secrets.on(Secret::NumberAbbreviations);
+    }
+
+    /// Puts the texts and the font into the language of the options.
+    fn speak(&mut self, gui: &mut Gui<'_>) -> Result<()> {
+        if self.language != self.settings.language() {
+            self.language = self.settings.language().to_owned();
+            self.strings = Strings::load(gui.assets, &self.language)?;
+        }
+
+        gui.speak(&self.language)
+    }
+}
+
 /// Opens the window and runs until the player quits.
 pub fn run(config: Config) {
+    // Read before the window, which the vertical sync is chosen for.
+    let settings = Settings::load(&config.progress, config.saves.as_deref());
     // macroquad's entry point cannot return a value, so failures are reported here.
-    macroquad::Window::new(WINDOW_TITLE, async move {
-        if let Err(error) = app(config).await {
+    let window = Conf {
+        window_title: WINDOW_TITLE.to_owned(),
+        window_width: WINDOW_SIZE.0,
+        window_height: WINDOW_SIZE.1,
+        fullscreen: settings.flag(option::FULLSCREEN),
+        platform: macroquad::miniquad::conf::Platform {
+            swap_interval: Some(i32::from(settings.flag(option::VSYNC))),
+            ..Default::default()
+        },
+        ..Conf::default()
+    };
+
+    macroquad::Window::from_config(window, async move {
+        if let Err(error) = app(config, settings).await {
             eprintln!("Error: {error:#}");
             std::process::exit(FAILURE_EXIT_CODE);
         }
     });
 }
 
-async fn app(config: Config) -> Result<()> {
+async fn app(config: Config, settings: Settings) -> Result<()> {
     let Config {
         mut assets,
         data,
@@ -77,8 +139,15 @@ async fn app(config: Config) -> Result<()> {
     } = config;
     let direct = request.is_some();
     let view = MenuView::load(&mut assets)?;
+    let language = settings.language().to_owned();
+    let mut shell = Shell {
+        strings: Strings::load(&assets, &language)?,
+        clipboard: Clipboard::new(),
+        language,
+        fullscreen: settings.flag(option::FULLSCREEN),
+        settings,
+    };
     let mut menu = Menu::default();
-    let mut clipboard = Clipboard::new();
 
     // Closing the window must not skip saving.
     prevent_quit();
@@ -92,7 +161,7 @@ async fn app(config: Config) -> Result<()> {
                     .as_deref()
                     .map_or_else(Vec::new, |saves| slots(Some(saves), &progress));
 
-                match choose(&view, &mut menu, &mut clipboard, &available).await {
+                match choose(&view, &mut menu, &mut shell.clipboard, &available).await {
                     Some(wanted) => wanted,
                     None => return Ok(()),
                 }
@@ -122,9 +191,18 @@ async fn app(config: Config) -> Result<()> {
         assets = returned;
 
         let outcome = match session {
-            Ok(session) => game::run(&mut assets, &mut clipboard, session).await,
+            Ok(mut session) => {
+                session.set_leniency(Leniency {
+                    animals: shell.settings.secrets.on(Secret::InvulnerableAnimals),
+                    bridges: shell.settings.secrets.on(Secret::InvulnerableBridges),
+                });
+
+                game::run(&mut assets, &mut shell, session).await
+            }
             Err(error) => Err(error),
         };
+
+        shell.settings.keep();
 
         match outcome {
             Ok(Left::Quit) => return Ok(()),

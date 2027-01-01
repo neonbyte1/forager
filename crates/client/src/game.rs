@@ -1,77 +1,41 @@
-//! Draws a running session and reads its input. The animation speed is our own guess:
-//! the original is compiled into `Forager.exe`, not stored in the data file.
-
 use anyhow::Result;
 use forager_assets::Assets;
+use forager_save::config::{Secret, option};
 use forager_sim::{
-    Command, Drop, Enemy, Map, Object, PICKAXE, SHRINE, Station, TILE, Tool, World, dig_size,
-    offered, tends, usable,
+    Drop, Enemy, GAME_OVER_LEAD, Object, PICKAXE, TILE, Tool, dig_size, offered, usable,
 };
 use macroquad::prelude::*;
 
-use crate::boon_panel::BoonPanel;
-use crate::clipboard::Clipboard;
+use self::controls::Hands;
+use self::overlays::{draw_death, draw_fps, draw_jobs};
+use self::screens::Screens;
+use crate::Shell;
+use crate::camera;
+use crate::camera::Lens;
 use crate::combat::Combat;
-use crate::craft_panel::Panel;
 use crate::effects::Effects;
 use crate::font::Font;
+use crate::gui::{self, Align, Face, Gui};
 use crate::held::Held;
 use crate::hud::Icons;
+use crate::interact::VAULT;
+use crate::living;
 use crate::machines::Machines;
 use crate::marks::Marks;
 use crate::scenery::Scenery;
 use crate::session::{Session, Shown};
 use crate::sights::Sights;
-use crate::socket_panel::SocketPanel;
-use crate::sprite::Animation;
 use crate::status::Status;
 
-const SCALE: f32 = 4.0;
-const FRAMES_PER_SECOND: f32 = 10.0;
-const IDLE_SPRITE: &str = "sprPlayerIdle";
-const WALK_SPRITE: &str = "sprPlayerWalk";
-const GRASS: Color = Color::from_rgba(72, 140, 80, 255);
-const SHARED_HELP: &str =
-    "P1: WASD+Space  P2: arrows+Enter, , .  Shift: roll  E: use  R: droid  Esc: menu";
-const SINGLE_HELP: &str =
-    "WASD: move  Space/click: tool  Shift: roll  1-0: hotbar  E: use  R: droid  Esc: menu";
-/// Ticks before the world would revive a lone player at which the game is over.
-const GAME_OVER_AT: u16 = 30;
-const GAME_OVER: &str = "GAME OVER";
-const KNOCKED_OUT: &str = "KNOCKED OUT";
-const DEATH_SHADE: Color = Color::from_rgba(40, 0, 0, 150);
-const DEATH_SCALE: f32 = 4.0;
-/// A player who was just hurt is tinted and blinks, this many ticks at a time.
-const BLINK_TICKS: u16 = 8;
-const HURT_TINT: Color = Color::from_rgba(255, 90, 90, 255);
-const FROZEN_TINT: Color = Color::from_rgba(130, 190, 255, 255);
-/// The keys of the first places of the hotbar.
-const NUMBER_KEYS: [KeyCode; 10] = [
-    KeyCode::Key1,
-    KeyCode::Key2,
-    KeyCode::Key3,
-    KeyCode::Key4,
-    KeyCode::Key5,
-    KeyCode::Key6,
-    KeyCode::Key7,
-    KeyCode::Key8,
-    KeyCode::Key9,
-    KeyCode::Key0,
-];
-const HELP_POSITION: Vec2 = vec2(12.0, 24.0);
-const HELP_FONT_SIZE: f32 = 24.0;
-/// How big what a station is making is shown above it.
-const JOB_ICON_SCALE: f32 = 2.0;
+pub mod screens;
+
+mod controls;
+mod overlays;
+
+/// Seconds from a press on the game over screen until it leaves.
+const GAME_OVER_SKIP: f32 = 0.5;
 /// Frames per second of a working station.
 const WORKING_FRAMES_PER_SECOND: f64 = 8.0;
-/// By player number, so that everybody sees the same colours.
-const TINTS: [Color; 4] = [WHITE, PINK, SKYBLUE, GOLD];
-
-/// Up, left, down, right.
-type Keys = [KeyCode; 4];
-
-const LETTERS: Keys = [KeyCode::W, KeyCode::A, KeyCode::S, KeyCode::D];
-const ARROWS: Keys = [KeyCode::Up, KeyCode::Left, KeyCode::Down, KeyCode::Right];
 
 /// Something drawn over the ground. Lower on screen is nearer the camera.
 enum Standing<'a> {
@@ -92,198 +56,72 @@ pub enum Left {
 }
 
 /// Runs until the player leaves, then saves.
-pub async fn run(
-    assets: &mut Assets,
-    clipboard: &mut Clipboard,
-    mut session: Session,
-) -> Result<Left> {
-    let idle = Animation::load(assets, IDLE_SPRITE)?;
-    let walk = Animation::load(assets, WALK_SPRITE)?;
-    let scenery = Scenery::load(assets, session.world().map(), session.world().prototypes())?;
+pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -> Result<Left> {
+    let mut scenery = Scenery::load(assets, session.world().map(), session.world().prototypes())?;
     let status = Status::load(assets)?;
     let marks = Marks::load(assets)?;
     let sights = Sights::load(assets)?;
-    // The socket or statue the first player is choosing an item for.
-    let mut offering: Option<SocketPanel> = None;
     let mut combat = Combat::load(assets)?;
     let mut machines = Machines::load(assets)?;
-    // The shrine whose boons are shown to the first player.
-    let mut boons: Option<BoonPanel> = None;
     let mut icons = Icons::default();
-    // Which way each local player last walked, which is where keys swing.
-    let mut headings = [Vec2::X; 2];
     let mut effects = Effects::new(session.world().map().objects());
     let held = Held::load(assets)?;
-    // What each local player would swing at without the mouse.
-    let mut aims = [Vec2::ZERO; 2];
     let font = Font::load(assets)?;
-    // The furnace or forge whose recipes are open, for the first player.
-    let mut panel: Option<Panel> = None;
-    let mut view = Rect::default();
-    let mut mouse_aims = false;
+    let mut gui = Gui::new(assets)?;
+
+    shell.speak(&mut gui)?;
+
+    let mut screens = Screens::default();
+    let mut lens = Lens {
+        view: Rect::default(),
+        scale: 1.0,
+    };
+    let mut hands = Hands::default();
 
     if let Some(code) = session.code() {
         // The terminal shows it too, if this fails.
-        clipboard.set(code);
+        shell.clipboard.set(code);
     }
 
+    // Seconds until a game over screen that was pressed on leaves.
+    let mut leaving_in: Option<f32> = None;
     let left = loop {
         if is_quit_requested() {
             break Left::Quit;
         }
 
-        if is_key_pressed(KeyCode::Escape) {
-            // Closes the recipes, boons or offerings first.
-            if panel.take().is_none() && boons.take().is_none() && offering.take().is_none() {
-                break Left::ToMenu;
-            }
+        shell.frame();
+
+        if hands.act(&mut session, &mut screens) {
+            break Left::ToMenu;
         }
 
-        if (is_key_pressed(KeyCode::E) || is_mouse_button_pressed(MouseButton::Right))
-            && panel.take().is_none()
-            && boons.take().is_none()
-            && offering.take().is_none()
-            && let Some(object) = session.aimed_at(0, aims[0])
-        {
-            let id = object.id;
+        hands.watch_mouse();
 
-            if let Some(job) = &object.job {
-                panel = Station::of(&object.name)
-                    .map(|kind| Panel::open(id, kind, &job.last, session.world()));
-            } else if session.world().takes_offering(object) {
-                offering = Some(SocketPanel::new(id));
-            } else if usable(object) {
-                if object.name == SHRINE && object.upkeep.cooldown == 0 {
-                    boons = Some(BoonPanel::new(id));
-                }
-
-                session.use_object(0, id);
-            }
-        }
-
-        if is_key_pressed(KeyCode::R) {
-            let structure = panel.as_ref().map(|open| open.station).or_else(|| {
-                session
-                    .aimed_at(0, aims[0])
-                    .filter(|object| tends(object))
-                    .map(|object| object.id)
-            });
-
-            if let Some(structure) = structure {
-                session.toggle_droid(0, structure);
-            }
-        }
-
-        let shared = session.local_players() > 1;
-
-        if panel.is_none() && boons.is_none() && offering.is_none() {
-            hotbar_input(&mut session);
-
-            let rolls: &[&[KeyCode]] = if shared {
-                &[&[KeyCode::LeftShift], &[KeyCode::RightShift]]
-            } else {
-                &[&[KeyCode::LeftShift, KeyCode::RightShift]]
-            };
-
-            for (index, keys) in rolls.iter().enumerate() {
-                if keys.iter().any(|&key| is_key_pressed(key)) {
-                    session.roll(index);
-                }
-            }
-        }
-
-        // The mouse aims once it is moved or pressed; until then keys aim ahead.
-        if mouse_delta_position() != Vec2::ZERO || is_mouse_button_down(MouseButton::Left) {
-            mouse_aims = true;
-        }
-
-        if input(&[LETTERS, ARROWS]) != Vec2::ZERO && !is_mouse_button_down(MouseButton::Left) {
-            mouse_aims = false;
-        }
-
-        let mouse = mouse_aims.then(|| Vec2::from(mouse_position()) / SCALE + view.point());
-        let controls: &[(&[Keys], KeyCode)] = if shared {
-            &[(&[LETTERS], KeyCode::Space), (&[ARROWS], KeyCode::Enter)]
-        } else {
-            &[(&[LETTERS, ARROWS], KeyCode::Space)]
-        };
+        let mouse = (hands.mouse_aims && !screens.pointing()).then(|| lens.in_world(gui::mouse()));
         let shown = session.players();
-        let commands: Vec<Command> = controls
-            .iter()
-            .zip(&mut headings)
-            .enumerate()
-            .map(|(index, (&(keys, button), heading))| {
-                let direction = input(keys);
-
-                if direction != Vec2::ZERO {
-                    *heading = direction.normalize();
-                }
-
-                let ahead = shown
-                    .iter()
-                    .filter(|player| player.local)
-                    .nth(index)
-                    .map(|player| player.position + *heading * TILE);
-
-                if let Some(ahead) = ahead {
-                    aims[index] = ahead;
-                }
-
-                // The mouse belongs to the first player.
-                if let Some(mouse) = mouse.filter(|_| index == 0) {
-                    aims[index] = mouse;
-                }
-
-                let held =
-                    is_key_down(button) || (index == 0 && is_mouse_button_down(MouseButton::Left));
-
-                Command {
-                    direction,
-                    swing: held.then_some(aims[index]),
-                    pointer: mouse.filter(|_| index == 0),
-                }
-            })
-            .collect();
-
-        // While the recipes are open the first player stands still.
-        let mut commands = commands;
-
-        if let Some(open) = &mut panel {
-            if let Some(order) = open.input(session.world()) {
-                session.order(0, order.station, order.item, order.amount);
-            }
-
-            if let Some(first) = commands.first_mut() {
-                *first = Command::default();
-            }
-        }
+        let commands = hands.commands(&session, &screens, &shown, mouse);
 
         // Standing still only while there is something to choose from.
-        if let Some(open) = &mut boons
+        if let Some(open) = &mut screens.boons
             && open.offer(session.world()).is_some()
+            && let Some(boon) = open.input(session.world())
         {
-            if let Some(boon) = open.input(session.world()) {
-                session.choose_boon(0, open.shrine, boon);
-                boons = None;
-            }
-
-            if let Some(first) = commands.first_mut() {
-                *first = Command::default();
-            }
+            session.choose_boon(0, open.shrine, boon);
+            screens.boons = None;
         }
 
-        if let Some(open) = &mut offering {
-            if let Some(item) = open.input(session.world()) {
-                session.offer(0, open.socket, item);
-                offering = None;
-            }
-
-            if let Some(first) = commands.first_mut() {
-                *first = Command::default();
-            }
+        if let Some(open) = &mut screens.offering
+            && let Some(item) = open.input(session.world())
+        {
+            session.offer(0, open.socket, item);
+            screens.offering = None;
         }
 
-        session.update(get_frame_time(), &commands, assets);
+        let elapsed = get_frame_time();
+
+        session.set_menu_open(screens.pointing());
+        session.update(elapsed, &commands, gui.assets);
 
         let now = get_time();
 
@@ -296,8 +134,16 @@ pub async fn run(
 
         let fall = session.fall();
 
+        if fall.is_none() {
+            leaving_in = None;
+        } else if leaving_in.is_some() || overlays::skipped() {
+            let left = leaving_in.get_or_insert(GAME_OVER_SKIP);
+
+            *left -= elapsed;
+        }
+
         if let Some(fall) = fall
-            && fall.left <= GAME_OVER_AT
+            && (fall.left <= GAME_OVER_LEAD || leaving_in.is_some_and(|left| left <= 0.0))
         {
             break if fall.in_dungeon {
                 Left::Reload
@@ -309,19 +155,22 @@ pub async fn run(
         let world = session.world();
         let map = world.map();
         let players = session.players();
-
-        view = camera(&players, map);
+        let (view, scale) = (camera::view(&players, map), camera::SCALE);
 
         // Only what is drawn shakes; aiming goes by the steady view.
-        let steady = view;
+        lens = Lens { view, scale };
 
-        view.x += effects.quake(now).x;
-        view.y += effects.quake(now).y;
+        let mut view = view;
 
-        clear_background(GRASS);
-        scenery.draw_ground(map, view, SCALE);
+        if shell.settings.flag(option::SHAKE) {
+            view.x += effects.quake(now).x;
+            view.y += effects.quake(now).y;
+        }
 
-        let mut standing: Vec<(f32, Standing<'_>)> = map
+        scenery.rainbows_forever = shell.settings.secrets.on(Secret::RainbowsForever);
+        scenery.draw_ground(map, view, scale);
+
+        let standing: Vec<(f32, Standing<'_>)> = map
             .objects()
             .iter()
             .filter(|object| scenery.visible(object, view))
@@ -346,12 +195,18 @@ pub async fn run(
             )
             .collect();
 
-        standing.sort_by(|a, b| a.0.total_cmp(&b.0));
-
         for (_, thing) in standing {
             match thing {
                 Standing::Object(object) => {
-                    let shift = effects.shake(object.id, now);
+                    let mut shift = effects.shake(object.id, now);
+
+                    if shell.settings.flag(option::FLOATING) && floats(object) {
+                        // `Wave(0, 2, 1.5, x / 128)`.
+                        let phase = f64::from(object.position.x / 128.0);
+                        let turn = (now / 1.5 + phase).fract() * std::f64::consts::TAU;
+
+                        shift.y += 1.0 + turn.sin() as f32;
+                    }
 
                     let working = object.job.as_ref().filter(|job| job.remaining > 0);
                     let frame = working
@@ -364,85 +219,85 @@ pub async fn run(
                             let mut lit = object.clone();
 
                             lit.frame = frame;
-                            scenery.draw_object(&lit, shift, view, SCALE);
+                            scenery.draw_object(&lit, shift, view, scale);
                         }
                         None => {
                             let turned = scenery.animation(object).is_some_and(|animation| {
-                                Machines::draw(object, animation, shift, view, SCALE)
+                                Machines::draw(object, animation, shift, view, scale)
                             });
 
                             if !turned {
-                                scenery.draw_object(object, shift, view, SCALE);
+                                scenery.draw_object(object, shift, view, scale);
                             }
                         }
                     }
 
-                    sights.draw_over(object, view, SCALE, now);
-                    machines.draw_over(object, view, SCALE, now);
+                    sights.draw_over(object, view, scale, now);
+                    machines.draw_over(object, view, scale, now);
                 }
                 Standing::Drop(drop) => {
                     let lifted = drop.position - vec2(0.0, effects.hop(drop.id, now));
 
-                    icons.draw(assets, &drop.item, lifted - view.point(), SCALE);
+                    icons.draw(gui.assets, &drop.item, lifted - view.point(), scale);
                 }
-                Standing::Enemy(enemy) => combat.draw_enemy(enemy, view, SCALE),
+                Standing::Enemy(enemy) => {
+                    combat.draw_enemy(enemy, view, scale, scenery.rainbows_forever)
+                }
                 Standing::Player(player) => {
-                    let animation = if player.walking { &walk } else { &idle };
-
-                    animation.draw(
-                        (get_time() as f32 * FRAMES_PER_SECOND) as usize,
-                        player.position - view.point(),
-                        SCALE,
-                        player.facing_left,
-                        tint(player),
-                    );
                     Combat::draw_over_player(
                         player.position,
-                        (player.hp, session.world().vitals().max_hp),
+                        (player.hp, world.vitals().max_hp),
                         player.draw,
                         view,
-                        SCALE,
+                        scale,
                     );
 
-                    let tool = session
-                        .world()
+                    let tool = world
                         .held_item(player.position, player.selected)
-                        .or_else(|| session.world().worn(PICKAXE));
+                        .or_else(|| world.worn(PICKAXE));
 
-                    if let Some(tool) = tool.and_then(|item| icons.get(assets, item)) {
+                    if let Some(tool) = tool.and_then(|item| icons.get(gui.assets, item)) {
                         Held::draw_swing(
                             tool,
                             player.position,
-                            (player.swing_left, session.world().swing_seconds()),
+                            (player.swing_left, world.swing_seconds()),
                             player.swing_angle,
                             view,
-                            SCALE,
+                            scale,
                         );
                     }
                 }
             }
         }
 
-        combat.draw_scene(world.scene(), view, SCALE);
-        effects.draw(&scenery, view, SCALE, now);
-        machines.draw_darkness(world, view, SCALE, get_frame_time());
-        Sights::draw_night(world, map, view, SCALE, now);
-        marks.draw(map, world.droids(), &font, view, SCALE);
+        combat.draw_scene(world.scene(), view, scale);
+        living::draw();
+        effects.draw(&scenery, view, scale, now);
+        machines.draw_darkness(world, view, scale, elapsed);
 
-        for (index, &aim) in aims.iter().enumerate().take(session.local_players()) {
-            match session
-                .world()
-                .tool_for(session.position(index), session.selected(index))
-            {
+        marks.draw(map, world.droids(), &font, view, scale);
+
+        let places: Vec<Vec2> = players
+            .iter()
+            .filter(|player| player.local)
+            .map(|player| player.position)
+            .collect();
+
+        for (index, (&aim, &at)) in hands.aims.iter().zip(&places).enumerate() {
+            if screens.busy(index) {
+                continue;
+            }
+
+            match world.tool_for(at, session.selected(index)) {
                 Tool::Shovel(tier) => {
-                    held.draw_dig_cursor(aim, dig_size(tier), view, SCALE);
+                    held.draw_dig_cursor(aim, dig_size(tier), view, scale);
                 }
                 tool => {
                     if let Some(object) = session
                         .aimed_at(index, aim)
                         .filter(|object| tool == Tool::Pickaxe || opens(object))
                     {
-                        held.draw_cursor(object, view, SCALE);
+                        held.draw_cursor(object, view, scale);
                     }
                 }
             }
@@ -453,86 +308,82 @@ pub async fn run(
             if let Some(item) = offered(object) {
                 let on_top = vec2(object.position.x, object.position.y - TILE);
 
-                icons.draw(assets, item, on_top - view.point(), SCALE);
+                icons.draw(gui.assets, item, on_top - view.point(), scale);
             }
         }
 
-        // What each station is making, and how many are left.
-        for object in map.objects() {
-            let Some(job) = object.job.as_ref().filter(|job| job.remaining > 0) else {
-                continue;
-            };
-            let area = object.area();
-            let above = vec2((area.min.x + area.max.x) * 0.5, area.min.y - TILE * 0.5);
-            let at = (above - view.point()) * SCALE;
+        let shaken = Lens { view, scale };
 
-            icons.draw(assets, &job.item, at / JOB_ICON_SCALE, JOB_ICON_SCALE);
-            font.draw(
-                &job.remaining.to_string(),
-                at + vec2(TILE, TILE),
-                2.0,
-                WHITE,
-            );
-        }
+        draw_jobs(&mut gui, &shell.strings, map, shaken);
 
-        let bottom = icons.draw_inventory(assets, world.inventory());
-
-        icons.draw_hotbar(
-            assets,
-            world,
-            (session.position(0), session.selected(0)),
-            bottom,
-        );
+        let bottom = icons.draw_inventory(gui.assets, world.inventory());
 
         let mut vitals = *world.vitals();
         let own = players.iter().find(|player| player.local);
+
+        if let Some(own) = own {
+            icons.draw_hotbar(
+                gui.assets,
+                world,
+                (own.position, session.selected(0)),
+                bottom,
+            );
+        }
 
         if let Some(own) = own {
             vitals.hp = own.hp;
         }
 
         status.draw(&vitals, &font);
-        machines.draw_card(&font);
 
         if own.is_some_and(|own| own.dead > 0) {
-            let screen = vec2(screen_width(), screen_height());
-            let words = if fall.is_some() {
-                GAME_OVER
-            } else {
-                KNOCKED_OUT
-            };
-
-            draw_rectangle(0.0, 0.0, screen.x, screen.y, DEATH_SHADE);
-            font.draw(words, screen * 0.5, DEATH_SCALE, WHITE);
+            draw_death(&mut gui, &shell.strings, world, fall);
         }
 
-        if let Some(open) = &panel {
-            open.draw(world, &font, &mut icons, assets);
+        let left_by_end = false;
+
+        // What the crafting panel asked for, and whose it was.
+        let mut ordered = None;
+
+        if let Some(craft) = &mut screens.craft {
+            ordered = craft.input(world).map(|order| (craft.player, order));
+            craft.draw(world, &font, &mut icons, gui.assets);
         }
 
-        if let Some(open) = &boons {
+        if let Some(open) = &screens.boons {
             open.draw(world, &status, &font);
         }
 
-        if let Some(open) = &offering {
-            open.draw(world, &font, &mut icons, assets);
+        if let Some(open) = &screens.offering {
+            open.draw(world, &font, &mut icons, gui.assets);
         }
 
-        view = steady;
+        if let Some(line) = session.status() {
+            let size = gui::size();
 
-        let help = if shared { SHARED_HELP } else { SINGLE_HELP };
-        let line = match session.status() {
-            Some(status) => format!("{help}    {status}"),
-            None => help.to_owned(),
-        };
+            gui.text(
+                Face::Menu,
+                &line.to_lowercase(),
+                vec2(size.x - 16.0, 80.0),
+                1.0,
+                Align::Right,
+                WHITE,
+            );
+        }
 
-        draw_text(
-            &line,
-            HELP_POSITION.x,
-            HELP_POSITION.y,
-            HELP_FONT_SIZE,
-            WHITE,
-        );
+        if shell.settings.flag(option::FPS) {
+            draw_fps(&mut gui);
+        }
+
+        if left_by_end {
+            break Left::ToMenu;
+        }
+
+        if let Some((by, order)) = ordered {
+            session.order(by, order.station, order.item, Some(order.amount));
+            // The menu closes with an order, as the original's does.
+            screens.craft = None;
+        }
 
         next_frame().await;
     };
@@ -547,99 +398,12 @@ pub async fn run(
     Ok(left)
 }
 
-/// By number, unless something happens to the player.
-fn tint(player: &Shown) -> Color {
-    if player.frozen > 0 {
-        FROZEN_TINT
-    } else if player.safe > 0 && (player.safe / BLINK_TICKS) % 2 == 1 {
-        HURT_TINT
-    } else {
-        TINTS[player.number as usize % TINTS.len()]
-    }
-}
-
 /// Whether E does something with it.
 fn opens(object: &Object) -> bool {
-    object.job.is_some() || usable(object)
+    object.job.is_some() || usable(object) || [VAULT].contains(&object.name.as_str())
 }
 
-/// Number keys and the wheel for the first player, comma and period for the second.
-fn hotbar_input(session: &mut Session) {
-    let at = session.position(0);
-    let places = |world: &World| world.hotbar(at).count();
-
-    if let Some(slot) = (0..)
-        .zip(NUMBER_KEYS)
-        .find_map(|(slot, key)| is_key_pressed(key).then_some(slot))
-    {
-        session.select(0, slot);
-    }
-
-    let wheel = mouse_wheel().1;
-    let steps = [
-        (wheel < 0.0, wheel > 0.0),
-        (
-            is_key_pressed(KeyCode::Period),
-            is_key_pressed(KeyCode::Comma),
-        ),
-    ];
-
-    for (index, (on, back)) in steps.into_iter().enumerate().take(session.local_players()) {
-        if !on && !back {
-            continue;
-        }
-
-        let count = places(session.world()).min(usize::from(u8::MAX) + 1);
-
-        if count > 0 {
-            let now = usize::from(session.selected(index)).min(count - 1);
-            let next = if on { now + 1 } else { now + count - 1 } % count;
-
-            session.select(index, next as u8);
-        }
-    }
-}
-
-/// The direction held on any of `keysets`.
-fn input(keysets: &[Keys]) -> Vec2 {
-    let held = |direction: usize| {
-        let down = keysets.iter().any(|keys| is_key_down(keys[direction]));
-
-        f32::from(u8::from(down))
-    };
-    let [up, left, down, right] = std::array::from_fn(held);
-
-    vec2(right - left, down - up)
-}
-
-/// The part of the world on screen: centred between this machine's players while they
-/// are in the same place, else on the first, and inside that place.
-fn camera(players: &[Shown], map: &Map) -> Rect {
-    let size = vec2(screen_width(), screen_height()) / SCALE;
-    let mut local = players.iter().filter(|player| player.local);
-    let first = local.next().map_or(Vec2::ZERO, |player| player.position);
-    let region = map.region(first);
-    let together: Vec<Vec2> = std::iter::once(first)
-        .chain(local.map(|player| player.position))
-        .filter(|&position| region.contains(position))
-        .collect();
-    let middle = together.iter().sum::<Vec2>() / together.len() as f32;
-    // A place smaller than the window is centred.
-    let room = region.max - region.min - size;
-    let corner = vec2(
-        if room.x > 0.0 {
-            (middle.x - size.x * 0.5).clamp(region.min.x, region.min.x + room.x)
-        } else {
-            region.min.x + room.x * 0.5
-        },
-        if room.y > 0.0 {
-            (middle.y - size.y * 0.5).clamp(region.min.y, region.min.y + room.y)
-        } else {
-            region.min.y + room.y * 0.5
-        },
-    );
-    // Whole screen pixels, so that tiles never drift apart.
-    let corner = (corner * SCALE).round() / SCALE;
-
-    Rect::new(corner.x, corner.y, size.x, size.y)
+/// `v431`: what bobs where it stands.
+fn floats(object: &Object) -> bool {
+    ["objFishTrap", "objFloatingSkull", "objRainbow"].contains(&object.name.as_str())
 }

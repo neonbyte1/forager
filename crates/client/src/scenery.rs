@@ -9,6 +9,66 @@ use macroquad::prelude::*;
 
 use crate::sprite::{Animation, texture};
 
+/// Looks that things take on only while the game runs: fences and gates of each
+/// material, and nuclear machines.
+const LATER: [&str; 40] = [
+    "sprBeetDownIdle",
+    "sprGiraffeDownIdle",
+    "sprChickenDownIdle",
+    "sprCatDownIdle",
+    "sprDogDownIdle",
+    "sprStoneFence",
+    "sprStoneGate",
+    "sprSteelFence",
+    "sprSteelGate",
+    "sprSlimeFence",
+    "sprSlimeGate",
+    "sprRoyalFence",
+    "sprRoyalGate",
+    "sprPlasticFence",
+    "sprPlasticGate",
+    "sprIronFence",
+    "sprIronGate",
+    "sprGlassFence",
+    "sprGlassGate",
+    "sprElectronicFence",
+    "sprElectronicGate",
+    "sprCosmicFence",
+    "sprCosmicGate",
+    "sprBrickFence",
+    "sprBrickGate",
+    "sprVoidFence",
+    "sprVoidGate",
+    "sprFoxmageDab",
+    "sprHopFrogDance",
+    "sprNuclearFurnace",
+    "sprNuclearForge",
+    "sprNuclearSewingStation",
+    "sprNuclearMiningRod",
+    "sprNuclearOffshoreDrill",
+    "sprNuclearFlowerPress",
+    "sprNuclearFactory",
+    "sprNuclearPowerPlant",
+    "sprBallista",
+    "sprNuclearCarpentry",
+    "sprNuclearMasonry",
+];
+const ENTRANCES: [&str; 7] = [
+    "objMuseum",
+    "objDruidTree",
+    "objSpaceTower",
+    "objAncientTombEntrance",
+    "objSkullMazeEntrance",
+    "objCrystalCaveEntrance",
+    "objFireTempleEntrance",
+];
+/// What bottled rainbow sways a thing between, and how many seconds a sway takes.
+const RAINBOW_ENDS: [Color; 2] = [
+    Color::from_rgba(252, 69, 73, 255),
+    Color::from_rgba(255, 111, 71, 255),
+];
+const RAINBOW_PERIOD: f64 = 5.0;
+
 const BRIDGE_SPRITE: &str = "sprBridge";
 const WATER_SPRITE: &str = "sprWaterTile";
 /// Without and with water.
@@ -36,6 +96,8 @@ pub struct Scenery {
     dirt: Vec<Animation>,
     /// The tilesets rooms are built from.
     room_tiles: BTreeMap<String, Vec<Texture2D>>,
+    /// `rainbowsForever`: everything but the buildings' entrances shimmers.
+    pub rainbows_forever: bool,
 }
 
 impl Scenery {
@@ -64,12 +126,14 @@ impl Scenery {
         }
 
         let decor = map.rooms().iter().flat_map(|room| &room.decor);
+        let later: Vec<String> = LATER.iter().map(|&name| name.to_owned()).collect();
         let names: BTreeSet<&String> = map
             .objects()
             .iter()
             .chain(spawnable)
             .filter_map(|object| object.sprite.as_ref())
             .chain(decor.map(|(sprite, _)| sprite))
+            .chain(&later)
             .collect();
         let mut sprites = BTreeMap::new();
         let mut colors = BTreeMap::new();
@@ -99,12 +163,13 @@ impl Scenery {
 
         Ok(Self {
             room_tiles,
+            rainbows_forever: false,
             tilesets,
-            sprites,
-            colors,
             water,
             bridge,
             dirt,
+            sprites,
+            colors,
         })
     }
 
@@ -271,7 +336,7 @@ impl Scenery {
             object.position + shift - view.point(),
             scale,
             false,
-            WHITE,
+            tint_of(object, self.rainbows_forever && !entrance(&object.name)),
         );
     }
 
@@ -281,6 +346,40 @@ impl Scenery {
             .as_ref()
             .and_then(|name| self.sprites.get(name))
     }
+}
+
+/// Whether a building's entrance, which `rainbowsForever` spares.
+fn entrance(name: &str) -> bool {
+    ENTRANCES.contains(&name)
+}
+
+/// The shimmer of bottled rainbow at this moment.
+pub fn rainbow() -> Color {
+    let share = 0.5 + 0.5 * (get_time() / RAINBOW_PERIOD * std::f64::consts::TAU).sin() as f32;
+    let [from, to] = RAINBOW_ENDS;
+    let blend = |from: f32, to: f32| from + (to - from) * share;
+
+    Color::new(
+        blend(from.r, to.r),
+        blend(from.g, to.g),
+        blend(from.b, to.b),
+        1.0,
+    )
+}
+
+/// The colour a thing was dyed, or the shimmer of bottled rainbow.
+fn tint_of(object: &Object, forever: bool) -> Color {
+    let upkeep = object.upkeep;
+
+    if forever || upkeep.rainbow > 0 {
+        return rainbow();
+    }
+
+    upkeep.dye.map_or(WHITE, |dye| {
+        let [red, green, blue, _] = dye.to_le_bytes();
+
+        Color::from_rgba(red, green, blue, u8::MAX)
+    })
 }
 
 /// Of the pixels that are not clear.

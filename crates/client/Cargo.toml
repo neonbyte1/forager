@@ -13,9 +13,13 @@ arboard.workspace = true
 forager-assets.workspace = true
 forager-net.workspace = true
 forager-protocol.workspace = true
+forager-save.workspace = true
 forager-server.workspace = true
 forager-sim.workspace = true
+gilrs.workspace = true
 macroquad.workspace = true
+serde_json.workspace = true
+sys-locale.workspace = true
 
 [lints]
 workspace = true

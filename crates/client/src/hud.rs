@@ -1,5 +1,6 @@
 //! Item pictures, on the ground, in the inventory bar and in the hotbar.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use forager_assets::Assets;
@@ -146,4 +147,27 @@ impl Icons {
             }
         }
     }
+}
+
+thread_local! {
+    /// The option that lets things bounce.
+    static BOUNCING: Cell<bool> = const { Cell::new(true) };
+}
+
+pub fn set_bouncing(bouncing: bool) {
+    BOUNCING.set(bouncing);
+}
+
+/// `ElasticEaseOutShortcut`: overshoots from `from` and settles on `to`, or is
+/// there at once where nothing may bounce.
+pub fn elastic(from: f32, to: f32, ticks: f32, length: f32) -> f32 {
+    let share = (ticks / length).clamp(0.0, 1.0);
+
+    if share >= 1.0 || !BOUNCING.get() {
+        return to;
+    }
+
+    let swing = ((share - 0.075) * std::f32::consts::TAU / 0.3).sin();
+
+    from + (to - from) * (2.0_f32.powf(-10.0 * share) * swing + 1.0)
 }

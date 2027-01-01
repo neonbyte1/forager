@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use forager_protocol::PlayerState;
-use forager_sim::{Vec2, vec2};
+use forager_server::Server;
+use forager_sim::{Map, Vec2, World, vec2};
 
-use super::{SNAP_DISTANCE, apply, corrected, local_spawns};
+use super::{SNAP_DISTANCE, apply, corrected, enter, local_spawns};
 
 const HERE: Vec2 = vec2(100.0, 100.0);
 const NEAR: Vec2 = vec2(110.0, 100.0);
@@ -59,4 +60,20 @@ fn players_who_left_or_make_no_sense_are_not_shown() {
 #[test]
 fn the_player_of_the_save_starts_where_they_were() {
     assert_eq!(local_spawns(HERE)[0], HERE);
+}
+
+#[test]
+fn what_is_in_hand_stays_there_in_another_zone() {
+    let mut prediction = Server::mirror(World::new(Map::open(HERE)));
+    let me = prediction.join(Vec2::ZERO);
+
+    prediction.world_mut().restore_selection(me, 2);
+
+    let me = enter(
+        &mut prediction,
+        me,
+        Server::mirror(World::new(Map::open(HERE))),
+    );
+
+    assert_eq!(prediction.world().player(me).unwrap().selected, 2);
 }

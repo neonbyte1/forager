@@ -8,15 +8,23 @@ use forager_sim::{Beam, BeamKind, Enemy, Pose, Scene, ShotKind, Species, TILE};
 use macroquad::prelude::*;
 
 use crate::effects::Effects;
+use crate::scenery::rainbow;
 use crate::sprite::Animation;
 
 const FRAMES_PER_SECOND: f64 = 10.0;
 const BIG_SKELETON: [&str; 2] = ["sprSkeletonBigIdle", "sprSkeletonBigWalk"];
 const ARROW_SPRITE: &str = "sprSkeletonArrow";
+/// A ballista's arrows, plain and nuclear.
+const SIEGE_SPRITES: [&str; 2] = ["sprBallistaArrow", "sprNuclearBallistaArrow"];
 const ICE_SPRITE: &str = "sprIceBolt";
 const FIRE_SPRITE: &str = "sprFireball";
 const BOMB_SPRITE: &str = "sprBomb";
 const BLAST_SPRITE: &str = "sprExplosion";
+const BEET_SPRITE: &str = "sprDarkBeetProjectile";
+const TOXIN_SPRITE: &str = "sprToxicShard";
+const BONE_SPRITE: &str = "sprSkeletonKingBone";
+/// Radians the skeleton king's bone turns each second.
+const BONE_SPIN: f64 = 12.0;
 /// Ticks an explosion is seen, over which its frames run.
 const BLAST_TICKS: f32 = 30.0;
 const VENOM_SIZE: f32 = 2.0;
@@ -34,6 +42,7 @@ const THUNDER: Color = Color::new(1.0, 0.95, 0.4, 0.9);
 const WATCHER: Color = Color::new(1.0, 0.25, 0.25, 0.9);
 const LIGHTNING: Color = Color::new(0.65, 0.85, 1.0, 0.9);
 const LASER: Color = Color::new(1.0, 0.2, 0.35, 0.8);
+const TOXIC: Color = Color::new(0.6, 1.0, 0.2, 0.9);
 const BEAM_WIDTH: f32 = 2.0;
 /// A bow drawn this long is ready.
 const DRAW_TICKS: f32 = 30.0;
@@ -48,10 +57,15 @@ pub struct Combat {
     looks: BTreeMap<Species, Look>,
     big: Look,
     arrow: Animation,
+    siege: Animation,
+    nuclear_siege: Animation,
     ice: Animation,
     fire: Animation,
     bomb: Animation,
     blast: Animation,
+    beet: Animation,
+    toxin: Animation,
+    bone: Animation,
     /// Where each enemy was last seen, to show where one died.
     seen: BTreeMap<u32, Vec2>,
 }
@@ -76,9 +90,10 @@ const fn moves(species: Species) -> (Option<&'static str>, Option<&'static str>)
 const fn beam_color(kind: BeamKind) -> Color {
     match kind {
         BeamKind::Thunder => THUNDER,
-        BeamKind::Watcher | BeamKind::Toxic => WATCHER,
+        BeamKind::Watcher => WATCHER,
         BeamKind::Lightning => LIGHTNING,
         BeamKind::Laser => LASER,
+        BeamKind::Toxic => TOXIC,
     }
 }
 
@@ -123,10 +138,15 @@ impl Combat {
                 attack: None,
             },
             arrow: load(assets, ARROW_SPRITE)?,
+            siege: load(assets, SIEGE_SPRITES[0])?,
+            nuclear_siege: load(assets, SIEGE_SPRITES[1])?,
             ice: load(assets, ICE_SPRITE)?,
             fire: load(assets, FIRE_SPRITE)?,
             bomb: load(assets, BOMB_SPRITE)?,
             blast: load(assets, BLAST_SPRITE)?,
+            beet: load(assets, BEET_SPRITE)?,
+            toxin: load(assets, TOXIN_SPRITE)?,
+            bone: load(assets, BONE_SPRITE)?,
             seen: BTreeMap::new(),
         })
     }
@@ -144,7 +164,8 @@ impl Combat {
             .extend(enemies.iter().map(|enemy| (enemy.id, enemy.centre())));
     }
 
-    pub fn draw_enemy(&self, enemy: &Enemy, view: Rect, scale: f32) {
+    /// `rainbows` is the secret that keeps everything alive shimmering.
+    pub fn draw_enemy(&self, enemy: &Enemy, view: Rect, scale: f32, rainbows: bool) {
         let look = if enemy.big {
             &self.big
         } else {
@@ -166,12 +187,20 @@ impl Combat {
             (get_time() * FRAMES_PER_SECOND) as usize
         };
 
+        // What jumps is drawn above where it is.
+        let at = enemy.position - vec2(0.0, enemy.lift) - view.point();
+        let size = enemy.species.scale();
+
         animation.draw(
             frame,
-            enemy.position - view.point(),
-            scale,
+            at / size,
+            scale * size,
             enemy.facing_left,
-            tint(enemy),
+            if rainbows && enemy.flash == 0 {
+                rainbow()
+            } else {
+                tint(enemy)
+            },
         );
 
         if enemy.health < enemy.max_health {
@@ -187,7 +216,7 @@ impl Combat {
         }
     }
 
-    /// Bombs and allies, which stand on the ground, then what flies and shines.
+    /// Bombs, which lie on the ground, then what flies and shines.
     pub fn draw_scene(&self, scene: &Scene, view: Rect, scale: f32) {
         for bomb in &scene.bombs {
             // Blinks faster towards the end.
@@ -206,15 +235,20 @@ impl Combat {
             let at = shot.position - view.point();
             let angle = shot.velocity.y.atan2(shot.velocity.x);
             let sprite = match shot.kind {
-                ShotKind::Arrow
-                | ShotKind::BoneArrow
-                | ShotKind::Beet
-                | ShotKind::Toxin
-                | ShotKind::Boomerang
-                | ShotKind::Siege
-                | ShotKind::NuclearSiege => &self.arrow,
+                ShotKind::Arrow | ShotKind::BoneArrow => &self.arrow,
+                ShotKind::Siege => &self.siege,
+                ShotKind::NuclearSiege => &self.nuclear_siege,
                 ShotKind::IceBolt => &self.ice,
                 ShotKind::Fireball => &self.fire,
+                ShotKind::Beet => &self.beet,
+                ShotKind::Toxin => &self.toxin,
+                ShotKind::Boomerang => {
+                    let spin = (get_time() * BONE_SPIN) as f32;
+
+                    self.bone.draw_turned(0, at, scale, spin, false);
+
+                    continue;
+                }
                 ShotKind::Venom => {
                     let centre = at * scale;
 

@@ -6,12 +6,11 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 use forager_assets::Assets;
 use forager_sim::{
-    DOOR, EMITTER, FAIRY, FIRE_BRAZIER, FROZEN_SMALL, ICE, KEY, LANTERN, MIRROR, Object, Species,
-    Tint, VINE, World, ZONE, is_boss_zone,
+    DOOR, EMITTER, FAIRY, FIRE_BRAZIER, FROZEN_SMALL, ICE, KEY, LANTERN, MIRROR, Object, Tint,
+    VINE, World, ZONE,
 };
 use macroquad::prelude::*;
 
-use crate::font::Font;
 use crate::sprite::Animation;
 
 const ICE_DOOR: &str = "sprCrystalCaveDoor";
@@ -28,22 +27,6 @@ const FAIRY_FRAMES: u64 = 2;
 const LIFTING: f32 = 0.08;
 const TICKS_PER_SECOND: f32 = 60.0;
 const DARKNESS: Color = BLACK;
-/// How long a boss is announced, and how big.
-const CARD_SECONDS: f64 = 3.0;
-const CARD_SCALE: f32 = 4.0;
-/// Where down the screen the card stands.
-const CARD_HEIGHT: f32 = 0.3;
-
-/// The names the game gives the bosses of dungeons.
-const fn title(species: Species) -> Option<&'static str> {
-    match species {
-        Species::ThunderBoss => Some("THUNDER ELEMENTAL"),
-        Species::WizrobBoss => Some("ICE WIZARD"),
-        Species::DemonBoss => Some("GREAT DEMON"),
-        _ => None,
-    }
-}
-
 /// The faintest the ice gets before it is gone.
 const THIN_ICE: f32 = 0.2;
 const FLAME_COLORS: [Color; 2] = [ORANGE, YELLOW];
@@ -66,8 +49,6 @@ pub struct Machines {
     chest_ice: Animation,
     /// How dark each part of a dungeon still is.
     dark: BTreeMap<u32, f32>,
-    /// The boss being announced, and until when.
-    card: Option<(&'static str, f64)>,
 }
 
 impl Machines {
@@ -76,7 +57,6 @@ impl Machines {
             door_ice: Animation::load(assets, DOOR_ICE_SPRITE)?,
             chest_ice: Animation::load(assets, CHEST_ICE_SPRITE)?,
             dark: BTreeMap::new(),
-            card: None,
         })
     }
 
@@ -167,15 +147,6 @@ impl Machines {
                     continue;
                 };
 
-                if *alpha >= 1.0 && world.instance_of(zone.id).is_some_and(is_boss_zone) {
-                    self.card = world
-                        .enemies()
-                        .iter()
-                        .filter(|enemy| zone.area().contains(enemy.position))
-                        .find_map(|enemy| title(enemy.species))
-                        .map(|name| (name, get_time() + CARD_SECONDS));
-                }
-
                 *alpha -= LIFTING * elapsed * TICKS_PER_SECOND;
 
                 *alpha
@@ -196,20 +167,6 @@ impl Machines {
                     },
                 );
             }
-        }
-    }
-}
-
-impl Machines {
-    /// The name of the boss whose room was just entered.
-    pub fn draw_card(&self, font: &Font) {
-        if let Some((name, until)) = self.card
-            && get_time() < until
-        {
-            let at = vec2(screen_width() * 0.5, screen_height() * CARD_HEIGHT);
-            let width = font.width(name, CARD_SCALE);
-
-            font.draw(name, at - vec2(width * 0.5, 0.0), CARD_SCALE, WHITE);
         }
     }
 }
