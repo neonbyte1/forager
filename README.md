@@ -21,9 +21,20 @@ menu is saved below your system's data folder, in `forager-rs/saves`; the origin
 are only read. Join codes are copied and pasted through the clipboard.
 
 The `play` flags skip the menu. `--host` prints a join code; the guest needs the same `data.win` and receives the host's
-world. Swing the pickaxe with Space or the left mouse button. E or a right click uses what is
-selected: a furnace or forge, a building, an exit, a dig spot or a puzzle switch. It works across the internet through iroh's public relays; add `--lan` on both
+world. It works across the internet through iroh's public relays; add `--lan` on both
 sides to stay on the local network.
+
+| Action | Keys |
+| --- | --- |
+| Move | WASD or arrows |
+| Use the item in hand (tool, weapon, food, potion, scroll) | Space or left mouse button |
+| Pick from the hotbar | 1–0 or mouse wheel |
+| Use what is selected (station, building, chest, switch) | E or right click |
+| Roll | Shift |
+| Put a droid into the selected structure, or take it out | R |
+
+With two players on one machine, the first uses WASD, Space and left Shift, the second the
+arrows, Enter, right Shift, and `,` and `.` for the hotbar.
 
 Nothing is saved without `--save-to`. It writes into its own folder, every minute and on
 quit, keeps five backups there, and continues from it on the next run. `--slot` is only
