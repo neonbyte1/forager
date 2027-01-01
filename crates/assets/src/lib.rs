@@ -2,9 +2,11 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub use image::RgbaImage;
+
+mod credits;
 
 use anyhow::{Context, Result, ensure};
 use image::imageops;
@@ -35,6 +37,8 @@ pub struct ObjectInfo<'a> {
     pub visible: bool,
 }
 
+/// The original's program, which some of its words are part of.
+const PROGRAM: &str = "Forager.exe";
 /// The sprite names an item's icon may have, best first, ignoring case. `Item` marks
 /// the icon where the plain name is something else; seeds and floors are named the
 /// other way round.
@@ -162,6 +166,8 @@ pub struct Glyph {
 
 pub struct Assets {
     data: GMData,
+    /// Where `data.win` lies, with the other files of the game.
+    folder: PathBuf,
     /// Decoded atlas pages, keyed by page index. Pages are large, so decode each once.
     pages: HashMap<i32, RgbaImage>,
 }
@@ -176,8 +182,69 @@ impl Assets {
 
         Ok(Self {
             data,
+            folder: path.parent().map(Path::to_path_buf).unwrap_or_default(),
             pages: HashMap::new(),
         })
+    }
+
+    /// The text of a file that comes with `data.win`, by its path from there.
+    pub fn companion(&self, name: &str) -> Result<String> {
+        let path = self.folder.join(name);
+
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
+    }
+
+    /// The supporters the original's credits name, out of the program beside
+    /// `data.win`; `None` without it.
+    pub fn supporters(&self) -> Option<Vec<String>> {
+        let program = std::fs::read(self.folder.join(PROGRAM)).ok()?;
+
+        credits::supporters(&program)
+    }
+
+    /// The 108 names of droid skins in their order, which the program holds among
+    /// its literals; `None` without it. Four of them it shares with other lists,
+    /// so they do not lie among the rest.
+    pub fn droid_names(&self) -> Option<Vec<String>> {
+        const RUN: (usize, u64, usize) = (5, 0x8563_2f27_4106_b5fa, 104);
+        const SHARED: [(usize, usize, u64); 4] = [
+            (79, 13, 0x7016_9d8b_c47f_d99b),
+            (95, 5, 0xaaa0_ccf2_6d59_dd14),
+            (100, 3, 0xe70b_bc19_0530_da6f),
+            (106, 6, 0x4e42_8c31_5c3b_1410),
+        ];
+
+        let program = std::fs::read(self.folder.join(PROGRAM)).ok()?;
+        let mut names = credits::run_of(&program, RUN.0, RUN.1, RUN.2)?;
+
+        for (place, length, hash) in SHARED {
+            names.insert(place, credits::text_of(&program, length, hash)?);
+        }
+
+        Some(names)
+    }
+
+    /// What the HopFrog logo says beside the frog, which only the program holds.
+    pub fn logo_greeting(&self) -> Option<String> {
+        self.program_text(68, 0x2d33_9644_f963_9fd2)
+    }
+
+    /// The literal of the program with this length and FNV-1a hash.
+    fn program_text(&self, length: usize, hash: u64) -> Option<String> {
+        let program = std::fs::read(self.folder.join(PROGRAM)).ok()?;
+
+        credits::text_of(&program, length, hash)
+    }
+
+    /// The name of the sprite with this number.
+    pub fn sprite_at(&self, number: usize) -> Option<&str> {
+        let sprite = self.data.sprites.elems.get(number)?.as_ref()?;
+
+        self.data
+            .strings
+            .by_ref(sprite.name)
+            .ok()
+            .map(String::as_str)
     }
 
     pub fn sprite_names(&self) -> impl Iterator<Item = (&str, &Sprite)> {
