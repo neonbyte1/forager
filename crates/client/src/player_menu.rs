@@ -11,6 +11,7 @@ use crate::input::{self, action};
 use crate::lui;
 use crate::strings::Strings;
 
+mod gear;
 mod items;
 
 const WINDOW_SPRITE: &str = "sprMenuTabWindow";
@@ -28,6 +29,7 @@ const NOT_CHOSEN: Color = Color::from_rgba(128, 128, 128, 128);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
+    Gear,
     Items,
 }
 
@@ -35,6 +37,7 @@ impl Tab {
     /// The picture of the tab and its name's key.
     const fn look(self) -> (usize, &'static str) {
         match self {
+            Self::Gear => (0, "uiGear"),
             Self::Items => (1, "uiItems"),
         }
     }
@@ -50,6 +53,8 @@ pub enum Order {
         amount: Option<u32>,
     },
     CancelCraft(u32),
+    SkillGrid,
+    Feats,
     Close,
 }
 
@@ -62,7 +67,7 @@ fn layout(indoors: bool) -> Vec<(Tab, f32)> {
     let shift = if indoors { 95.0 } else { 45.0 };
 
     (0..)
-        .zip([Tab::Items])
+        .zip([Tab::Gear, Tab::Items])
         .map(|(slot, tab)| (tab, place(slot as f32) + shift))
         .collect()
 }
@@ -75,6 +80,7 @@ pub struct PlayerMenu {
     age: f32,
     alpha: f32,
     dim: f32,
+    gear: gear::Gear,
     pub items: items::Items,
 }
 
@@ -87,6 +93,7 @@ impl PlayerMenu {
             age: 0.0,
             alpha: 0.0,
             dim: 0.0,
+            gear: gear::Gear::default(),
             items: items::Items::default(),
         }
     }
@@ -94,6 +101,7 @@ impl PlayerMenu {
     /// Esc: closes what is open in front, else the menu. `true` if nothing is left.
     pub fn back(&mut self) -> bool {
         !match self.tab {
+            Tab::Gear => self.gear.back(),
             Tab::Items => self.items.back(),
         }
     }
@@ -138,6 +146,7 @@ impl PlayerMenu {
         self.tabs(gui, strings, &tabs);
 
         match self.tab {
+            Tab::Gear => self.gear.frame(gui, strings, world, self.alpha, orders),
             Tab::Items => self.items.frame(gui, strings, world, elapsed, orders),
         }
     }
@@ -224,6 +233,7 @@ impl PlayerMenu {
         if tab != self.tab {
             self.tab = tab;
             self.items = items::Items::default();
+            self.gear = gear::Gear::default();
         }
     }
 }

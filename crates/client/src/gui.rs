@@ -387,6 +387,19 @@ impl<'a> Gui<'a> {
         }
     }
 
+    pub fn circle(&self, at: Vec2, radius: f32, color: Color) {
+        let centre = at * unit();
+
+        draw_poly(
+            centre.x,
+            centre.y,
+            CIRCLE_SIDES,
+            radius * unit(),
+            0.0,
+            color,
+        );
+    }
+
     /// `draw_text_transformed` with a sprite font; lines are split at `\n`.
     pub fn text(&self, face: Face, text: &str, at: Vec2, scale: f32, align: Align, color: Color) {
         self.fonts.draw(face, text, (at, 0.0), scale, align, color);

@@ -506,7 +506,13 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
                     screens.craft = None;
                 }
                 Order::CancelCraft(station) => session.cancel(by, station),
+                Order::SkillGrid => {
+                    screens.menu = None;
+                }
                 Order::Close => screens.menu = None,
+                Order::Feats => {
+                    screens.menu = None;
+                }
             }
         }
 
