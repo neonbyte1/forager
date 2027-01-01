@@ -9,6 +9,7 @@ pub use image::RgbaImage;
 use anyhow::{Context, Result, ensure};
 use image::imageops;
 use libgm::prelude::*;
+use libgm::wad::elem::room::layer::Data;
 use libgm::wad::elem::sprite::Sprite;
 use libgm::wad::elem::texture_page_item::TexturePageItem;
 
@@ -30,6 +31,8 @@ pub struct ObjectInfo<'a> {
     pub mask: Option<&'a str>,
     /// Nearest first.
     pub ancestors: Vec<&'a str>,
+    /// Invisible objects are markers and triggers.
+    pub visible: bool,
 }
 
 /// The sprite names an item's icon may have, best first, ignoring case. `Item` marks
@@ -51,6 +54,35 @@ fn icon_names(item: &str) -> Vec<String> {
     }
 
     names
+}
+
+/// A room of the game, as its editor laid it out.
+pub struct RoomData {
+    pub width: u32,
+    pub height: u32,
+    /// Farthest first.
+    pub layers: Vec<TileData>,
+    pub instances: Vec<Placement>,
+    /// Sprites placed for looks alone.
+    pub decor: Vec<Decoration>,
+}
+
+pub struct Decoration {
+    pub sprite: String,
+    pub position: (f32, f32),
+}
+
+pub struct TileData {
+    pub tileset: String,
+    pub columns: u32,
+    /// Row by row; 0 is empty.
+    pub tiles: Vec<u32>,
+}
+
+pub struct Placement {
+    pub object: String,
+    pub position: (f32, f32),
+    pub scale: (f32, f32),
 }
 
 /// One character of a bitmap font.
@@ -110,6 +142,7 @@ impl Assets {
             sprite: self.sprite_name(object.sprite),
             mask: self.sprite_name(object.texture_mask),
             ancestors,
+            visible: object.visible,
         })
     }
 
@@ -141,6 +174,81 @@ impl Assets {
             .by_ref(sprite.name)
             .ok()
             .map(String::as_str)
+    }
+
+    pub fn room(&self, name: &str) -> Result<RoomData> {
+        /// The bits of a tile that say which one it is; the rest flip it.
+        const INDEX_BITS: u32 = 0x7FFFF;
+
+        let text = |name| self.data.strings.by_ref(name).map(String::as_str);
+        let room = self
+            .data
+            .rooms
+            .elems
+            .iter()
+            .flatten()
+            .find(|room| text(room.name).is_ok_and(|found| found == name))
+            .with_context(|| format!("no room {name}"))?;
+        let placed: HashMap<String, _> = room
+            .game_objects
+            .iter()
+            .map(|object| (format!("{:?}", object.instance_id), object))
+            .collect();
+        let mut layers = Vec::new();
+        let mut instances = Vec::new();
+        let mut decor = Vec::new();
+        let mut ordered: Vec<_> = room.layers.iter().collect();
+
+        ordered.sort_by_key(|layer| std::cmp::Reverse(layer.depth));
+
+        for layer in ordered {
+            match &layer.data {
+                Data::Tiles(tiles) => {
+                    let set = self.data.tilesets.by_ref(tiles.tileset)?;
+
+                    layers.push(TileData {
+                        tileset: text(set.name)?.to_owned(),
+                        columns: tiles.width,
+                        tiles: tiles.tile_data.iter().map(|&t| t & INDEX_BITS).collect(),
+                    });
+                }
+                Data::Instances(list) => {
+                    for id in &list.instances {
+                        // The list holds plain numbers, the placements a wrapped id.
+                        let key = format!("InstanceID({id})");
+                        let Some(object) = placed.get(&key) else {
+                            continue;
+                        };
+                        let definition = self.data.game_objects.by_ref(object.object_definition)?;
+
+                        instances.push(Placement {
+                            object: text(definition.name)?.to_owned(),
+                            position: (object.x as f32, object.y as f32),
+                            scale: (object.scale_x, object.scale_y),
+                        });
+                    }
+                }
+                Data::Assets(assets) => {
+                    for placed in &assets.sprites {
+                        if let Some(sprite) = self.sprite_name(placed.sprite) {
+                            decor.push(Decoration {
+                                sprite: sprite.to_owned(),
+                                position: (placed.x as f32, placed.y as f32),
+                            });
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        Ok(RoomData {
+            decor,
+            width: room.width,
+            height: room.height,
+            layers,
+            instances,
+        })
     }
 
     /// The characters of one of the game's bitmap fonts.
