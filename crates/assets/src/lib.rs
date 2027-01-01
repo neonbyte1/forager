@@ -38,8 +38,50 @@ pub struct ObjectInfo<'a> {
 /// The sprite names an item's icon may have, best first, ignoring case. `Item` marks
 /// the icon where the plain name is something else; seeds and floors are named the
 /// other way round.
+/// Gear whose picture is not named after it.
+const GEAR_SPRITES: [(&str, &str); 33] = [
+    ("basicpickaxe", "sprPickaxe"),
+    ("slimepickaxe", "sprPickaxe2"),
+    ("skullpickaxe", "sprPickaxe3"),
+    ("crystalpickaxe", "sprPickaxe5"),
+    ("demonpickaxe", "sprPickaxe6"),
+    ("basicshovel", "sprShovel"),
+    ("watershovel", "sprShovel2"),
+    ("nomad'sshovel", "sprShovel3"),
+    ("royalshovel", "sprShovel4"),
+    ("roboticshovel", "sprShovel5"),
+    ("goldensword", "sprSword2"),
+    ("skullsword", "sprSword1"),
+    ("crystalsword", "sprSword4"),
+    ("demonsword", "sprSword5"),
+    ("skullbow", "sprBow2"),
+    ("crystalbow", "sprBow3"),
+    ("demonbow", "sprBow4"),
+    ("slimeamulet", "sprAmulet2"),
+    ("skullamulet", "sprAmulet3"),
+    ("crystalamulet", "sprAmulet4"),
+    ("demonamulet", "sprAmulet5"),
+    ("crystalgloves", "sprGloves3"),
+    ("crystalboots", "sprBoots3"),
+    ("basicbackpack", "sprBackpack1"),
+    ("smallbackpack", "sprBackpack2"),
+    ("mediumbackpack", "sprBackpack3"),
+    ("bigbackpack", "sprBackpack4"),
+    ("hugebackpack", "sprBackpack5"),
+    ("tycoonbackpack", "sprBackpack6"),
+    ("basicwallet", "sprWallet1"),
+    ("goldenwallet", "sprWallet3"),
+    ("crystalwallet", "sprWallet5"),
+    ("demonwallet", "sprWallet6"),
+];
+
 fn icon_names(item: &str) -> Vec<String> {
     let name = item.rsplit('.').next().unwrap_or(item);
+
+    if let Some(&(_, sprite)) = GEAR_SPRITES.iter().find(|&&(gear, _)| gear == name) {
+        return vec![sprite.to_owned()];
+    }
+
     let mut names = vec![format!("spr{name}Item"), format!("spr{name}")];
 
     if let Some(plant) = name
@@ -81,8 +123,12 @@ pub struct TileData {
 
 pub struct Placement {
     pub object: String,
+    /// The number the room's editor gave it.
+    pub instance: u32,
     pub position: (f32, f32),
     pub scale: (f32, f32),
+    /// Degrees counterclockwise.
+    pub rotation: f32,
 }
 
 /// One character of a bitmap font.
@@ -223,8 +269,10 @@ impl Assets {
 
                         instances.push(Placement {
                             object: text(definition.name)?.to_owned(),
+                            instance: *id,
                             position: (object.x as f32, object.y as f32),
                             scale: (object.scale_x, object.scale_y),
+                            rotation: object.rotation,
                         });
                     }
                 }
