@@ -44,6 +44,7 @@ pub enum Choice {
     Connect,
     Back,
     Options,
+    Credits,
     Extras,
     Roadmap,
     Community,
@@ -69,6 +70,7 @@ pub enum Action {
     },
     Connect(String),
     Options,
+    Credits,
     Extras,
     Roadmap,
     Community,
@@ -87,11 +89,12 @@ pub enum Step {
 
 /// The main menu's buttons in the order `objMainMenuControl` walks them, with ours
 /// where the original has its modding button.
-pub const MAIN: [Choice; 7] = [
+pub const MAIN: [Choice; 8] = [
     Choice::Play,
     Choice::Extras,
     Choice::Roadmap,
     Choice::Community,
+    Choice::Credits,
     Choice::Options,
     Choice::Exit,
     Choice::Coop,
@@ -256,6 +259,7 @@ impl Menu {
             }
             Choice::Back => return self.back(),
             Choice::Options => return Action::Options,
+            Choice::Credits => return Action::Credits,
             Choice::Extras => return Action::Extras,
             Choice::Roadmap => return Action::Roadmap,
             Choice::Community => return Action::Community,

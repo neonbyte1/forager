@@ -32,6 +32,7 @@ mod camera;
 mod clipboard;
 mod combat;
 mod craft_panel;
+mod credits;
 mod details;
 mod effects;
 mod extras;
@@ -401,6 +402,7 @@ async fn choose(
         match action {
             Action::Stay
             | Action::Options
+            | Action::Credits
             | Action::Extras
             | Action::Roadmap
             | Action::Community => {}

@@ -8,7 +8,8 @@ use macroquad::prelude::*;
 
 use self::pages::{Community, Roadmap};
 use crate::Shell;
-use crate::audio::ui;
+use crate::audio::{music::track, ui};
+use crate::credits::Credits;
 use crate::extras::Extras;
 use crate::font::Font;
 use crate::gui::{self, Align, Face, Gui, faded};
@@ -30,6 +31,7 @@ const BLANK_FRAME: usize = 1;
 const GREEN_BUTTON: &str = "sprMainMenuPlay";
 const YELLOW_BUTTON: &str = "sprMainMenuExtras";
 const RED_BUTTON: &str = "sprMainMenuExit";
+const CREDITS_BUTTON: &str = "sprMainMenuCredits";
 const ROADMAP_BUTTON: &str = "sprMainMenuRoadmap";
 const COMMUNITY_BUTTON: &str = "sprMainMenuCommunity";
 const OPTIONS_BUTTON: &str = "sprMainMenuOptions";
@@ -116,6 +118,7 @@ impl Loading {
 /// What lies over the menu.
 enum Overlay {
     Options(Box<ConfigMenu>),
+    Credits(Credits),
     Extras(Extras),
     Roadmap(Roadmap),
     Community(Community),
@@ -223,6 +226,7 @@ impl MenuView {
             Action::Options => {
                 self.overlay = Some(Overlay::Options(Box::new(ConfigMenu::new(false))));
             }
+            Action::Credits => self.overlay = Some(Overlay::Credits(Credits::default())),
             Action::Extras => self.overlay = Some(Overlay::Extras(Extras::default())),
             Action::Roadmap => self.overlay = Some(Overlay::Roadmap(Roadmap::default())),
             Action::Community => self.overlay = Some(Overlay::Community(Community::default())),
@@ -247,6 +251,15 @@ impl MenuView {
                 options.frame(gui, shell, elapsed) == Outcome::Open,
                 Choice::Options,
             ),
+            Some(Overlay::Credits(credits)) => {
+                let open = credits.frame(gui, shell, elapsed);
+
+                if !open {
+                    shell.audio.music_of(&track::MENU);
+                }
+
+                (open, Choice::Play)
+            }
             Some(Overlay::Extras(extras)) => {
                 let open = extras.frame(gui, shell);
 
@@ -478,6 +491,12 @@ impl MenuView {
                     spot(60.0, 110.0),
                     COMMUNITY_BUTTON,
                     named("uiCommunity"),
+                ),
+                (
+                    Choice::Credits,
+                    spot(60.0, 136.0),
+                    CREDITS_BUTTON,
+                    named("uiCredits"),
                 ),
                 (
                     Choice::Options,

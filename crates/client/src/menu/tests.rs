@@ -1,4 +1,4 @@
-use super::{Action, Choice, Menu, Mode, Screen, Step};
+use super::{Action, Choice, MAIN, Menu, Mode, Screen, Step};
 
 #[test]
 fn hosting_leads_through_coop_to_a_slot() {
@@ -132,6 +132,27 @@ fn a_slot_is_deleted_only_once_confirmed() {
 
     assert_eq!(menu.choose(Choice::Yes), Action::Delete(1));
     assert_eq!(menu.choose(Choice::Yes), Action::Stay);
+}
+
+#[test]
+fn the_main_menu_is_walked_as_the_original_walks_it() {
+    let menu = Menu::default();
+    let from = |choice: Choice, step| {
+        let at = MAIN.iter().position(|&other| other == choice).unwrap();
+
+        MAIN[menu.walk(at, MAIN.len(), step)]
+    };
+
+    assert_eq!(from(Choice::Play, Step::Down), Choice::Extras);
+    assert_eq!(from(Choice::Credits, Step::Down), Choice::Options);
+    assert_eq!(from(Choice::Exit, Step::Down), Choice::Play);
+    assert_eq!(from(Choice::Coop, Step::Down), Choice::Play);
+    assert_eq!(from(Choice::Play, Step::Up), Choice::Coop);
+    assert_eq!(from(Choice::Exit, Step::Right), Choice::Coop);
+    assert_eq!(from(Choice::Coop, Step::Left), Choice::Exit);
+    // Sideways leads nowhere from the column, not even from beside the exit.
+    assert_eq!(from(Choice::Options, Step::Right), Choice::Options);
+    assert_eq!(from(Choice::Play, Step::Left), Choice::Play);
 }
 
 #[test]

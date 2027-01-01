@@ -18,6 +18,7 @@ pub mod track {
     pub const BOSS: u16 = 212;
     pub const MUSEUM: u16 = 213;
     pub const DRUID_TREE: u16 = 214;
+    pub const CREDITS: u16 = 215;
     pub const VOID: u16 = 217;
 }
 

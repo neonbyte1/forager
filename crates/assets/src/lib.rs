@@ -215,6 +215,19 @@ impl Assets {
         self.program_text(12, 0x6ff5_cdb6_a240_3bc5)
     }
 
+    /// What the original's credits show besides its supporters: the captions and
+    /// links of the faces, the jobs with their holders, the thanks and the names of
+    /// the community, in the order of the program; and the headings between them.
+    pub fn credit_texts(&self) -> Option<(Vec<String>, Vec<String>)> {
+        const NAMES: (usize, u64, usize) = (17, 0x09a5_e216_13fe_307f, 125);
+        const HEADINGS: (usize, u64, usize) = (10, 0x1528_ca48_e5ae_ad2b, 12);
+
+        let program = std::fs::read(self.folder.join(PROGRAM)).ok()?;
+        let run = |(length, hash, count)| credits::run_of(&program, length, hash, count);
+
+        Some((run(NAMES)?, run(HEADINGS)?))
+    }
+
     /// The words under the pictures of the extras' story, which only the program
     /// holds.
     pub fn story_captions(&self) -> Option<Vec<String>> {
