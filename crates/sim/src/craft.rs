@@ -20,12 +20,18 @@ pub(crate) const WORK_PERIOD: u32 = 20;
 const ORDER_TICKS: f32 = 15.0;
 /// What a speed skill adds to a station's work per tick.
 const SKILL_SPEED: f32 = 0.25;
+const PLANT_SPEED: f32 = 3.0;
+const MOST_PLANTS: u32 = 4;
 /// What a boosted station adds to its work per tick, and a droid.
 const BOOSTED_WORK: f32 = 8.0;
 const DROID_WORK: f32 = 1.0;
 const CHARGED_WORK: f32 = 4.0;
 /// Ticks a structure stays charged after the beam leaves it.
 const CHARGE_TICKS: u8 = 5;
+const POWER_PLANT: &str = "objPowerPlant";
+/// How far a power plant reaches, and with the logistics skill.
+const PLANT_RADIUS: f32 = 144.0;
+const LOGISTICS_RANGE: f32 = 2.0;
 /// Ticks one fuel cell runs a machine.
 const CELL_TICKS: i32 = 3 * 60 * TICKS_PER_SECOND as i32;
 const OUT_OF_FUEL: i32 = -1;
@@ -508,9 +514,22 @@ impl World {
             timer -= WORK_PERIOD as i32;
         }
 
-        let supplier = None;
+        let mut supplier = None;
 
         if timer <= 0 {
+            let radius = self.plant_radius();
+
+            supplier = Some(object)
+                .filter(|object| object.upkeep.fuel_cells > 0)
+                .or_else(|| {
+                    self.map.objects().iter().find(|plant| {
+                        plant.name == POWER_PLANT
+                            && plant.upkeep.fuel_cells > 0
+                            && object.area().distance(plant.position) <= radius
+                    })
+                })
+                .map(|supplier| supplier.id);
+
             if supplier.is_some() {
                 timer = CELL_TICKS;
             } else {
@@ -533,6 +552,14 @@ impl World {
         self.maintain(station, |upkeep| upkeep.fuel_timer = timer);
     }
 
+    fn plant_radius(&self) -> f32 {
+        if self.character.has(skill::LOGISTICS) {
+            PLANT_RADIUS * LOGISTICS_RANGE
+        } else {
+            PLANT_RADIUS
+        }
+    }
+
     /// Work a station does per tick.
     pub(crate) fn craft_speed(&self, object: &Object, boosted: bool) -> f32 {
         let has = |skill| self.character.has(skill);
@@ -545,6 +572,21 @@ impl World {
         if ["objForge", "objFurnace"].contains(&object.name.as_str()) && has(skill::SMELTING) {
             speed += SKILL_SPEED;
         }
+
+        let radius = self.plant_radius();
+        let plants = self
+            .map
+            .objects()
+            .iter()
+            .filter(|plant| {
+                plant.name == POWER_PLANT
+                    && plant.id != object.id
+                    && object.area().distance(plant.position) <= radius
+            })
+            .take(MOST_PLANTS as usize)
+            .count();
+
+        speed += plants as f32 * PLANT_SPEED;
 
         if let Some(number) = object.structure {
             for (skill, covered) in [

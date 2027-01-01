@@ -30,6 +30,7 @@ pub use crate::gear::{PICKAXE, SHOVEL, Tool, Toolbar};
 pub use crate::husbandry::PET;
 pub use crate::land::{LandOffer, Layouts};
 pub use crate::leniency::Leniency;
+pub use crate::machines::{BALLISTA, DRILL, MINING_ROD, POWER_PLANT, QUARRY, QUARRY_START};
 pub use crate::map::{
     Area, Biome, Dirt, Door, Kind, LAND_TILES, LANDS, Layer, MAP_TILES, Map, Object, ROOM_OBJECTS,
     Riddle, Room, TILE, Tile, Upkeep, cell,
@@ -69,6 +70,7 @@ mod items;
 mod land;
 mod leniency;
 mod loot;
+mod machines;
 mod map;
 mod mask;
 mod mirror;
@@ -202,6 +204,8 @@ pub struct World {
     unlocked_items: BTreeSet<u16>,
     /// What animals, critters and the pet are about.
     minds: BTreeMap<u32, husbandry::Mind>,
+    /// What each rod and drill is about.
+    works: BTreeMap<u32, machines::Work>,
     /// Which animal the pet is; zero for none.
     pet_type: u8,
 
@@ -241,6 +245,7 @@ impl World {
             rescaled: BTreeSet::new(),
             unlocked_items: BTreeSet::new(),
             minds: BTreeMap::new(),
+            works: BTreeMap::new(),
             pet_type: 0,
             charged: BTreeMap::new(),
             next_object,
@@ -765,6 +770,7 @@ impl World {
         self.tend_structures();
         self.regrow_beets();
         self.tend_creatures();
+        self.run_machines();
     }
 }
 

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use forager_sim::{Map, registry};
+use forager_sim::{BALLISTA, MINING_ROD, Map, POWER_PLANT, registry};
 use macroquad::prelude::*;
 
 use crate::gui::{Gui, faded};
@@ -16,7 +16,12 @@ const MOST: f32 = 1.0 / 8.0;
 const FADE: f32 = 0.009;
 const TICKS_PER_SECOND: f32 = 60.0;
 const LIGHTHOUSE: &str = "objLighthouse";
-const REACHES: [(&str, f32); 1] = [(LIGHTHOUSE, 150.0)];
+const REACHES: [(&str, f32); 4] = [
+    (BALLISTA, 256.0),
+    (LIGHTHOUSE, 150.0),
+    (MINING_ROD, 96.0),
+    (POWER_PLANT, 144.0),
+];
 /// The key of the ghost's circle, which no object has.
 const GHOST: u32 = u32::MAX;
 

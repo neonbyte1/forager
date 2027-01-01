@@ -75,6 +75,38 @@ fn an_animals_rest_runs_out_twice_as_fast_while_seen() {
 }
 
 #[test]
+fn a_mining_rod_wears_down_rocks_in_its_radius_only() {
+    let mut near = tree(1, vec2(340.0, 300.0));
+    let mut far = tree(2, vec2(500.0, 300.0));
+
+    near.health = 40.0;
+    far.health = 40.0;
+
+    let rod = building(0, "objMiningRod", 4, vec2(300.0, 300.0));
+    let (mut world, _) = world(vec![rod, near, far]);
+
+    idle(&mut world, 5 * SECOND);
+
+    assert!(world.map().objects()[1].health < 40.0);
+    assert_eq!(world.map().objects()[2].health, 40.0);
+}
+
+#[test]
+fn a_quarry_counts_up_to_its_rocks() {
+    let mut quarry = building(0, "objQuarry", 18, vec2(300.0, 300.0));
+
+    quarry.upkeep.work = crate::QUARRY_START;
+
+    let (mut world, _) = world(vec![quarry]);
+
+    idle(&mut world, SECOND);
+    assert_eq!(upkeep(&world).work, crate::QUARRY_START + 60);
+
+    idle(&mut world, 5 * SECOND);
+    assert!(upkeep(&world).work < crate::QUARRY_START, "starts over");
+}
+
+#[test]
 fn a_deer_leaves_single_finds_and_teaches() {
     let mut deer = thing(0, "objMagicDeer", BESIDE);
 

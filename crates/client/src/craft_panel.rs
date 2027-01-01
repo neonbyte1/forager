@@ -105,7 +105,14 @@ impl Panel {
         }
 
         if station.upkeep.nuclear && self.chosen.is_none() {
-            fuel(gui, strings, world, station.upkeep.fuel_cells);
+            fuel(
+                gui,
+                strings,
+                world,
+                self.station,
+                station.upkeep.fuel_cells,
+                orders,
+            );
         }
 
         if list {
@@ -535,7 +542,14 @@ fn route_amounts(area: Rect, craft: Rect, pin: Rect) {
 }
 
 /// The fuel stored in a nuclear machine, and moving it.
-pub fn fuel(gui: &mut Gui<'_>, strings: &Strings, world: &World, cells: u16) {
+pub fn fuel(
+    gui: &mut Gui<'_>,
+    strings: &Strings,
+    world: &World,
+    station: u32,
+    cells: u16,
+    orders: &mut Vec<Order>,
+) {
     let area = lui::place(
         lui::screen(),
         vec2(START, MIDDLE),
@@ -577,7 +591,12 @@ pub fn fuel(gui: &mut Gui<'_>, strings: &Strings, world: &World, cells: u16) {
             };
             let label = format!("{}{amount}", if sign > 0 { "+" } else { "-" });
 
-            if lui::button(gui, button, &label, colour, 1.0, enabled) {}
+            if lui::button(gui, button, &label, colour, 1.0, enabled) {
+                orders.push(Order::Menu(MenuAction::Fuel {
+                    station,
+                    count: sign * amount,
+                }));
+            }
         }
     }
 }

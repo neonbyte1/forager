@@ -7,11 +7,12 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use forager_assets::Assets;
-use forager_sim::{Object, PET, World};
+use forager_sim::{BALLISTA, Object, PET, POWER_PLANT, World};
 use macroquad::prelude::*;
 use macroquad::rand::gen_range;
 
 use crate::gui::{Face, Gui, faded};
+use crate::hud::elastic;
 use crate::placement::Lens;
 use crate::scenery::Scenery;
 use crate::sprite::Animation;
@@ -35,6 +36,15 @@ const SITTING_SIZE: f32 = 0.75;
 /// Seconds without moving after which a pet stands.
 const STANDS_AFTER: f64 = 0.1;
 
+const BALLISTA_HEADS: [&str; 3] = [
+    "sprBallistaBow",
+    "sprNuclearBallistaBow",
+    "sprNuclearBallistaBowNeutral",
+];
+const HEAD_HEIGHT: f32 = 21.0;
+/// The head shrinks to this at a shot and springs back.
+const HEAD_KICK: f32 = 0.75;
+const ELASTIC_TICKS: f32 = 60.0;
 const GRADIENT: &str = "sprGradient";
 const FUEL: &str = "sprFuelCell";
 const NONE: &str = "sprUINone";
@@ -94,9 +104,16 @@ struct Ghost {
     step: f32,
 }
 
+struct Aim {
+    angle: f32,
+    cooldown: u32,
+    age: f32,
+}
+
 pub struct Details {
     /// By pet and facing: standing and walking.
     pets: BTreeMap<String, Animation>,
+    heads: [Animation; 3],
     smoke: Animation,
     walkers: BTreeMap<u32, Walker>,
     numbers: Vec<Number>,
@@ -111,6 +128,9 @@ pub struct Details {
     /// Ticks since an atomic bomb went off.
     washed: Option<f32>,
     pending: f32,
+    /// Where each ballista's head last shot, its cooldown then and the ticks
+    /// since that shot.
+    aims: BTreeMap<u32, Aim>,
 }
 
 impl Details {
@@ -129,8 +149,11 @@ impl Details {
             }
         }
 
+        let [plain, fuelled, empty] = BALLISTA_HEADS.map(|name| Animation::load(assets, name));
+
         Ok(Self {
             pets,
+            heads: [plain?, fuelled?, empty?],
             smoke: Animation::load(assets, SMOKE)?,
             walkers: BTreeMap::new(),
             numbers: Vec::new(),
@@ -141,6 +164,7 @@ impl Details {
             doomed: Vec::new(),
             washed: None,
             pending: 0.0,
+            aims: BTreeMap::new(),
         })
     }
 
@@ -168,9 +192,35 @@ impl Details {
         });
     }
 
+    /// `vcd` is set as an arrow leaves, which a cooldown that went up tells.
+    fn follow_aim(&mut self, world: &World, object: &Object, elapsed: f32) {
+        let aim = self.aims.entry(object.id).or_insert(Aim {
+            angle: 0.0,
+            cooldown: object.upkeep.cooldown,
+            age: ELASTIC_TICKS,
+        });
+
+        aim.age += elapsed * TICKS_PER_SECOND;
+
+        if object.upkeep.cooldown > aim.cooldown
+            && let Some(target) = world.ballista_target(object.position)
+        {
+            let way = target - object.position;
+
+            aim.angle = way.y.atan2(way.x);
+            aim.age = 0.0;
+        }
+
+        aim.cooldown = object.upkeep.cooldown;
+    }
+
     /// Follows the world; `numbers` says whether the damage secret is on.
     pub fn update(&mut self, world: &World, numbers: bool, elapsed: f32, now: f64) {
         for object in world.map().objects() {
+            if object.name == BALLISTA {
+                self.follow_aim(world, object, elapsed);
+            }
+
             if object.name == PET {
                 let walker = self.walkers.entry(object.id).or_insert(Walker {
                     at: object.position,
@@ -397,7 +447,27 @@ impl Details {
         let upkeep = object.upkeep;
         let empty = upkeep.nuclear && upkeep.fuel_timer <= 0 && upkeep.fuel_cells == 0;
 
-        if !empty {
+        if object.name == BALLISTA {
+            let head = match (upkeep.nuclear, upkeep.fuel_cells) {
+                (false, _) => 0,
+                (true, 0) => 2,
+                (true, _) => 1,
+            };
+            let at = object.position - vec2(0.0, HEAD_HEIGHT);
+            let (angle, grown) = self.aims.get(&object.id).map_or((0.0, 1.0), |aim| {
+                (aim.angle, elastic(HEAD_KICK, 1.0, aim.age, ELASTIC_TICKS))
+            });
+
+            self.heads[head].draw_turned(
+                0,
+                (at - view.point()) / grown,
+                scale * grown,
+                angle,
+                false,
+            );
+        }
+
+        if !empty || object.name == POWER_PLANT {
             return;
         }
 

@@ -151,6 +151,12 @@ pub enum MenuAction {
         column: i32,
         row: i32,
     },
+    /// Put fuel cells into a nuclear machine, or take them out with a negative
+    /// count.
+    Fuel {
+        station: u32,
+        count: i16,
+    },
     /// Keep the hotbar as it is, or not any more.
     LockToolbar(bool),
     /// Give a gear category a place of the hotbar, or take it away.

@@ -9,6 +9,7 @@ use crate::registry::{self, ItemType, id};
 use crate::{PlayerId, World};
 
 const STORAGE_LINK: u16 = 22;
+const FUEL_CELL: u16 = 314;
 
 impl World {
     /// Whether items can be sent to a vault from the inventory.
@@ -118,6 +119,41 @@ impl World {
         self.report_inventory();
 
         true
+    }
+
+    /// Puts fuel cells into a nuclear machine, or takes them out with a negative
+    /// count.
+    pub fn move_fuel(&mut self, id: PlayerId, station: u32, count: i16) {
+        let Some(fuel) = registry::item_number(FUEL_CELL).map(|item| item.key) else {
+            return;
+        };
+        let Some(held) = self
+            .map
+            .objects()
+            .iter()
+            .find(|object| object.id == station && object.upkeep.nuclear)
+            .map(|object| object.upkeep.fuel_cells)
+        else {
+            return;
+        };
+        let amount = count.unsigned_abs();
+        let allowed = if count > 0 {
+            self.stock(fuel) >= u32::from(amount) && held.checked_add(amount).is_some()
+        } else {
+            held >= amount
+        };
+
+        if self.player(id).is_none() || amount == 0 || !allowed {
+            return;
+        }
+
+        if count > 0 {
+            self.take(fuel, u32::from(amount));
+            self.maintain(station, |upkeep| upkeep.fuel_cells += amount);
+            self.report_inventory();
+        } else if self.stow(fuel, u32::from(amount)) {
+            self.maintain(station, |upkeep| upkeep.fuel_cells -= amount);
+        }
     }
 
     /// Whether the item in hand of an inventory is one that is used up.

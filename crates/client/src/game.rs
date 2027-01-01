@@ -580,6 +580,14 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             open.draw(world, &font, &mut icons, gui.assets);
         }
 
+        if let Some(open) = &mut screens.panel {
+            by = open.player;
+
+            if !open.frame(&mut gui, &shell.strings, world, &mut orders) {
+                screens.panel = None;
+            }
+        }
+
         if let Some(line) = session.status() {
             let size = gui::size();
 

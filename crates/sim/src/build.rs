@@ -20,6 +20,7 @@ pub(crate) const VAULT: &str = "objVault";
 mod wear;
 
 const SPIKES: &str = "objSpikes";
+const QUARRY: &str = "objQuarry";
 const DUMMY: &str = "objDummy";
 const SPRINKLER: &str = "objSprinkler";
 const MUSHROOM: &str = "objMushroom";
@@ -487,6 +488,10 @@ impl World {
         }
 
         self.buildings.insert(id, building);
+
+        if name == QUARRY {
+            self.maintain(id, |upkeep| upkeep.work = crate::machines::QUARRY_START);
+        }
 
         if let Some(at) = self
             .map

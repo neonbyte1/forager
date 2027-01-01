@@ -130,6 +130,7 @@ impl Server {
             MenuAction::PutDown { item, column, row } => {
                 world.put_down(id, item, IVec2::new(*column, *row));
             }
+            &MenuAction::Fuel { station, count } => world.move_fuel(id, station, count),
             &MenuAction::LockToolbar(lock) => world.lock_toolbar(lock),
             MenuAction::ToggleGear(category) => world.toggle_gear(category),
             &MenuAction::Pin(pin) => world.set_pin(pin.map(Into::into)),

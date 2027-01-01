@@ -712,6 +712,10 @@ impl World {
             .push(Shot::hostile(kind, from, velocity, hearts));
     }
 
+    pub(crate) fn arena_shot(&mut self, shot: Shot) {
+        self.arena.scene.shots.push(shot);
+    }
+
     pub(crate) fn arena_beam(&mut self, beam: Beam) {
         self.arena.scene.beams.push(beam);
     }

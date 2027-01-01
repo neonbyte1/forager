@@ -169,6 +169,10 @@ impl Shot {
         }
     }
 
+    pub(crate) fn siege(kind: ShotKind, position: Vec2, velocity: Vec2, by: PlayerId) -> Self {
+        Self::friendly(kind, position, velocity, Blow::of(by))
+    }
+
     pub(super) fn arrow(position: Vec2, velocity: Vec2, tier: u8, blow: Blow) -> Self {
         Self {
             tier,

@@ -193,11 +193,13 @@ impl World {
     /// Boosts and rests run out. A boosted or droid-tended shrine rests faster.
     pub(crate) fn run_timers(&mut self) {
         for object in self.map.objects_mut() {
+            // A ballista counts its own rounds.
+            let shoots = object.name == crate::BALLISTA;
             let upkeep = &mut object.upkeep;
 
             upkeep.rainbow = upkeep.rainbow.saturating_sub(1);
 
-            if upkeep.cooldown > 0 {
+            if upkeep.cooldown > 0 && !shoots {
                 let speed = 1 + u32::from(upkeep.boost > 0) + u32::from(upkeep.droid.is_some());
 
                 upkeep.cooldown = upkeep.cooldown.saturating_sub(speed);

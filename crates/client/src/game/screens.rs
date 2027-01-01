@@ -6,6 +6,7 @@ use macroquad::prelude::*;
 use crate::boon_panel::BoonPanel;
 use crate::camera::{self, Sight};
 use crate::craft_panel::Panel;
+use crate::panels;
 use crate::placement::Placement;
 use crate::player_menu::{PlayerMenu, Tab};
 use crate::session::Shown;
@@ -30,6 +31,8 @@ pub struct Screens {
     /// A panel of `objSocketMenu` or the wardrobe was backed out of, which is
     /// heard.
     pub dismissed: bool,
+    /// A market, vault, slot machine, spirit orb or fuel screen.
+    pub panel: Option<panels::Panel>,
     /// Something got is being shown, which everybody waits for.
     pub showing: bool,
 }
@@ -45,6 +48,10 @@ impl Screens {
                 .as_ref()
                 .is_some_and(|craft| craft.player == player)
             || self.placing.as_ref().is_some_and(|(_, by)| *by == player)
+            || self
+                .panel
+                .as_ref()
+                .is_some_and(|panel| panel.player == player)
             || player == 0 && (self.boons.is_some() || self.offering.is_some())
     }
 
@@ -56,6 +63,7 @@ impl Screens {
             || self.placing.is_some()
             || self.boons.is_some()
             || self.offering.is_some()
+            || self.panel.is_some()
     }
 
     /// The local player the front screen belongs to.
@@ -64,9 +72,10 @@ impl Screens {
             return 0;
         }
 
-        self.craft
+        self.panel
             .as_ref()
-            .map(|craft| craft.player)
+            .map(|panel| panel.player)
+            .or_else(|| self.craft.as_ref().map(|craft| craft.player))
             .or_else(|| self.placing.as_ref().map(|&(_, by)| by))
             .or_else(|| self.menu.as_ref().map(|menu| menu.player))
             .unwrap_or(0)
@@ -79,12 +88,16 @@ impl Screens {
             return false;
         }
 
-        self.craft.is_some() || self.menu.is_some()
+        self.panel.is_some() || self.craft.is_some() || self.menu.as_ref().is_some()
     }
 
     /// Esc or `B`: closes what is in front, else opens the menu of `player`.
     pub fn escape(&mut self, player: usize) {
         if self.showing {
+            return;
+        }
+
+        if self.panel.take().is_some() {
             return;
         }
 

@@ -3,11 +3,13 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Biome, COIN, Command, Droid, Inventory, Job, Kind, NOTHING, Object, PlayerId, REACH, Station,
-    Toolbar, Vec2, World, cell, vec2,
+    Biome, COIN, Character, Command, Droid, Inventory, Job, Kind, NOTHING, Object, PlayerId, REACH,
+    Station, Toolbar, Upkeep, Vec2, World, cell, vec2,
 };
 
 use super::gathering::{PLAYER_AT, TREE_AT, lying, owned, swing, tick, tree, world};
+
+const FACTORY: &str = "objFactory";
 
 fn idle(world: &mut World, ticks: u32) {
     for _ in 0..ticks {
@@ -33,6 +35,13 @@ fn carrying(items: &[(&str, u32)]) -> Inventory {
     }
 
     inventory
+}
+
+fn skilled(skills: &[u16]) -> Character {
+    Character {
+        skills: skills.iter().copied().collect(),
+        ..Character::default()
+    }
 }
 
 fn job(world: &World, index: usize) -> &Job {
@@ -238,6 +247,65 @@ fn coins_are_an_ingredient_and_cancelling_returns_what_was_not_made() {
     world.set_inventory(purse);
 
     assert_eq!(world.stock(COIN), 10);
+}
+
+#[test]
+fn nuclear_machines_burn_fuel_and_make_twice_as_much() {
+    let fuelled = |cells: u16| {
+        let furnace = Object {
+            upkeep: Upkeep {
+                nuclear: true,
+                fuel_cells: cells,
+                ..Upkeep::default()
+            },
+            ..structure(0, "objFurnace", 81, TREE_AT)
+        };
+        let (mut world, id) = world(vec![furnace]);
+
+        world.set_inventory(carrying(&[("Forager.wood", 2)]));
+        assert!(world.order(id, 0, "Forager.coal", Some(1)));
+        idle(&mut world, 320);
+
+        let left = world.map().objects()[0].upkeep.fuel_cells;
+
+        (lying(&world, "Forager.coal"), left)
+    };
+
+    assert_eq!(fuelled(0), (0, 0), "nothing happens without fuel");
+    assert_eq!(fuelled(2), (2, 1));
+}
+
+#[test]
+fn power_plants_and_skills_speed_their_own_structures() {
+    let done = |number: u8, name: &str, skills: &[u16], plant: Option<Vec2>| {
+        let item = if name == FACTORY {
+            "Forager.repairkit"
+        } else {
+            "Forager.coal"
+        };
+        let mut objects = vec![structure(0, name, number, TREE_AT)];
+
+        objects.extend(plant.map(|at| structure(1, "objPowerPlant", 8, at)));
+
+        let (mut world, id) = world(objects);
+
+        world.set_inventory(carrying(&[
+            ("Forager.wood", 2),
+            ("Forager.steel", 1),
+            ("Forager.key", 1),
+        ]));
+        world.set_character(skilled(skills));
+        assert!(world.order(id, 0, item, Some(1)));
+        idle(&mut world, 20);
+
+        job(&world, 0).progress
+    };
+
+    assert_eq!(done(7, FACTORY, &[], None), 20.0);
+    assert_eq!(done(7, FACTORY, &[14], None), 25.0);
+    assert_eq!(done(1, "objFurnace", &[46, 59], None), 20.0);
+    assert_eq!(done(1, "objFurnace", &[], Some(vec2(200.0, 100.0))), 80.0);
+    assert_eq!(done(1, "objFurnace", &[], Some(vec2(600.0, 100.0))), 20.0);
 }
 
 #[test]
