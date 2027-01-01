@@ -21,7 +21,8 @@ menu is saved below your system's data folder, in `forager-rs/saves`; the origin
 are only read. Join codes are copied and pasted through the clipboard.
 
 The `play` flags skip the menu. `--host` prints a join code; the guest needs the same `data.win` and receives the host's
-world. Swing the pickaxe with Space or the left mouse button. It works across the internet through iroh's public relays; add `--lan` on both
+world. Swing the pickaxe with Space or the left mouse button. E or a right click uses what is
+selected: a furnace or forge, a building, an exit, a dig spot or a puzzle switch. It works across the internet through iroh's public relays; add `--lan` on both
 sides to stay on the local network.
 
 Nothing is saved without `--save-to`. It writes into its own folder, every minute and on
