@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ClockData, DirtData, DropData, InventoryData, JobData, MAX_GEAR, MAX_ITEMS, MAX_SKILLS,
-    MAX_VAULT, RiddleData, UpkeepData,
+    MAX_VAULT, ProgressData, RiddleData, UpkeepData,
 };
 
 /// A [`World`] without its players, on the wire. Guests look up what `data.win` says
@@ -25,6 +25,7 @@ pub struct WorldData {
     pub(crate) dirt: Vec<DirtData>,
     /// Cells with a floor, and which.
     pub(crate) floors: Vec<(i32, i32, u8)>,
+    pub(crate) progress: Box<ProgressData>,
     /// Every gear category and what is in it.
     pub(crate) gear: Vec<(String, String)>,
     /// The gear categories and items of the hotbar.
@@ -91,6 +92,7 @@ impl WorldData {
             skills: world.character().skills.iter().copied().collect(),
             locked: world.character().locked.iter().copied().collect(),
             puzzles: world.puzzles(),
+            progress: Box::new(world.progress().into()),
             clock: world.clock().into(),
             size: map.overworld_size().into(),
             tiles: map
@@ -133,6 +135,7 @@ impl WorldData {
         let locked_bar = std::mem::take(&mut self.locked_bar);
         let skills = std::mem::take(&mut self.skills);
         let locked = std::mem::take(&mut self.locked);
+        let progress = std::mem::take(&mut self.progress);
         let inventory = std::mem::replace(&mut self.inventory, (&Inventory::default()).into());
         let (puzzles, clock) = (self.puzzles, self.clock.into_clock()?);
         let mut world = World::new(self.into_map()?);
@@ -172,6 +175,8 @@ impl WorldData {
         for (category, item) in gear {
             world.set_gear(&category, &item);
         }
+
+        world.set_progress(progress.into_progress()?);
 
         for (column, row, kind) in floors {
             world.map_mut().set_floor((column, row).into(), Some(kind));

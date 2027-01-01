@@ -90,6 +90,13 @@ impl Server {
         self.world.choose_boon(id, shrine, boon);
     }
 
+    /// Learns a skill; see [`World::learn`].
+    pub fn learn(&mut self, id: PlayerId, skill: u8) {
+        if self.world.player(id).is_some() {
+            self.world.learn(skill);
+        }
+    }
+
     /// Does what a player's menu asked for.
     pub fn menu(&mut self, id: PlayerId, action: &MenuAction) {
         let world = &mut self.world;

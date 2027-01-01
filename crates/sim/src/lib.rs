@@ -1,7 +1,7 @@
 //! World state and rules. Advances in fixed ticks from player input; knows nothing
 //! about windows, files or the network.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::helpers::{blocked, free, roll_impulse, take_from};
@@ -32,6 +32,7 @@ pub use crate::map::{
 };
 pub use crate::mask::{ENEMY_SPRITES, Mask, Outline, Shape, Silhouette};
 pub use crate::player::{Player, Swing};
+pub use crate::progress::{POOLS, Progress, SKILL_HIDDEN, SKILL_LEARNED, SKILL_OPEN};
 pub use crate::puzzle::{
     BRAZIER, CHEST, CHEST_SMALL, CUBE, EYE, ICE, LANTERN_DOWN, MONOLITH, MUSHROOM, PROGRESS,
     RAINBOW, RECEPTOR, SOCKET, STATUE, offered, shows_state, weather_chest,
@@ -62,6 +63,7 @@ mod mask;
 mod mirror;
 mod player;
 mod procs;
+mod progress;
 mod puzzle;
 pub mod registry;
 mod rng;
@@ -162,8 +164,10 @@ pub struct World {
     arena: combat::Arena,
     leniency: Leniency,
     save_wanted: bool,
+    progress: Progress,
     /// Ticks until each struck giant beet starts growing back.
     wounded_beets: BTreeMap<u32, u16>,
+    unlocked_items: BTreeSet<u16>,
 
     /// Ticks each structure a thunder rod shone on still works the harder.
     charged: BTreeMap<u32, u8>,
@@ -189,7 +193,9 @@ impl World {
             arena: combat::Arena::default(),
             leniency: Leniency::default(),
             save_wanted: false,
+            progress: Progress::default(),
             wounded_beets: BTreeMap::new(),
+            unlocked_items: BTreeSet::new(),
             charged: BTreeMap::new(),
             next_object,
             vitals: Vitals::default(),

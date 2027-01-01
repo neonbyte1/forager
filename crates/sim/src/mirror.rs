@@ -66,6 +66,7 @@ impl World {
             }
             Change::Floor(at, kind) => self.map.set_floor(at, kind),
             Change::Bridge(at, built) => self.map.set_bridge(at, built),
+            Change::Progress(progress) => self.set_progress(*progress),
             Change::Unlocked(locked) => self.character.locked = locked.into_iter().collect(),
             Change::Dropped(drop) => self.drops.push(drop),
             Change::Taken(id) => self.drops.retain(|drop| drop.id != id),

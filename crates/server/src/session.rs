@@ -162,6 +162,14 @@ impl Hosting {
                 }
                 Event::Message {
                     peer,
+                    message: ClientMessage::LearnSkill { skill },
+                } => {
+                    if let Some(guest) = self.guests.get(&peer) {
+                        server.learn(guest.id, skill);
+                    }
+                }
+                Event::Message {
+                    peer,
                     message: ClientMessage::Menu(action),
                 } => {
                     if let Some(guest) = self.guests.get(&peer) {

@@ -3,6 +3,7 @@
 //! Everything received is from another machine and is checked before it is used.
 
 pub use crate::fight::FightData;
+pub use crate::progress::ProgressData;
 pub use crate::world::WorldData;
 
 use forager_sim::{
@@ -13,6 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 mod fight;
+mod progress;
 mod world;
 
 /// Raised whenever a message changes. Stays the first field of [`ClientMessage::Hello`],
@@ -85,6 +87,10 @@ pub enum ClientMessage {
         shrine: u32,
         boon: u8,
     },
+    /// Spend a point on a skill of the grid.
+    LearnSkill {
+        skill: u8,
+    },
     /// Something done in a menu.
     Menu(MenuAction),
 }
@@ -154,6 +160,7 @@ pub enum WireChange {
     Tiles(Vec<(u16, u8, u8)>),
     Floor(i32, i32, Option<u8>),
     Bridge(i32, i32, bool),
+    Progress(ProgressData),
     Unlocked(Vec<u16>),
     Flagged(String, bool),
     Bar(Vec<String>, Option<Vec<String>>),
@@ -598,6 +605,7 @@ impl From<&Change> for WireChange {
             ),
             Change::Floor(at, kind) => Self::Floor(at.x, at.y, *kind),
             Change::Bridge(at, built) => Self::Bridge(at.x, at.y, *built),
+            Change::Progress(progress) => Self::Progress(progress.as_ref().into()),
             Change::Unlocked(locked) => Self::Unlocked(locked.clone()),
             Change::Flagged(item, flagged) => Self::Flagged(item.clone(), *flagged),
             Change::Bar(gear, locked) => Self::Bar(gear.clone(), locked.clone()),
@@ -659,6 +667,7 @@ impl WireChange {
                 Change::Floor(cell_within(column, row).filter(|_| kind_known)?, kind)
             }
             Self::Bridge(column, row, built) => Change::Bridge(cell_within(column, row)?, built),
+            Self::Progress(progress) => Change::Progress(Box::new(progress.into_progress()?)),
             Self::Flagged(item, flagged) => Change::Flagged(item, flagged),
             Self::Bar(gear, locked) => {
                 let long = gear.len() > MAX_GEAR

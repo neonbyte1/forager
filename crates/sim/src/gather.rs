@@ -5,6 +5,7 @@ use glam::{IVec2, Vec2};
 use crate::PlayerId;
 use crate::craft::{Job, Storage};
 use crate::map::{Area, Dirt, Kind, Object, Riddle, Tile, Upkeep};
+use crate::progress::Progress;
 use crate::registry;
 use crate::stats::{Character, skill};
 
@@ -135,6 +136,8 @@ pub enum Change {
     Floor(IVec2, Option<u8>),
     /// A bridge was built, or broke.
     Bridge(IVec2, bool),
+    /// What was bought and learned changed.
+    Progress(Box<Progress>),
     /// The items that cannot be crafted yet.
     Unlocked(Vec<u16>),
     /// The gear categories of the hotbar, and what a locked one holds.

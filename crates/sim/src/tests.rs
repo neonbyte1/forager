@@ -102,6 +102,7 @@ mod gear;
 mod living;
 mod modes;
 mod parity;
+mod progression;
 mod puzzles;
 mod rest;
 mod rules;
