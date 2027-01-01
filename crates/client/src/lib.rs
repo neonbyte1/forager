@@ -31,6 +31,7 @@ mod craft_panel;
 mod effects;
 mod font;
 mod game;
+mod ground;
 mod gui;
 mod held;
 mod hotbar;

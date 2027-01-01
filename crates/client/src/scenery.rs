@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use forager_assets::Assets;
-use forager_sim::{Biome, LAND_TILES, MAP_TILES, Map, Object, Room, TILE};
+use forager_sim::{Map, Object, Room, TILE};
 use macroquad::prelude::*;
 
+use crate::ground::{Ground, draw_tile};
 use crate::sprite::{Animation, texture};
 
 /// Looks that things take on only while the game runs: fences and gates of each
@@ -69,31 +70,13 @@ const RAINBOW_ENDS: [Color; 2] = [
 ];
 const RAINBOW_PERIOD: f64 = 5.0;
 
-const BRIDGE_SPRITE: &str = "sprBridge";
-const WATER_SPRITE: &str = "sprWaterTile";
-/// Without and with water.
-const DIRT_SPRITES: [&str; 2] = ["sprDirt", "sprDirtIrrigated"];
-/// How far below its ground tile the cliff face is drawn. Judged by eye: the game
-/// draws the ground from code.
-const CLIFF_DROP: f32 = 8.0;
-/// Behind everything, where there is no water tile.
-const DEEP_WATER: Color = Color::from_rgba(40, 90, 160, 255);
-
-struct Tilesets {
-    ground: Vec<Texture2D>,
-    cliff: Vec<Texture2D>,
-    detail: Vec<Texture2D>,
-}
-
 pub struct Scenery {
-    tilesets: BTreeMap<Biome, Tilesets>,
+    /// `None` for open ground, which has no tiles.
+    ground: Option<Ground>,
     /// By sprite name.
     sprites: BTreeMap<String, Animation>,
     /// The overall colour of each sprite, for debris.
     colors: BTreeMap<String, Color>,
-    water: Option<Animation>,
-    bridge: Option<Animation>,
-    dirt: Vec<Animation>,
     /// The tilesets rooms are built from.
     room_tiles: BTreeMap<String, Vec<Texture2D>>,
     /// `rainbowsForever`: everything but the buildings' entrances shimmers.
@@ -106,24 +89,11 @@ impl Scenery {
         map: &'a Map,
         spawnable: impl Iterator<Item = &'a Object>,
     ) -> Result<Self> {
-        let mut tilesets = BTreeMap::new();
-        let mut water = None;
-        let mut bridge = None;
-        let mut dirt = Vec::new();
-
-        // Open ground has no tiles and needs none of this.
-        if map.tile(0, 0).is_some() {
-            for biome in biomes() {
-                tilesets.insert(biome, load_tilesets(assets, biome)?);
-            }
-
-            water = Some(Animation::load(assets, WATER_SPRITE)?);
-            bridge = Some(Animation::load(assets, BRIDGE_SPRITE)?);
-
-            for sprite in DIRT_SPRITES {
-                dirt.push(Animation::load(assets, sprite)?);
-            }
-        }
+        let ground = map
+            .tile(0, 0)
+            .is_some()
+            .then(|| Ground::load(assets))
+            .transpose()?;
 
         let decor = map.rooms().iter().flat_map(|room| &room.decor);
         let later: Vec<String> = LATER.iter().map(|&name| name.to_owned()).collect();
@@ -164,10 +134,7 @@ impl Scenery {
         Ok(Self {
             room_tiles,
             rainbows_forever: false,
-            tilesets,
-            water,
-            bridge,
-            dirt,
+            ground,
             sprites,
             colors,
         })
@@ -223,73 +190,8 @@ impl Scenery {
             return;
         }
 
-        if self.tilesets.is_empty() {
-            return;
-        }
-
-        clear_background(DEEP_WATER);
-
-        let columns = tile_range(view.x, view.w);
-        let rows = tile_range(view.y - CLIFF_DROP, view.h + CLIFF_DROP);
-        let at = |column: usize, row: usize| vec2(column as f32, row as f32) * TILE - view.point();
-
-        if let Some(water) = &self.water {
-            for column in columns.clone() {
-                for row in rows.clone() {
-                    water.draw_frame(0, at(column, row), scale);
-                }
-            }
-        }
-
-        // All cliffs first, so that no cliff covers the land south of it.
-        for cliffs in [true, false] {
-            for column in columns.clone() {
-                for row in rows.clone() {
-                    let Some(tile) = map.tile(column, row).filter(|tile| tile.ground != 0) else {
-                        continue;
-                    };
-                    let biome = Biome::of_land(column / LAND_TILES, row / LAND_TILES);
-                    let Some(set) = self.tilesets.get(&biome) else {
-                        continue;
-                    };
-
-                    if cliffs {
-                        let below = at(column, row) + vec2(0.0, CLIFF_DROP);
-
-                        draw_tile(&set.cliff, tile.ground.into(), below, scale);
-                    } else {
-                        draw_tile(&set.ground, tile.ground.into(), at(column, row), scale);
-
-                        if tile.detail != 0 {
-                            draw_tile(&set.detail, tile.detail.into(), at(column, row), scale);
-                        }
-                    }
-                }
-            }
-        }
-
-        for (cell, tile) in map.dirt() {
-            if let Some(animation) = self.dirt.get(usize::from(tile.irrigated)) {
-                // The dirt sprite's origin is its centre.
-                let centre = (cell.as_vec2() + 0.5) * TILE;
-
-                animation.draw(
-                    tile.frame.into(),
-                    centre - view.point(),
-                    scale,
-                    false,
-                    WHITE,
-                );
-            }
-        }
-
-        if let Some(bridge) = &self.bridge {
-            for cell in map.bridges() {
-                // The bridge sprite's origin is its centre.
-                let centre = (cell.as_vec2() + 0.5) * TILE;
-
-                bridge.draw(0, centre - view.point(), scale, false, WHITE);
-            }
+        if let Some(ground) = &self.ground {
+            ground.draw(map, view, scale, get_time());
         }
     }
 
@@ -398,68 +300,4 @@ fn average_color(image: &forager_assets::RgbaImage) -> Color {
     let [r, g, b] = sum.map(|total| total / count.max(1.0) / f32::from(u8::MAX));
 
     Color::new(r, g, b, 1.0)
-}
-
-fn biomes() -> [Biome; 5] {
-    [
-        Biome::Grass,
-        Biome::Graveyard,
-        Biome::Desert,
-        Biome::Snow,
-        Biome::Volcano,
-    ]
-}
-
-/// The game's names for the ground, cliff and detail tilesets of a biome.
-const fn tileset_names(biome: Biome) -> [&'static str; 3] {
-    match biome {
-        Biome::Grass => [
-            "tilesGrasslands",
-            "tilesGrasslands2",
-            "tilesDetailsGrassland",
-        ],
-        Biome::Graveyard => ["tilesGraveyard", "tilesGraveyard2", "tilesDetailsGraveyard"],
-        Biome::Desert => ["tilesDesert", "tilesDesert2", "tilesDetailsDesert"],
-        Biome::Snow => ["tilesSnow", "tilesSnow2", "tilesDetailsSnow"],
-        Biome::Volcano => ["tilesVolcano", "tilesVolcano2", "tilesDetailsVolcano"],
-    }
-}
-
-fn load_tilesets(assets: &mut Assets, biome: Biome) -> Result<Tilesets> {
-    let mut load =
-        |name| -> Result<Vec<Texture2D>> { Ok(assets.tiles(name)?.iter().map(texture).collect()) };
-    let [ground, cliff, detail] = tileset_names(biome);
-
-    Ok(Tilesets {
-        ground: load(ground)?,
-        cliff: load(cliff)?,
-        detail: load(detail)?,
-    })
-}
-
-/// The tiles touching a stretch of world pixels.
-fn tile_range(start: f32, length: f32) -> std::ops::Range<usize> {
-    let first = (start / TILE).floor().max(0.0) as usize;
-    let end = ((start + length) / TILE).ceil().max(0.0) as usize;
-
-    first.min(MAP_TILES)..end.min(MAP_TILES)
-}
-
-/// Draws a tile with its corner at `at`, in view pixels. Unknown indices are skipped.
-fn draw_tile(tiles: &[Texture2D], index: usize, at: Vec2, scale: f32) {
-    let Some(tile) = tiles.get(index) else {
-        return;
-    };
-    let corner = (at * scale).round();
-
-    draw_texture_ex(
-        tile,
-        corner.x,
-        corner.y,
-        WHITE,
-        DrawTextureParams {
-            dest_size: Some(tile.size() * scale),
-            ..Default::default()
-        },
-    );
 }
