@@ -1,6 +1,11 @@
 //! Which recording each thing that is heard plays, and how: the original's play sites,
 //! with their pitches. Numbers are those of the sounds in `data.win`.
 
+/// Numbers of sounds the client plays or stops by itself.
+pub mod sound {
+    pub const THUNDER: u16 = 198;
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pitch {
     /// Whatever the sound was last given, as the original leaves it.

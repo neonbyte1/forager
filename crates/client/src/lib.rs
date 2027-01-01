@@ -24,6 +24,7 @@ use crate::settings::Settings;
 use crate::strings::Strings;
 use forager_sim::Leniency;
 
+mod atmosphere;
 mod audio;
 mod boon_panel;
 mod camera;

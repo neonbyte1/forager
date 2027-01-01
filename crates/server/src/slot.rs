@@ -9,7 +9,7 @@ use forager_sim::registry;
 use forager_sim::{
     Area, BUFFS, Building, Character, Clock, FLOOR_KINDS, Finds, ICE, Inventory, Job, Kind,
     LANTERN_DOWN, Map, Object, PROGRESS, Person, Pin, Progress, Riddle, Station, Storage, TRADER,
-    Tile, Toolbar, Vec2, Vitals, vec2,
+    Tile, Toolbar, Vec2, Vitals, WEATHERS, vec2,
 };
 
 /// The slot's progress and character, below its folder.
@@ -33,6 +33,14 @@ pub(crate) const PUZZLES: &str = "Puzzles";
 pub(crate) const CHESTS: &str = "Chests";
 pub(crate) const SECRETS: &str = "Secrets";
 pub(crate) const CHESTS_OPENED: &str = "ChestsOpened";
+/// Ticks until the next spell of each kind of weather, in the order of
+/// `forager_sim::SNOW` to `SMOKE`.
+pub(crate) const WEATHER_TIMERS: [&str; WEATHERS] = [
+    "WeatherSnowTimer",
+    "WeatherDustTimer",
+    "WeatherRainTimer",
+    "WeatherSmokeTimer",
+];
 /// Ticks into the time of day, and which it is.
 pub(crate) const TIMER: &str = "GameTimer";
 pub(crate) const RUN_TIMER: &str = "SpeedrunTimer";
@@ -151,6 +159,8 @@ pub struct Slot {
     pub finds: Finds,
     /// The time of day.
     pub clock: Clock,
+    /// The countdowns to the weather the save holds.
+    pub weather: [Option<f32>; WEATHERS],
     pub vitals: Vitals,
     /// The looks of the free droids, and how many tend structures.
     pub droids: (Vec<u16>, u16),
@@ -292,6 +302,7 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
     };
     let puzzles = puzzles(game, globals);
     let clock = clock(game, globals);
+    let weather = weather(game, globals);
     let finds = finds(game, globals);
 
     let mut map =
@@ -339,6 +350,7 @@ pub fn load_slot(game: &SaveFile, overworld: &SaveFile) -> Result<Slot, SlotErro
         puzzles,
         finds,
         clock,
+        weather,
         vitals,
         droids,
         store: None,
@@ -460,6 +472,15 @@ pub(crate) fn finds(game: &SaveFile, globals: &[Field]) -> Finds {
             _ => 0,
         },
     }
+}
+
+pub(crate) fn weather(game: &SaveFile, globals: &[Field]) -> [Option<f32>; WEATHERS] {
+    WEATHER_TIMERS.map(|name| match game.value(globals, name) {
+        Some(&Value::U32(ticks)) => Some(ticks as f32),
+        Some(&Value::I32(ticks)) => Some(ticks as f32),
+        Some(&Value::F32(ticks)) => Some(ticks),
+        _ => None,
+    })
 }
 
 pub(crate) fn death_count(game: &SaveFile, globals: &[Field]) -> u32 {

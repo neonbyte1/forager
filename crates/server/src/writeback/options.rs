@@ -6,11 +6,40 @@ use forager_sim::{Pin, World, registry};
 use super::replace;
 use crate::slot::{
     CHARACTER, GLOBALS, NOTHING, PIN_RECIPE, PIN_TYPE, SlotError, TOOLBAR, TOOLBAR_GEAR,
-    TOOLBAR_LOCKED, pin as saved_pin, string,
+    TOOLBAR_LOCKED, WEATHER_TIMERS, pin as saved_pin, string, weather as saved_weather,
 };
 
 /// The countdowns to the weather, each in the kind of number it is kept in.
-pub(super) fn weather() -> Result<(), SlotError> {
+pub(super) fn weather(
+    original: &SaveFile,
+    out: &mut SaveFile,
+    world: &World,
+) -> Result<(), SlotError> {
+    let fields = original
+        .chunk(GLOBALS)
+        .ok_or(SlotError::Missing("GLOB chunk"))?
+        .fields();
+    let before = saved_weather(original, fields);
+
+    for ((name, before), now) in WEATHER_TIMERS
+        .into_iter()
+        .zip(before)
+        .zip(world.weather_timers())
+    {
+        if before.is_none_or(|before| before == now) {
+            continue;
+        }
+
+        let value = match original.value(fields, name) {
+            Some(Value::U32(_)) => Value::U32(now as u32),
+            Some(Value::I32(_)) => Value::I32(now as i32),
+            Some(Value::F32(_)) => Value::F32(now),
+            _ => continue,
+        };
+
+        replace(original, out, GLOBALS, name, value)?;
+    }
+
     Ok(())
 }
 

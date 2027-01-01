@@ -269,6 +269,9 @@ pub struct Scene {
     pub atomic: Option<(Vec2, u16)>,
     /// Where stars are coming down, and the ticks left.
     pub falling: Vec<(Vec2, u16)>,
+    /// Strength and rate of each kind of weather that is on.
+    pub weather: [Option<(f32, f32)>; crate::WEATHERS],
+    pub bolts: Vec<crate::Bolt>,
     /// The objects and animals the venom is eating.
     pub envenomed: Vec<u32>,
 }

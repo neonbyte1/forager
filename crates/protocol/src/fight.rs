@@ -2,8 +2,8 @@
 //! it is sent with every state, so that a lost one is made up for by the next.
 
 use forager_sim::{
-    Beam, BeamKind, Blast, Bobber, Bomb, Enemy, PlayerId, Pose, Scene, Shot, ShotKind, SlotGame,
-    Species, Vec2, vec2,
+    Beam, BeamKind, Blast, Bobber, Bolt, Bomb, Enemy, PlayerId, Pose, Scene, Shot, ShotKind,
+    SlotGame, Species, Vec2, WEATHERS, vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -79,6 +79,9 @@ pub struct FightData {
     atomic: Option<(f32, f32, u16)>,
     /// Place and ticks left of each falling star.
     falling: Vec<(f32, f32, u16)>,
+    /// Strength and rate of each kind of weather that is on.
+    weather: [Option<(f32, f32)>; WEATHERS],
+    bolts: Vec<(f32, f32, u8)>,
     envenomed: Vec<u32>,
 }
 
@@ -216,6 +219,12 @@ impl FightData {
                 .iter()
                 .map(|&(at, ticks)| (at.x, at.y, ticks))
                 .collect(),
+            weather: scene.weather,
+            bolts: scene
+                .bolts
+                .iter()
+                .map(|bolt| (bolt.at.x, bolt.at.y, bolt.left))
+                .collect(),
             envenomed: scene.envenomed.clone(),
         }
     }
@@ -231,6 +240,7 @@ impl FightData {
             self.bobbers.len(),
             self.slot_games.len(),
             self.falling.len(),
+            self.bolts.len(),
             self.envenomed.len(),
         ];
 
@@ -345,9 +355,30 @@ impl FightData {
             .into_iter()
             .map(|(x, y, ticks)| Some((finite(x, y)?, ticks)))
             .collect::<Option<_>>()?;
+        let bolts = self
+            .bolts
+            .into_iter()
+            .map(|(x, y, left)| {
+                Some(Bolt {
+                    at: finite(x, y)?,
+                    left,
+                })
+            })
+            .collect::<Option<_>>()?;
+
+        if self
+            .weather
+            .iter()
+            .flatten()
+            .any(|&(strength, rate)| !strength.is_finite() || !rate.is_finite())
+        {
+            return None;
+        }
 
         Some(Scene {
             falling,
+            weather: self.weather,
+            bolts,
             enemies,
             shots,
             beams,

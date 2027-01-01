@@ -58,6 +58,9 @@ pub use crate::story::{
     MUSEUM_BUNDLE, Outfit, Person, SIGNPOST_LETTERS, Speech, TRADER, TRIVIA_LAST_ROUND, WARDROBE,
 };
 pub use crate::vitals::{BUFFS, Vitals, buff};
+pub use crate::weather::{
+    Bolt, DUST, RAIN, SMOKE, SNOW, Sky, Spell, WEATHERS, region as weather_region,
+};
 
 mod altar;
 mod apply;
@@ -105,6 +108,7 @@ mod stats;
 mod story;
 mod strike;
 mod vitals;
+mod weather;
 
 /// Seconds simulated by one [`World::step`].
 pub const TICK: f32 = 1.0 / TICKS_PER_SECOND;
@@ -239,6 +243,9 @@ pub struct World {
 
     /// Ticks each structure a thunder rod shone on still works the harder.
     charged: BTreeMap<u32, u8>,
+    sky: weather::Sky,
+    /// The weather's own chance, so that it does not shift everything else's.
+    sky_rng: Rng,
 }
 
 impl World {
@@ -282,6 +289,8 @@ impl World {
             pet_type: 0,
             story: story::Story::default(),
             charged: BTreeMap::new(),
+            sky: weather::Sky::default(),
+            sky_rng: Rng::new(0),
             next_object,
             vitals: Vitals::default(),
             droids: Vec::new(),
@@ -328,6 +337,7 @@ impl World {
         };
 
         world.muster();
+        world.fresh_weather();
 
         world
     }
@@ -464,6 +474,7 @@ impl World {
     /// Starts chance over; without this every world rolls the same.
     pub const fn reseed(&mut self, seed: u64) {
         self.rng = Rng::new(seed);
+        self.sky_rng = Rng::new(!seed);
     }
 
     /// Seconds a pickaxe swing takes.
@@ -841,6 +852,7 @@ impl World {
         self.run_puzzles();
         self.run_dungeons();
 
+        self.run_weather();
         self.live();
         self.charged.retain(|_, left| {
             *left = left.saturating_sub(1);

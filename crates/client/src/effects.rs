@@ -268,6 +268,11 @@ impl Effects {
         }
     }
 
+    /// Shakes the whole picture for a moment.
+    pub fn jolt(&mut self, now: f64) {
+        self.quaking = now + QUAKE_SECONDS;
+    }
+
     /// How far the whole picture is moved.
     pub fn quake(&self, now: f64) -> Vec2 {
         if self.quaking > now {

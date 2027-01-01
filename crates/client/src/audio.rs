@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use forager_assets::Assets;
 use macroquad::rand::gen_range;
 
-pub use self::cues::{Cue, Pitch, ui};
+pub use self::cues::{Cue, Pitch, sound, ui};
 
 use self::decode::Recording;
 use self::device::Device;
@@ -82,6 +82,12 @@ impl Audio {
         let mut mixer = self.mixer();
 
         mixer.set_group(EFFECTS_GROUP, volumes.sound);
+    }
+
+    /// Plays a recording once with its own loudness and pitch, as what depends on
+    /// how near it is does.
+    pub fn play_tuned(&mut self, number: u16, gain: f32, pitch: f32) {
+        self.mixer().play(usize::from(number), false, gain, pitch);
     }
 
     /// Plays a cue at `now`, in seconds.

@@ -12,6 +12,7 @@ use self::controls::Hands;
 use self::overlays::{draw_death, draw_fps, draw_jobs};
 use self::screens::{Screens, sight};
 use self::story::{draw_person, end_screen, poor, unharmed};
+use crate::atmosphere::Atmosphere;
 use crate::audio::ui;
 use crate::camera::{self, Camera};
 use crate::combat::Combat;
@@ -50,6 +51,8 @@ mod overlays;
 mod story;
 
 const FRAMES_PER_SECOND: f32 = 10.0;
+/// How strongly the screen flashes as the chest of the Void comes.
+const CHEST_FLASH: f32 = 0.4;
 const TALKING_ZOOM: f32 = 0.15;
 const CLOSEST_TALK: f32 = 0.75;
 const FARTHEST_TALK: f32 = 1.0;
@@ -93,6 +96,7 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
     let marks = Marks::load(assets)?;
     let sights = Sights::load(assets)?;
     let mut lighting = Lighting::load(assets)?;
+    let mut atmosphere = Atmosphere::load(assets)?;
     let mut details = Details::load(assets)?;
     let mut bar_menu = BarMenu::new(assets.toolbar_lock_label());
     let mut combat = Combat::load(assets)?;
@@ -248,8 +252,24 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             shell.input.vibrate(&shell.settings, 1.0, seconds);
         }
 
+        let chest_came = sounds.contains(&Sfx::VoidChestSpawn);
+
         let now = get_time();
         let mut told = session.take_told();
+        let ear = session
+            .players()
+            .iter()
+            .find(|player| player.local)
+            .map_or(Vec2::ZERO, |player| player.position);
+        let weather = shell.settings.flag(option::WEATHER);
+
+        if chest_came {
+            atmosphere.flash(CHEST_FLASH);
+        }
+
+        if atmosphere.update(session.world(), &mut shell.audio, ear, weather, elapsed) {
+            effects.jolt(now);
+        }
 
         if let Some(player) = screens.broke.take() {
             told.push(poor(player));
@@ -359,7 +379,9 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         scenery.draw_ground(map, view, scale);
 
         let quiz = story.quizzed(world);
-        let raised = quiz;
+        // The trivia's wash lies over everything but the frog and the players.
+        let mut wash = Some(quiz);
+        let raised = quiz || atmosphere.washing();
 
         details.draw_leaving(&scenery, view, scale);
 
@@ -404,6 +426,12 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
         standing.sort_by(|a, b| above(&a.1).cmp(&above(&b.1)).then(a.0.total_cmp(&b.0)));
 
         for (_, thing) in standing {
+            if above(&thing)
+                && let Some(quiz) = wash.take()
+            {
+                atmosphere.draw_wash(quiz, elapsed);
+            }
+
             match thing {
                 Standing::Object(object) => {
                     if details.draw_pet(object, friend, view, scale, now) {
@@ -516,13 +544,20 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             }
         }
 
+        if let Some(quiz) = wash {
+            atmosphere.draw_wash(quiz, elapsed);
+        }
+
         combat.draw_scene(world.scene(), view, scale);
+        atmosphere.draw(world, view, scale, weather);
         living::draw(world, &mut icons, gui.assets, &font, view, scale);
         details.draw_smoke(view, scale);
         effects.draw(&scenery, view, scale, now);
         machines.draw_darkness(world, view, scale, elapsed);
 
-        lighting.draw(gui.assets, world, &players, view, scale);
+        if !atmosphere.washing() {
+            lighting.draw(gui.assets, world, &players, view, scale);
+        }
 
         let looks = Looks {
             generic: shell.settings.secrets.on(Secret::GenericDroids),
@@ -650,7 +685,9 @@ pub async fn run(assets: &mut Assets, shell: &mut Shell, mut session: Session) -
             .as_ref()
             .and_then(|menu| menu.energy_preview(world));
 
-        shell.settings.flag(option::FLASH);
+        if shell.settings.flag(option::FLASH) {
+            atmosphere.draw_flash();
+        }
 
         hud.draw(&mut gui, &shell.strings, world, hp, preview);
 

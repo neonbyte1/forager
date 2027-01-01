@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use forager_save::{Field, SaveFile, Value};
 use forager_sim::{
     Area, BRAZIER, CHEST, CHEST_SMALL, Change, Clock, Command, DIG_SPOT, Dirt, Finds, ICE,
-    Inventory, Kind, Object, PICKAXE, PlayerId, ROOM_OBJECTS, Room, Species, Toolbar, Vec2, World,
-    vec2,
+    Inventory, Kind, Object, PICKAXE, Pin, PlayerId, RAIN, ROOM_OBJECTS, Room, Species, Toolbar,
+    Vec2, World, vec2,
 };
 
 use super::{KEPT_BACKUPS, StoreError, check_slot, open_slot};
@@ -817,5 +817,93 @@ fn what_puzzles_remember_is_found_again() {
         instances
             .iter()
             .any(|record| saved.value(record, "Down") == Some(&Value::Bool(1)))
+    );
+}
+
+/// The slot with the fields of the menus' choices and a sigil's boss that saw two
+/// of its three deaths happen.
+fn slot_with_choices(name: &str) -> PathBuf {
+    let folder = slot_folder(name);
+    let source = folder.join("source");
+    let parse = |file: &str| SaveFile::parse(&fs::read(source.join(file)).unwrap()).unwrap();
+    let (mut game, mut overworld) = (parse(GAME_FILE), parse(OVERWORLD_FILE));
+
+    for (chunk, field, value) in [
+        (GLOBALS, "PinRecipe", Value::Id(b".".to_vec())),
+        (GLOBALS, "PinType", text("item")),
+        (GLOBALS, "WeatherRainTimer", Value::F32(500.0)),
+        (CHARACTER, "ToolbarLocked", Value::Bool(0)),
+    ] {
+        game.push(chunk, field, value).unwrap();
+    }
+
+    let globals = game.chunk(GLOBALS).unwrap().fields().to_vec();
+
+    match game.value(&globals, "DeathCount") {
+        Some(_) => {
+            let key = game.key("DeathCount", Value::U16(0).kind());
+
+            for field in game.chunk_mut(GLOBALS).unwrap().fields_mut() {
+                if Some(field.key) == key {
+                    field.value = Value::U16(3);
+                }
+            }
+        }
+        None => game.push(GLOBALS, "DeathCount", Value::U16(3)).unwrap(),
+    }
+
+    let boss = [
+        ("Name", text("objSlimeKing")),
+        ("Position", point(START.x + 60.0, START.y)),
+        ("HP", Value::F32(1500.0)),
+        ("MaxHP", Value::F32(1500.0)),
+        ("Deaths", Value::U16(1)),
+    ]
+    .map(|(field, value)| overworld.intern(field, value).unwrap())
+    .to_vec();
+    let key = overworld.key("Entities", Value::Records(Vec::new()).kind());
+    let zone = overworld.chunk_mut(ZONE_DATA).unwrap().fields_mut();
+
+    zone.iter_mut()
+        .find(|field| Some(field.key) == key)
+        .unwrap()
+        .value = Value::Records(vec![boss]);
+
+    for (file, save) in [(GAME_FILE, game), (OVERWORLD_FILE, overworld)] {
+        fs::write(source.join(file), save.to_bytes().unwrap()).unwrap();
+    }
+
+    folder
+}
+
+#[test]
+fn a_pin_a_lock_the_weather_and_a_sigils_boss_are_found_again() {
+    let folder = slot_with_choices("choices");
+    let (source, destination) = (folder.join("source"), folder.join("played"));
+    let (mut world, mut store) = world_of(open_slot(&source, Some(&destination)).unwrap());
+
+    assert_eq!(
+        world.boss_lives().collect::<Vec<_>>(),
+        [(Species::SlimeKing, 3)]
+    );
+    assert_eq!(world.weather_timers()[RAIN], 500.0);
+    assert!(!world.toolbar_locked());
+
+    let mut timers = world.weather_timers();
+
+    timers[RAIN] = 70.0;
+    world.set_weather_timers(timers);
+    world.set_pin(Some(Pin::Structure(1)));
+    world.lock_toolbar(true);
+    store.save(&world, START, None).unwrap();
+
+    let (again, _) = world_of(open_slot(&source, Some(&destination)).unwrap());
+
+    assert_eq!(again.pin(), Some(Pin::Structure(1)));
+    assert!(again.toolbar_locked());
+    assert_eq!(again.weather_timers()[RAIN], 70.0);
+    assert_eq!(
+        again.boss_lives().collect::<Vec<_>>(),
+        [(Species::SlimeKing, 3)]
     );
 }

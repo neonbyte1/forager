@@ -569,6 +569,27 @@ impl Assets {
         self.canvas(texture)
     }
 
+    /// One of the engine's particle shapes, such as `pt_shape_smoke`, which the
+    /// data file embeds under the path it was built from.
+    pub fn particle_shape(&mut self, shape: &str) -> Result<RgbaImage> {
+        let file = format!("{shape}.png");
+        let texture = self
+            .data
+            .embedded_images
+            .elems
+            .iter()
+            .find(|image| {
+                self.data
+                    .strings
+                    .by_ref(image.name)
+                    .is_ok_and(|name| name.ends_with(&file))
+            })
+            .map(|image| image.texture_entry)
+            .with_context(|| format!("no particle shape {shape}"))?;
+
+        self.canvas(texture)
+    }
+
     /// A texture in the size its sprite has.
     fn canvas(&mut self, texture: GMRef<TexturePageItem>) -> Result<RgbaImage> {
         let region = crop(&self.data, &mut self.pages, texture)?;

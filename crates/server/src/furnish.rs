@@ -120,6 +120,13 @@ pub(crate) fn stocked(slot: Slot) -> World {
     world.set_finds(slot.finds);
     world.set_clock(slot.clock);
 
+    let mut weather = world.weather_timers();
+
+    for (timer, saved) in weather.iter_mut().zip(slot.weather) {
+        *timer = saved.unwrap_or(*timer);
+    }
+
+    world.set_weather_timers(weather);
     world.set_sockets(&slot.sockets);
     world.set_character(slot.character);
     world.set_toolbar(slot.toolbar);
