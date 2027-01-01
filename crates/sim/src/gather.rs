@@ -159,7 +159,13 @@ pub fn usable(object: &Object) -> bool {
     object.door.is_some()
         || crate::World::handles(object)
         || crate::puzzle::is_switch(&object.name)
-        || [crate::boon::OBELISK, crate::boon::SHRINE].contains(&object.name.as_str())
+        || [
+            crate::boon::OBELISK,
+            crate::boon::SHRINE,
+            crate::altar::ALTAR,
+            crate::altar::SLIME_PORTAL,
+        ]
+        .contains(&object.name.as_str())
 }
 
 /// Whether pointing at `aim` picks out `area` for somebody whose middle is `centre`.

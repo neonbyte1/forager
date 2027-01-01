@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    Area, CHEST_SMALL, Object, PlayerId, RAINBOW, Species, TILE, Toolbar, Vec2, World, vec2,
+    ALTAR, Area, CHEST_SMALL, Object, PlayerId, RAINBOW, Species, TILE, Toolbar, Vec2, World, vec2,
 };
 
 use super::gathering::{PLAYER_AT, owned, swing, tick, tree, world};
@@ -99,6 +99,23 @@ fn markers_stop_skeletons_and_nothing_else_until_a_player_comes_near() {
     world.place(id, PLAYER_AT + vec2(40.0, 0.0));
     idle(&mut world, 1);
     assert!(world.map().objects().is_empty());
+}
+
+#[test]
+fn a_blood_altar_takes_a_heart_for_one_of_its_boons() {
+    let (mut world, id) = world(vec![thing(0, ALTAR, PLAYER_AT + vec2(16.0, 0.0))]);
+
+    assert!(world.use_object(id, 0));
+
+    let offer = world.map().objects()[0].upkeep.offer.expect("two boons");
+
+    assert!(world.choose_boon(id, 0, offer[0]));
+    assert_eq!(world.vitals().max_hp, 2);
+    assert_eq!(hp(&world, id), 2);
+    assert!(world.take_save_request());
+    // It stays for another time.
+    assert_eq!(world.map().objects()[0].name, ALTAR);
+    assert!(world.map().objects()[0].upkeep.offer.is_none());
 }
 
 #[test]

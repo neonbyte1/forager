@@ -9,6 +9,7 @@ use crate::rng::Rng;
 
 pub use glam::{IVec2, Vec2, vec2};
 
+pub use crate::altar::{ALTAR, BOONS as ALTAR_BOONS};
 pub use crate::boon::SHRINE;
 pub use crate::clock::Clock;
 pub use crate::combat::{
@@ -41,6 +42,7 @@ pub use crate::spawn::spawnable;
 pub use crate::stats::Character;
 pub use crate::vitals::{BUFFS, Vitals, buff};
 
+mod altar;
 mod apply;
 mod boon;
 mod clock;
@@ -162,6 +164,7 @@ pub struct World {
     /// The id the next spawned object gets; ids are never reused.
     next_object: u32,
     arena: combat::Arena,
+    slime_ritual: bool,
     leniency: Leniency,
     save_wanted: bool,
     progress: Progress,
@@ -191,6 +194,7 @@ impl World {
         let mut world = Self {
             menu_open: false,
             arena: combat::Arena::default(),
+            slime_ritual: false,
             leniency: Leniency::default(),
             save_wanted: false,
             progress: Progress::default(),
@@ -431,6 +435,16 @@ impl World {
             let target = found.id;
 
             return self.operate(target);
+        }
+
+        if found.name == altar::ALTAR {
+            let altar = found.clone();
+
+            return self.open_altar(&altar);
+        }
+
+        if found.name == altar::SLIME_PORTAL {
+            return self.feed_portal();
         }
 
         if puzzle::is_switch(&found.name) {

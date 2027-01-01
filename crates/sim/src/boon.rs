@@ -5,13 +5,17 @@ use crate::gather::Change;
 use crate::map::{LANDS, Object, Upkeep};
 use crate::stats::skill;
 use crate::vitals::buff;
-use crate::{PlayerId, REACH, TICKS_PER_SECOND, TILE, Vec2, World, vec2};
+use crate::{PlayerId, TICKS_PER_SECOND, Vec2, World, registry};
 
 pub(crate) const OBELISK: &str = "objObelisk";
 /// The structure that offers boons.
 pub const SHRINE: &str = "objShrine";
 const OBELISK_SECONDS: u16 = 600;
 const BOON_SECONDS: u16 = 150;
+/// The industrious boon is shorter, and boosts every building as long.
+const INDUSTRIOUS_SECONDS: u16 = 60;
+/// What an industrious boost leaves alone.
+const UNBOOSTED: [&str; 4] = ["objBridge", "objVault", "objBrazier", "objTorch"];
 /// How long a shrine rests after a boon, and with the skill that halves it.
 const SHRINE_SECONDS: u32 = 45 * 60;
 const BOONS: std::ops::RangeInclusive<usize> = buff::HOARDER..=buff::MERCHANT;
@@ -23,20 +27,12 @@ const OBELISKS: [(&str, usize); 5] = [
     ("sprObeliskCrafting", buff::CRAFTING),
     ("sprObeliskCombat", buff::COMBAT),
 ];
-/// What the scholar boon scatters. The sapling is among them in the original too.
-const SCROLLS: [&str; 7] = [
-    "Forager.sagescroll",
-    "Forager.builderscroll",
-    "Forager.druidscroll",
-    "Forager.wizardscroll",
-    "Forager.minerscroll",
-    "Forager.demonscroll",
-    "Forager.treesapling",
-];
+/// The items the scholar boon drops, by number; the last of the range is swapped
+/// for the star scroll.
+const SCROLLS: (u32, u32) = (97, 103);
+const STAR_SCROLL: u16 = 245;
 const FEWEST_SCROLLS: u32 = 5;
 const MOST_SCROLLS: u32 = 10;
-/// How far from the player they land, in pixels.
-const SCATTER: u32 = 32;
 
 impl World {
     /// Takes the buff of an obelisk, which only works while no other one's runs.
@@ -65,7 +61,9 @@ impl World {
             return true;
         }
 
-        let every_land = self.character.lands as usize >= LANDS * LANDS;
+        // A single island is all the land there is.
+        let every_land =
+            self.character.is_single_island() || self.character.lands as usize >= LANDS * LANDS;
         let mut boons: Vec<usize> = BOONS
             .filter(|&id| !(every_land && id == buff::COLONIST))
             .collect();
@@ -85,8 +83,18 @@ impl World {
         true
     }
 
-    /// Takes one of the two boons a shrine in reach offers.
+    /// Takes one of the two boons a shrine or blood altar in reach offers.
     pub fn choose_boon(&mut self, player: PlayerId, shrine: u32, boon: u8) -> bool {
+        let altar = self
+            .map
+            .objects()
+            .iter()
+            .any(|object| object.id == shrine && object.name == crate::ALTAR);
+
+        if altar {
+            return self.take_altar_boon(player, shrine, boon);
+        }
+
         let Some(at) = self.players.get(&player).map(|player| player.position) else {
             return false;
         };
@@ -97,7 +105,7 @@ impl World {
                     .upkeep
                     .offer
                     .is_some_and(|offer| offer.contains(&boon))
-                && object.area().distance(at) <= REACH
+                && self.within_reach(player, object)
         });
 
         if !offered {
@@ -114,29 +122,52 @@ impl World {
             upkeep.offer = None;
             upkeep.cooldown = rest * TICKS_PER_SECOND as u32;
         });
-        self.grant(usize::from(boon), BOON_SECONDS);
+
+        let seconds = if usize::from(boon) == buff::INDUSTRIOUS {
+            INDUSTRIOUS_SECONDS
+        } else {
+            BOON_SECONDS
+        };
+
+        self.grant(usize::from(boon), seconds);
 
         match usize::from(boon) {
             buff::SCHOLAR => self.scatter_scrolls(at),
             buff::EXCAVATOR => self.spawn_dig_spots(at),
+            buff::INDUSTRIOUS => self.boost_buildings(seconds),
             _ => {}
         }
 
         true
     }
 
+    fn boost_buildings(&mut self, seconds: u16) {
+        let ticks = self.buff_ticks(seconds);
+        let buildings: Vec<u32> = self
+            .map
+            .objects()
+            .iter()
+            .filter(|object| {
+                object.structure.is_some() && !UNBOOSTED.contains(&object.name.as_str())
+            })
+            .map(|object| object.id)
+            .collect();
+
+        for building in buildings {
+            self.maintain(building, |upkeep| upkeep.boost = ticks);
+        }
+    }
+
     fn scatter_scrolls(&mut self, around: Vec2) {
         for _ in 0..self.rng.range(FEWEST_SCROLLS, MOST_SCROLLS) {
-            let Some(item) = self.rng.pick(&SCROLLS) else {
-                return;
+            let item = self.rng.range(SCROLLS.0, SCROLLS.1);
+            let item = if item == SCROLLS.1 {
+                STAR_SCROLL
+            } else {
+                item as u16
             };
-            let offset = vec2(
-                self.rng.range(0, 2 * SCATTER) as f32 - SCATTER as f32,
-                self.rng.range(0, 2 * SCATTER) as f32 - SCATTER as f32,
-            );
-            let position = (around + offset).clamp(Vec2::splat(TILE), self.map.size());
 
-            self.drop_item(item.to_owned(), 1, position);
+            self.drop_item(registry::key(item).to_owned(), 1, around);
         }
     }
 

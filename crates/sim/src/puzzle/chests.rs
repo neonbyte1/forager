@@ -25,7 +25,7 @@ const THAW_STEP: f32 = 18.0;
 /// From the middle of the land to the chest of its hidden dig spots.
 const SPOTS_CHEST: Vec2 = Vec2::new(48.0, -62.0);
 /// What the obliterator leaves nothing of.
-const DESTROYED: [&str; 9] = [
+const DESTROYED: [&str; 10] = [
     EYE,
     MONOLITH,
     BRAZIER,
@@ -35,6 +35,7 @@ const DESTROYED: [&str; 9] = [
     "objBell",
     RECEPTOR,
     "objRunicHint",
+    crate::ALTAR,
 ];
 
 /// What the ground does to a small chest of the overworld: in the desert it holds

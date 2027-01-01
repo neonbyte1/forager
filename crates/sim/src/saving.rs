@@ -28,13 +28,4 @@ impl World {
 
         !live
     }
-
-    pub(crate) fn request_save(&mut self) {
-        self.save_wanted = true;
-    }
-
-    /// Whether something happened after which the game saves at once.
-    pub fn take_save_request(&mut self) -> bool {
-        std::mem::take(&mut self.save_wanted)
-    }
 }
