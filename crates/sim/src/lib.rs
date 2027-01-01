@@ -52,6 +52,7 @@ mod map;
 mod player;
 mod procs;
 mod puzzle;
+pub mod registry;
 mod rng;
 mod spawn;
 mod stats;
